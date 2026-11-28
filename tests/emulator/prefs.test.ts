@@ -100,3 +100,16 @@ test("setlists.setShowTransitions: per user, off by default", async () => {
   await dispatch("setlists.setShowTransitions", bearer(hugo.token), { on: false });
   assert.equal(await on(hugo.token), false);
 });
+
+test("festivals.setYear: per user and per artist, all years by default", async () => {
+  const rudy = await makeUser("rudy@example.com", "admin");
+  const hugo = await makeUser("hugo@example.com", "member");
+  const year = async (tok: string) => ((await dispatch("festivals.year", bearer(tok), {})).json as { result: { year: number | null } }).result.year;
+  assert.equal(await year(rudy.token), null);
+  assert.equal((await dispatch("festivals.setYear", bearer(hugo.token), { year: 2027 })).status, 200);
+  assert.equal(await year(hugo.token), 2027);
+  assert.equal(await year(rudy.token), null, "someone else's filter is untouched");
+  assert.equal((await dispatch("festivals.setYear", bearer(hugo.token), { year: 27 })).status, 400);
+  await dispatch("festivals.setYear", bearer(hugo.token), { year: null });
+  assert.equal(await year(hugo.token), null);
+});

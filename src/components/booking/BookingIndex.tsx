@@ -16,7 +16,8 @@ import { PitchModal, type PitchTarget } from "@/components/booking/PitchModal";
 import { fmtPhone, listRows, type ListRow, type Place, type Ref } from "@/components/booking/listRows";
 import { useVenueTypes } from "@/lib/venueTypes";
 import { CheckFilter } from "@/components/booking/CheckFilter";
-import { FESTIVAL_SORTS, type FestivalSort } from "@/lib/festivalPage";
+import { FESTIVAL_SORTS, editionYears, type FestivalSort } from "@/lib/festivalPage";
+import { useFestivalYear } from "@/components/booking/useFestivalYear";
 import { useFestivalPage } from "@/components/booking/useFestivalPage";
 import { goneQuiet, STATUSES, STATUS_LABEL, isActive, buildSearchItems, fmtDate, highlight, pitchCellText, searchItems, todayStr, type Status } from "@/lib/booking";
 import { fmtInstant } from "@/lib/timezone";
@@ -150,7 +151,10 @@ function Booking({ seg, campaign }: { seg: Tab; campaign?: CampaignKey }) {
     window.history.replaceState(null, "", `${window.location.pathname}${qs ? `?${qs}` : ""}`);
   };
   const version = useMemo(() => JSON.stringify([b.festivals.map((f) => [f.id, f.rev]), b.editions.map((e) => [e.id, e.rev])]), [b.festivals, b.editions]);
-  const page = useFestivalPage({ q: q.trim(), sort, enabled: seg === "festivals", version });
+  // The edition year filter is the user's own and remembered (userPrefs); the list waits for it so it doesn't load every year first.
+  const fy = useFestivalYear();
+  const years = useMemo(() => editionYears(b.editions, fy.year), [b.editions, fy.year]);
+  const page = useFestivalPage({ q: q.trim(), sort, year: fy.year, enabled: seg === "festivals" && fy.loaded, version });
   const festivalRowsShown = useMemo(() => {
     if (seg !== "festivals" || !page.rows) return [];
     const all = new Map(listRows(b, "festivals", ours, null).map((r) => [`${r.kind}:${r.id}`, r]));
@@ -278,6 +282,13 @@ function Booking({ seg, campaign }: { seg: Tab; campaign?: CampaignKey }) {
               <option value={ONGOING}>{ROUTES.bookingPitches.title}</option>
               {[...live.values()].filter((c) => c.status === "active").sort((a, c) => a.name.localeCompare(c.name)).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </optgroup>
+          </select>
+          </span>}
+          {seg === "festivals" && <span className="flex flex-wrap items-center gap-2">
+          <span className="s font-semibold whitespace-nowrap">Filter by</span>
+          <select className="select w-auto" value={fy.year ?? ""} onChange={(e) => fy.set(e.target.value ? Number(e.target.value) : null)} aria-label="Filter festivals by edition year" data-testid="festival-year-filter">
+            <option value="">All years</option>
+            {years.map((y) => <option key={y} value={y}>{y}</option>)}
           </select>
           </span>}
           <FlagCampaignSelect />

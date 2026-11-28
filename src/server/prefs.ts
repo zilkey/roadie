@@ -130,3 +130,13 @@ export type Theme = "auto" | "light" | "dark";
 export async function setTheme(uid: string, theme: Theme): Promise<void> {
   await ref(uid).set({ uid, theme }, { merge: true });
 }
+
+/** The edition year the caller filters Booking › Festivals & series by in this artist; null = all years (the default). */
+export async function festivalYear(uid: string, artistId: string): Promise<number | null> {
+  const v = (await ref(uid).get()).data()?.festivalYear?.[artistId];
+  return typeof v === "number" && Number.isInteger(v) ? v : null;
+}
+
+export async function setFestivalYear(uid: string, artistId: string, year: number | null): Promise<void> {
+  await ref(uid).set({ uid, festivalYear: { [artistId]: year } }, { merge: true });
+}

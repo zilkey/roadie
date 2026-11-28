@@ -245,16 +245,16 @@ export const festivalsPage = defineCommand({
   description:
     "One page of the Festivals tab, in order: rows are {kind: edition|festival, id}, one per edition (a festival with no edition is one festival row). " +
     `q matches a festival's name or its contacts, like the booking search. sort: ${FESTIVAL_SORTS.join("|")} (deadline = application deadline, date = edition start, "-" = latest first; ` +
-    `rows without one go last). offset/limit page through it (limit default ${FESTIVAL_PAGE_SIZE}); total is every match, nextOffset null on the last page.`,
+    `rows without one go last). year: only that year's editions, plus festivals with no edition at all yet. offset/limit page through it (limit default ${FESTIVAL_PAGE_SIZE}); total is every match, nextOffset null on the last page.`,
   input: z.strictObject({
-    q: z.string().default(""), sort: z.enum(FESTIVAL_SORTS).default("name"),
+    q: z.string().default(""), sort: z.enum(FESTIVAL_SORTS).default("name"), year: z.number().int().min(1900).max(2200).optional(),
     offset: z.number().int().min(0).default(0), limit: z.number().int().min(1).max(500).default(FESTIVAL_PAGE_SIZE),
   }),
   async run(ctx, i) {
     const [festivals, editions, contacts, notes] = await Promise.all([db.list(ctx, "festivals"), db.list(ctx, "editions"), db.list(ctx, "contacts"), bandNotesBy(ctx, "festivals")]);
     // A festival's contacts are this band's notes on it.
     const fests = festivals.map((f) => withBandNote("festivals", f, notes.get(f.id)));
-    const all = festivalRows({ festivals: fests, editions, contacts } as unknown as Parameters<typeof festivalRows>[0], i.q, i.sort);
+    const all = festivalRows({ festivals: fests, editions, contacts } as unknown as Parameters<typeof festivalRows>[0], i.q, i.sort, i.year);
     const end = i.offset + i.limit;
     return { total: all.length, rows: all.slice(i.offset, end), nextOffset: end < all.length ? end : null };
   },

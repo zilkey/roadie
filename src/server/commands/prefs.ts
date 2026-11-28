@@ -4,7 +4,7 @@ import { PrintOptions } from "@/schema/print";
 import { AppError } from "../errors";
 import { db } from "../db";
 import { roleIn } from "@/schema";
-import { calendarTours, setCalendarTours, setTheme, setlistTransitions, setSetlistTransitions, dismissDayOf, dismissSetup, hiddenSections, printPrefs, setupDismissed, sectionOrder, setSectionHidden, setSectionOrder, setPrintPrefs } from "../prefs";
+import { calendarTours, setCalendarTours, festivalYear, setFestivalYear, setTheme, setlistTransitions, setSetlistTransitions, dismissDayOf, dismissSetup, hiddenSections, printPrefs, setupDismissed, sectionOrder, setSectionHidden, setSectionOrder, setPrintPrefs } from "../prefs";
 import type { Ctx } from "../ctx";
 import { defineCommand } from "./types";
 import { zoneOf } from "../zone";
@@ -103,4 +103,15 @@ export const dayOfDismiss = defineCommand({
   },
 });
 
-export const prefsCommands = [themeSet, dayOfDismiss, calendarSetTours, calendarToursOn, artistsSetupStatus, artistsDismissSetup, sectionsSetHidden, sectionsHidden, sectionsSetOrder, sectionsOrder, setlistsPrintPrefs, setlistsSetPrintPrefs, setlistsSetShowTransitions, setlistsShowTransitions];
+export const festivalsSetYear = defineCommand({
+  name: "festivals.setYear", roles: ["admin", "member"], input: z.strictObject({ year: z.number().int().min(1900).max(2200).nullable() }),
+  description: "Filter the caller's Booking › Festivals & series list to one edition year (null = all years, the default). Festivals with no edition yet stay listed. Personal and remembered: nobody else's list changes.",
+  async run(ctx, i) { await setFestivalYear(ctx.uid, artistOf(ctx), i.year); return { year: i.year }; },
+});
+export const festivalsYear = defineCommand({
+  name: "festivals.year", roles: ["admin", "member"], input: z.strictObject({}),
+  description: "The edition year the caller filters Booking › Festivals & series by (null = all years).",
+  async run(ctx) { return { year: await festivalYear(ctx.uid, artistOf(ctx)) }; },
+});
+
+export const prefsCommands = [festivalsSetYear, festivalsYear, themeSet, dayOfDismiss, calendarSetTours, calendarToursOn, artistsSetupStatus, artistsDismissSetup, sectionsSetHidden, sectionsHidden, sectionsSetOrder, sectionsOrder, setlistsPrintPrefs, setlistsSetPrintPrefs, setlistsSetShowTransitions, setlistsShowTransitions];

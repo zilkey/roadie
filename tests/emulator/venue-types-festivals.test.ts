@@ -91,6 +91,10 @@ test("festivals.page: one row per edition, sorted and paged on the server; rows 
 
   // The search runs on the server too: a contact's name finds the festival (both its years).
   assert.deepEqual(ids(await cmd("festivals.page", { q: "anika", sort: "deadline" }, band)), [ums26, ums27]);
+
+  // A year: that year's editions, and Zed (no edition yet) stays.
+  assert.deepEqual(ids(await cmd("festivals.page", { sort: "name", year: 2026 })), [ums26, zed]);
+  assert.deepEqual(ids(await cmd("festivals.page", { sort: "name", year: 2027 })), [fol, lev, ums27, zed]);
 });
 
 

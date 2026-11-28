@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { A } from "./env";
+import { A, APP, AUTH, FIRESTORE, ARTIST_SLUG } from "./env";
 
 async function signInAs(page: Page, key: string) {
   await page.goto("/signin");
@@ -74,6 +74,45 @@ test("Festivals tab: the sort is kept in ?sort= and survives a reload (the sorti
   await expect(names).toHaveText(["Riverbend Music Fest", "Rocky Mountain Folks Festival", "Levitt Pavilion Summer Series"]);
   await page.getByTestId("booking-search").fill("anika");
   await expect(page.getByTestId("bucket-festivals").locator("tbody tr td.name > a.nm")).toHaveText(["Riverbend Music Fest"]);
+});
+
+test("Festivals tab: the edition year filter is remembered per user (the filtering itself: tests/emulator/venue-types-festivals.test.ts)", async ({ page }) => {
+  // Rudy's token and the band's id, to move Levitt's edition to 2026 for the test and back afterwards.
+  const t = await page.request.post(`http://${AUTH}/identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=demo`, {
+    data: { postBody: `id_token=${encodeURIComponent(JSON.stringify({ sub: "dev-rudy", email: "rudy@example.com", email_verified: true, name: "Rudy" }))}&providerId=google.com`, requestUri: "http://localhost", returnIdpSignInMethod: true, returnSecureToken: true },
+  });
+  const token = ((await t.json()) as { idToken: string }).idToken;
+  const a = await page.request.get(`http://${FIRESTORE}/v1/projects/demo-band-tracker/databases/(default)/documents/artists?pageSize=300`, { headers: { authorization: "Bearer owner" } });
+  const artistId = ((await a.json()) as { documents: { name: string; fields: { slug?: { stringValue: string } } }[] }).documents.find((x) => x.fields.slug?.stringValue === ARTIST_SLUG)!.name.split("/").pop()!;
+  const cmd = async (name: string, data: unknown) => {
+    const r = await page.request.post(`${APP}/api/commands/${name}`, { data, headers: { authorization: `Bearer ${token}`, "x-artist-id": artistId } });
+    expect(r.ok(), `${name}: ${await r.text()}`).toBeTruthy();
+  };
+
+  await signInAs(page, "rudy");
+  await page.goto(A("/booking/festivals"));
+  const list = page.getByTestId("booking-list");
+  const names = list.locator("tbody tr td.name > a.nm");
+  const levitt = list.locator("tbody tr").filter({ hasText: "Levitt Pavilion Summer Series" });
+  const levittEd = (await levitt.locator('[data-testid^="edition-full-"]').getAttribute("data-testid"))!.replace("edition-full-", "");
+  await cmd("editions.update", { id: levittEd, patch: { year: 2026 } });
+  try {
+    const filter = page.getByTestId("festival-year-filter");
+    await expect(filter.locator("option")).toHaveText(["All years", "2027", "2026"]);
+    await filter.selectOption("2027");
+    await expect(names).toHaveText(["Riverbend Music Fest", "Rocky Mountain Folks Festival"]);
+    // Remembered: a reload opens on 2027.
+    await page.reload();
+    await expect(filter).toHaveValue("2027");
+    await expect(names).toHaveText(["Riverbend Music Fest", "Rocky Mountain Folks Festival"]);
+    await filter.selectOption("2026");
+    await expect(names).toHaveText(["Levitt Pavilion Summer Series"]);
+    await filter.selectOption("");
+    await expect(names).toHaveText(["Levitt Pavilion Summer Series", "Riverbend Music Fest", "Rocky Mountain Folks Festival"]);
+  } finally {
+    await cmd("festivals.setYear", { year: null });
+    await cmd("editions.update", { id: levittEd, patch: { year: 2027 } });
+  }
 });
 
 test("venue type: Other… adds a type for everyone; Settings lists it", async ({ page }) => {
