@@ -8,8 +8,7 @@ import { bandMembers, shortNames } from "./parts";
 interface WriterMusician { id: string; name: string; active?: boolean; archivedAt?: unknown; deletedAt?: unknown }
 
 /**
- * A song's writers as chips, whatever is stored: the list, nothing, or the old free-text string (shown as one name until
- * prod's songs are migrated).
+ * A song's writers as chips, whatever is stored: the list or nothing (a pre-chips free-text string reads as one name).
  */
 export function songWriters(v: unknown): SongWriter[] {
   if (typeof v === "string") return v.trim() ? [{ name: v.trim() }] : [];

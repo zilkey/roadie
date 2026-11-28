@@ -609,10 +609,6 @@ test("writers: songs.create/update link band members by name, keep anyone else a
   await assert.rejects(cmd("songs.update", { id: c.id, patch: { writers: [{ musicianId: "nobody" }] } }), /writers\[0\]: no musician nobody/);
   await cmd("songs.update", { id: c.id, patch: { writers: null } });
   assert.deepEqual((await db.get(SYS, "songs", c.id))!.writers, [], "null clears the list");
-  // An unrelated edit to a song still holding the old string leaves it alone (the migration converts it).
-  const old = (await db.create(ctx, "songs", { title: "Old", status: "active", writers: "Nora Quill and Rudy" })).id;
-  await cmd("songs.update", { id: old, patch: { bpm: 90 } });
-  assert.equal((await db.get(SYS, "songs", old))!.writers, "Nora Quill and Rudy");
 });
 
 test("musicians.renameInstrument renames it in the musician's list, song parts and setlist/template overrides (one undoable run)", async () => {

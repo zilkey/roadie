@@ -1,6 +1,6 @@
 # Written by: writer chips (band members or other people)
 
-Status: built (2026-11-28), after a quick egm review (design, scope, codebase accuracy).
+Status: built and migrated (2026-11-28; migration runId 26b4933a-7584-4bc1-b005-788d90f2b9ee, string branch removed), after a quick egm review (design, scope, codebase accuracy).
 
 ## Why
 

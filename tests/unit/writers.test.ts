@@ -51,11 +51,11 @@ test("combineWriters: the kept song's first, then the others' new ones", () => {
   assert.deepEqual(combineWriters([undefined, "Ingrid Avison"]), [{ name: "Ingrid Avison" }]);
 });
 
-test("schema: stored writers are chips (or the old string until the migration); commands take chips only", () => {
+test("schema: stored writers are chips; commands take chips only", () => {
   const base = { artistId: "x", title: "T", status: "active" };
   assert.deepEqual(SongRecord.parse(base).writers, []);
   assert.ok(SongRecord.safeParse({ ...base, writers: [{ musicianId: "i" }, { name: "Neil Young" }] }).success);
-  assert.ok(SongRecord.safeParse({ ...base, writers: "Ingrid Avison" }).success);
+  assert.ok(!SongRecord.safeParse({ ...base, writers: "Ingrid Avison" }).success, "the old free-text value is gone");
   assert.ok(!SongRecord.safeParse({ ...base, writers: ["Ingrid"] }).success, "plain names are never stored");
   assert.ok(!SongRecord.safeParse({ ...base, writers: [{ name: " " }] }).success);
   assert.ok(!SongInput.safeParse({ title: "T", status: "active", writers: "Ingrid" }).success, "commands never take the old string");

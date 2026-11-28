@@ -22,11 +22,8 @@ export const Song = entity({
   title: z.string().min(1),
   /** What a printed setlist shows when "Short titles" is on (a long title that would wrap). */
   shortTitle: z.string().optional(),
-  /**
-   * Who wrote it (SongWriter), in credit order; [] = not set. Read it with songWriters (src/lib/writers.ts).
-   * The string arm is the old free-text value, kept only until prod's songs are migrated to chips; nothing writes it.
-   */
-  writers: z.union([z.array(SongWriter), z.string()]).default([]),
+  /** Who wrote it (SongWriter), in credit order; [] = not set. Read it with songWriters (src/lib/writers.ts). */
+  writers: z.array(SongWriter).default([]),
   key: z.string().optional(),
   bpm: z.number().int().optional(),
   lengthSec: z.number().int().optional(),
@@ -50,9 +47,7 @@ export const Song = entity({
 /** What db.ts validates for `songs` (the merge markers are written by songs.merge only). */
 export const SongRecord = Song.omit(serverMask);
 /**
- * What the songs commands accept. Writers are chips only (never the old string); a { name } that names a band member is
- * linked to them by songs.create/update. (Objects only: Gemini can't read a list of "object or string".)
+ * What the songs commands accept. A writer { name } that names a band member is linked to them by songs.create/update.
  */
-export const SongInput = SongRecord.omit({ artistId: true, mergedInto: true, mergedFrom: true, checklists: true })
-  .extend({ writers: z.array(SongWriter).default([]) });
+export const SongInput = SongRecord.omit({ artistId: true, mergedInto: true, mergedFrom: true, checklists: true });
 export type Song = z.infer<typeof Song>;
