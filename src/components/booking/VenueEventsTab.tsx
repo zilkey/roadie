@@ -45,6 +45,7 @@ export function VenueEventsTab({ venue, admin, canEditShared = true }: { venue: 
   const upcoming = useMemo(() => all.filter((e) => isUpcoming(e, today)).sort(latestFirst), [all, today]);
   const past = all.filter((e) => e.date < today).reverse();
   const [setup, setSetup] = useState(false);
+  const [adding, setAdding] = useState(false);
   const cal = venue.calendar;
   const openers = useMemo(() => whoOpens(all, today), [all, today]);
   const pitches = useCollection<{ status: string; campaignId?: string; target: { kind: string; id: string } }>("pitches", { where: [["artistId", "==", artistId]], skip: !admin });
@@ -69,11 +70,11 @@ export function VenueEventsTab({ venue, admin, canEditShared = true }: { venue: 
     <>
       <CardGroup kind="shared">
         <SourceCard venue={venue} cal={cal} health={health} admin={admin} canEdit={canEditShared} onSetup={() => setSetup(true)} />
-        {cal?.type !== "manual" && (
-          <DetailCard title={`Upcoming shows${events.rows ? ` (${shown.length === upcoming.length ? upcoming.length : `${shown.length} of ${upcoming.length}`})` : ""}`} testid="venue-events-upcoming">
+        {(cal?.type !== "manual" || upcoming.length > 0 || admin) && (
+          <DetailCard headerExtra={admin ? <button type="button" className="btn ghost sm" onClick={() => setAdding(true)} data-testid="venue-events-new">+ New show</button> : undefined} title={`Upcoming shows${events.rows ? ` (${shown.length === upcoming.length ? upcoming.length : `${shown.length} of ${upcoming.length}`})` : ""}`} testid="venue-events-upcoming">
             {!!upcoming.length && <div className="mb-3"><ShowFilterBar f={f} onChange={change} genres={genreChoices} canTake={admin} testid="venue-events-filter" defaults={VENUE_SHOW_FILTER} /></div>}
             {!events.rows ? <div className="s">Loading…</div>
-              : upcoming.length === 0 ? <div className="empty" data-testid="venue-events-empty">{cal ? "No upcoming shows on the venue's calendar." : "Shows appear here once the venue's calendar is set up."}</div>
+              : upcoming.length === 0 ? <div className="empty" data-testid="venue-events-empty">{cal?.type === "manual" ? "No shows added yet. When the venue posts one (on Instagram, say), add it with + New show." : cal ? "No upcoming shows on the venue's calendar." : "Shows appear here once the venue's calendar is set up."}</div>
               : shown.length === 0 ? <div className="empty" data-testid="venue-events-none">No upcoming shows here match these filters.</div>
               : <div data-testid="venue-events-list"><CalendarShowsTable shows={shown} venues={new Map([[venue.id, venue]])} takes={takes} pitches={pitches.rows ?? []}
                   today={today} actGenres={actGenres} actLinks={actLinks} actLineups={actLineups} showVenue={false} admin={admin} /></div>}
@@ -109,6 +110,7 @@ export function VenueEventsTab({ venue, admin, canEditShared = true }: { venue: 
         )}
       </CardGroup>
       {admin && <CalendarSetup venue={venue} open={setup} onClose={() => setSetup(false)} />}
+      {admin && adding && <NewShow venue={venue} onClose={() => setAdding(false)} />}
     </>
   );
 }
@@ -166,14 +168,48 @@ function SourceCard({ venue, cal, health, admin, canEdit, onSetup }: { venue: Ve
   );
 }
 
+// ---------- a show added by hand ----------
+
+/**
+ * "+ New show": a show the venue posted somewhere Roadie can't read (Instagram, Facebook), added to its calendar by hand
+ * (venueEvents.add). Shared with every band, like the rest of the calendar; "Remove" on the row takes it back off.
+ */
+function NewShow({ venue, onClose }: { venue: Venue & { id: string }; onClose(): void }) {
+  const [date, setDate] = useState("");
+  const [start, setStart] = useState("");
+  const [title, setTitle] = useState("");
+  const [link, setLink] = useState("");
+  const { call, error, busy } = useCommand();
+  async function add() {
+    const r = await call("venueEvents.add", { venueId: venue.id, date, title: title.trim(), ...(start ? { start } : {}), ...(link.trim() ? { ticketUrl: link.trim() } : {}) });
+    if (r) onClose();
+  }
+  return (
+    <Dialog open onClose={onClose} title={`New show at ${venue.name}`} testid="venue-event-new">
+      <p className="s">For a show the venue posts where Roadie can&apos;t read it, like Instagram. Every band on Roadie sees it.</p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <label className="grid gap-1"><span className="text-sm font-semibold">Date</span><input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} data-testid="venue-event-new-date" /></label>
+        <label className="grid gap-1"><span className="text-sm font-semibold">Start (optional)</span><input className="input" type="time" value={start} onChange={(e) => setStart(e.target.value)} data-testid="venue-event-new-start" /></label>
+      </div>
+      <label className="grid gap-1"><span className="text-sm font-semibold">Who&apos;s playing</span><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Act, or Act with Support" data-testid="venue-event-new-title" /></label>
+      <label className="grid gap-1"><span className="text-sm font-semibold">Link (optional)</span><input className="input" value={link} onChange={(e) => setLink(e.target.value)} placeholder="The post or ticket page" data-testid="venue-event-new-link" /></label>
+      <ErrorBox error={error} />
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className="btn acc" disabled={busy || !date || !title.trim()} onClick={add} data-testid="venue-event-new-add">Add</button>
+        <button type="button" className="btn ghost" onClick={onClose} data-testid="venue-event-new-cancel">Cancel</button>
+      </div>
+    </Dialog>
+  );
+}
+
 // ---------- setting a calendar up ----------
 
 type Preview = { count: number; unparsed: number; dropped: number; raw: number; events: Omit<VenueEvent, "id" | "venueId" | "source" | "firstSeenAt" | "lastSeenAt">[]; notes?: string; calendar?: VenueCalendar };
 
-const URL_FIELD: Partial<Record<CalendarType, "url" | "baseUrl" | "siteId" | "slug" | "organizerId" | "note">> = {
-  squarespace: "url", ics: "url", jsonld: "url", plot: "url", wix: "url", selectors: "url", tribe: "baseUrl", aeg: "siteId", "venue-network": "slug", eventbrite: "organizerId", manual: "note",
+const URL_FIELD: Partial<Record<CalendarType, "url" | "baseUrl" | "siteId" | "slug" | "organizerId" | "feedId" | "note">> = {
+  squarespace: "url", posters: "url", sociablekit: "feedId", ics: "url", jsonld: "url", plot: "url", wix: "url", selectors: "url", tribe: "baseUrl", aeg: "siteId", "venue-network": "slug", eventbrite: "organizerId", manual: "note",
 };
-const FIELD_LABEL = { url: "Calendar URL", baseUrl: "Site address", siteId: "AEG site id", slug: "venue.network slug", organizerId: "Eventbrite organizer id", note: "What the venue has instead" };
+const FIELD_LABEL = { url: "Calendar URL", baseUrl: "Site address", siteId: "AEG site id", slug: "venue.network slug", organizerId: "Eventbrite organizer id", feedId: "SociableKit feed id (data-embed-id)", note: "What the venue has instead" };
 
 /** Pick how the calendar is read, try it (Gemini proposes selectors for a plain page), look at the rows, then Save. */
 function CalendarSetup({ venue, open, onClose }: { venue: Venue & { id: string }; open: boolean; onClose(): void }) {
@@ -181,6 +217,7 @@ function CalendarSetup({ venue, open, onClose }: { venue: Venue & { id: string }
   const [type, setType] = useState<CalendarType>(start?.type ?? "selectors");
   const [main, setMain] = useState<string>(() => (start ? String((start as Record<string, unknown>)[URL_FIELD[start.type]!] ?? "") : venue.website ?? ""));
   const [category, setCategory] = useState(start?.type === "tribe" ? start.category ?? "" : "");
+  const [images, setImages] = useState(start?.type === "posters" ? start.images ?? "" : "");
   const sel = start?.type === "selectors" ? start : undefined;
   const [preset, setPreset] = useState<string>(sel?.preset ?? "");
   const [selectors, setSelectors] = useState(sel?.item ? JSON.stringify({ item: sel.item, fields: sel.fields, ...(sel.dateFormat ? { dateFormat: sel.dateFormat } : {}) }, null, 1) : "");
@@ -203,6 +240,8 @@ function CalendarSetup({ venue, open, onClose }: { venue: Venue & { id: string }
       case "aeg": return { type, siteId: v, ...fl };
       case "venue-network": return { type, slug: v, ...fl };
       case "eventbrite": return { type, organizerId: v, ...fl };
+      case "sociablekit": return { type, feedId: v, ...fl };
+      case "posters": return { type, url: v, ...(images.trim() ? { images: images.trim() } : {}), ...fl };
       case "selectors": {
         let s: Record<string, unknown> = {};
         if (selectors.trim()) { try { s = JSON.parse(selectors); } catch { setParseError("The selectors aren't valid JSON."); return null; } }
@@ -238,6 +277,7 @@ function CalendarSetup({ venue, open, onClose }: { venue: Venue & { id: string }
         <input className="input" value={main} onChange={(e) => setMain(e.target.value)} data-testid="calendar-main" />
       </label>
       {type === "tribe" && <label className="grid gap-1"><span className="text-sm font-semibold">Category (optional)</span><input className="input" value={category} onChange={(e) => setCategory(e.target.value)} /></label>}
+      {type === "posters" && <label className="grid gap-1"><span className="text-sm font-semibold">Which images are posters (CSS, optional)</span><input className="input" value={images} onChange={(e) => setImages(e.target.value)} placeholder="img.poster" data-testid="calendar-images" /></label>}
       {type === "selectors" && (
         <>
           <label className="grid gap-1"><span className="text-sm font-semibold">Shared template</span>

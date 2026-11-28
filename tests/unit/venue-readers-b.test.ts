@@ -7,6 +7,11 @@ import { readPlot } from "@/server/events/readers/plot";
 import { readVenueNetwork } from "@/server/events/readers/venueNetwork";
 import { readEventbrite } from "@/server/events/readers/eventbrite";
 import { readJsonLd } from "@/server/events/readers/jsonld";
+import { readSociableKit } from "@/server/events/readers/sociablekit";
+import { readPosters } from "@/server/events/readers/posters";
+import { retryOn403, ALT_UA } from "@/server/events/fetch";
+import { AppError } from "@/server/errors";
+import { pngWithText } from "../fixtures/png-text";
 
 const ctx = (): ReaderCtx => ({ net: new Net(), tz: "America/Denver", now: new Date("2026-11-10T18:00:00Z") });
 const page = (url: string, body: string, type = "text/html"): RawPage => ({ url, status: 200, type, body });
@@ -199,5 +204,76 @@ describe("jsonld reader", () => {
     assert.equal(r.events.length, 3);
     assert.equal(asked.length, 1);
     assert.equal(r.bill, "title");
+  });
+});
+
+describe("sociablekit reader", () => {
+  test("one row per event and date from the feed, upcoming only, html stripped, cancelled kept as cancelled", async () => {
+    serve({ "https://data.accentapi.com/feed/123.json": { events: [
+      { event_id: "1", name: "Tyler Grant&#39;s Holiday Trio", start_date_raw: "2026-12-23", start_time: "5:00 pm", html_link: "https://facebook.com/events/1", image: "https://img.example.com/1.jpg", description: "<div>Live music &amp; fire tables</div>" },
+      { event_id: "1", name: "Tyler Grant&#39;s Holiday Trio", start_date_raw: "2026-12-23", start_time: "6:00 pm" },
+      { event_id: "2", name: "Open Bluegrass Pick", start_date_raw: "2026-12-30", start_time: "6:00 pm", event_status: "Cancelled" },
+      { event_id: "3", name: "Past Pick", start_date_raw: "2026-11-01", start_time: "6:00 pm" },
+    ] } });
+    const r = await readSociableKit({ type: "sociablekit", feedId: "123" }, ctx());
+    assert.equal(r.bill, "title");
+    assert.deepEqual(r.events.map((e) => [e.title, e.date, e.timeText, e.status]), [
+      ["Tyler Grant's Holiday Trio", "2026-12-23", "5:00 pm", "onsale"],
+      ["Open Bluegrass Pick", "2026-12-30", "6:00 pm", "cancelled"],
+    ]);
+    assert.equal(r.events[0].ticketUrl, "https://facebook.com/events/1");
+    assert.equal(r.events[0].description, "Live music & fire tables");
+  });
+  test("a feed with no events is an empty calendar", async () => {
+    serve({ "https://data.accentapi.com/feed/9.json": {} });
+    assert.deepEqual((await readSociableKit({ type: "sociablekit", feedId: "9" }, ctx())).events, []);
+  });
+});
+
+describe("posters reader (fake mode: the poster's ocr chunk is the model's answer)", () => {
+  process.env.ROADIE_MODEL = "fake"; // never a real model from a unit test
+  const poster = (events: unknown[]) => pngWithText(JSON.stringify({ events })).toString("base64");
+  function servePosters(map: Record<string, string>, html: string) {
+    setFetcher(async (u, o) => {
+      if (u === "https://pub.example.com/events") return page(u, html);
+      if (u in map && o?.binary) return { url: u, status: 200, type: "image/png", body: map[u] };
+      throw new Error(`404 ${u}`);
+    });
+  }
+  test("reads each poster's shows with its pub; only the images the selector picks; one row per date", async () => {
+    servePosters({
+      "https://pub.example.com/a.png": poster([
+        { date: "2026-11-13", time: "9:00pm", title: "River Spell", venue: "Mountain Sun", cancelled: false },
+        { date: "2026-11-26", time: null, title: "No Vibes", venue: "Vine Street", cancelled: true },
+      ]),
+    }, '<img src="/logo.png"><div class="x"><img class="fr-fic" src="/a.png"></div><img class="fr-fic" src="data:image/png;base64,AA">');
+    const r = await readPosters({ type: "posters", url: "https://pub.example.com/events", images: "img.fr-fic" }, ctx());
+    assert.deepEqual(r.events.map((e) => [e.date, e.title, e.timeText, e.venueName, e.status]), [
+      ["2026-11-13", "River Spell", "9:00pm", "Mountain Sun", undefined],
+      ["2026-11-26", "No Vibes", undefined, "Vine Street", "cancelled"],
+    ]);
+    assert.equal(r.events[0].imageUrl, "https://pub.example.com/a.png");
+    assert.deepEqual(r.events[0].tags, ["music"]);
+  });
+  test("an image that isn't a schedule gives no rows; every poster failing is an error", async () => {
+    servePosters({ "https://pub.example.com/a.png": pngWithText("hello").toString("base64") }, '<img src="/a.png">');
+    assert.deepEqual((await readPosters({ type: "posters", url: "https://pub.example.com/events" }, ctx())).events, []);
+    servePosters({}, '<img src="/gone.png">');
+    await assert.rejects(readPosters({ type: "posters", url: "https://pub.example.com/events" }, ctx()), /None of the posters/);
+  });
+});
+
+describe("fetch: a 403 is tried once more with the shorter user agent", () => {
+  test("retries a 403 with ALT_UA; other errors and a caller's own user agent are not retried", async () => {
+    const seen: (string | undefined)[] = [];
+    const once = async (_u: string, o: { headers?: Record<string, string> }) => {
+      seen.push(o.headers?.["user-agent"]);
+      if (!o.headers?.["user-agent"]) throw new AppError("fetch_failed", "x.example.com answered 403", 502);
+      return { url: "https://x.example.com/", status: 200, type: "text/html", body: "ok" };
+    };
+    assert.equal((await retryOn403(once, "https://x.example.com/", {})).body, "ok");
+    assert.deepEqual(seen, [undefined, ALT_UA]);
+    await assert.rejects(retryOn403(async () => { throw new AppError("fetch_failed", "x answered 404", 502); }, "https://x.example.com/", {}), /404/);
+    await assert.rejects(retryOn403(async () => { throw new AppError("fetch_failed", "x answered 403", 502); }, "https://x.example.com/", { headers: { "user-agent": "Mozilla/5.0" } }), /403/);
   });
 });

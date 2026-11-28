@@ -7,7 +7,7 @@
  */
 import Link from "@/lib/artist";
 import { hrefFor, type PitchRow } from "@/components/booking/common";
-import { ActLinksLine, EventActs, EventBadges, EventPoster, ShowActions, ShowLineups, ShowNote, TicketLink, type Ev, type LineupAct } from "@/components/booking/VenueEventBits";
+import { ActLinksLine, HandAdded, EventActs, EventBadges, EventPoster, ShowActions, ShowLineups, ShowNote, TicketLink, type Ev, type LineupAct } from "@/components/booking/VenueEventBits";
 import { eventTime, fmtEventDay, showActLinks, titleSaysMore } from "@/lib/venueEvents";
 import type { ArtistLinkKey, VenueEventNote } from "@/schema";
 
@@ -55,6 +55,7 @@ export function CalendarShowsTable({ shows, venues, takes, pitches, today, actGe
                   {titleSaysMore(e) && <span className="sub">{e.title}</span>}
                   {g.length > 0 && <span className="sub" data-testid={`calendar-show-genres-${e.id}`}>{g.slice(0, 3).join(" · ")}</span>}
                   {e.ticketUrl && <span className="sub"><TicketLink e={e} /></span>}
+                  <HandAdded e={e} admin={admin} />
                   <ActLinksLine groups={showActLinks(e.acts, actLinks)} eventId={e.id} />
                 </td>
                 {admin && <td className="note"><ShowLineups e={e} acts={actLineups} /><ShowNote e={e} take={takes.get(e.id)} /></td>}

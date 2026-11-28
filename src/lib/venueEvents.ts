@@ -3,7 +3,7 @@ import { ARTIST_LINKS, type Act, type ArtistLinkKey, type CalendarType, type Ven
 
 export const CALENDAR_LABEL: Record<CalendarType, string> = {
   squarespace: "Squarespace events", tribe: "The Events Calendar (WordPress)", ics: "iCal feed", jsonld: "Event data on the page (JSON-LD)",
-  aeg: "AEG Presents", plot: "Plot", "venue-network": "venue.network", wix: "Wix events", eventbrite: "Eventbrite",
+  aeg: "AEG Presents", plot: "Plot", "venue-network": "venue.network", wix: "Wix events", eventbrite: "Eventbrite", sociablekit: "Facebook events (SociableKit widget)", posters: "Poster images (read by Gemini)",
   selectors: "Calendar page (read with selectors)", manual: "No calendar Roadie can read",
 };
 
@@ -15,6 +15,7 @@ export function calendarHref(c: VenueCalendar): string | undefined {
     case "venue-network": return undefined;
     case "eventbrite": return `https://www.eventbrite.com/o/${c.organizerId}`;
     case "manual": return undefined;
+    case "sociablekit": return undefined;
     default: return c.url.replace(/\?format=json$/, "");
   }
 }

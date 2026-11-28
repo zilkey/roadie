@@ -1,7 +1,8 @@
 /**
  * Refreshing a venue's calendar: run its reader, the shared post-step (dates in the venue's zone, acts from the title, music
  * only, the calendar's filter), then upsert `venueEvents` by source id. An upcoming show that is no longer listed is marked
- * gone, never deleted; past shows stay (they show who books the room). The run's health goes to `venueEventSources/{venueId}`.
+ * gone, never deleted; past shows stay (they show who books the room). A show added by hand (source "manual", venueEvents.add)
+ * is never marked gone by a refresh. The run's health goes to `venueEventSources/{venueId}`.
  * Both are written directly with the admin SDK: a copy of a public page, re-read on Refresh, with nothing for History to undo.
  */
 import { createHash } from "node:crypto";
@@ -163,7 +164,7 @@ export async function upsertEvents(venueId: string, type: VenueCalendar["type"],
   // A source that suddenly lists nothing (a bot wall, a redesign) is flagged on the venue's health, not taken as every show
   // being called off: nothing is marked gone until it lists shows again.
   for (const [id, prev] of drafts.length ? existing : []) {
-    if (keep.has(id) || prev.status === "gone" || String(prev.date) < today) continue;
+    if (keep.has(id) || prev.status === "gone" || String(prev.date) < today || prev.source === "manual") continue; // a show added by hand isn't on the calendar
     writes.push([`venueEvents/${id}`, { ...stripId(prev), id, status: "gone" }]);
     gone++;
   }
@@ -232,7 +233,7 @@ export async function refreshVenue(venueId: string, opts: { net?: Net; now?: Dat
 }
 
 /** The page a calendar reads first: venues on the same page (a preset shared by several rooms) share one fetch. */
-const pageOf = (c: VenueCalendar) => ("url" in c ? c.url : "baseUrl" in c ? c.baseUrl : `${c.type}:${"siteId" in c ? c.siteId : "slug" in c ? c.slug : "organizerId" in c ? c.organizerId : ""}`);
+const pageOf = (c: VenueCalendar) => ("url" in c ? c.url : "baseUrl" in c ? c.baseUrl : `${c.type}:${"siteId" in c ? c.siteId : "slug" in c ? c.slug : "organizerId" in c ? c.organizerId : "feedId" in c ? c.feedId : ""}`);
 
 /**
  * Refresh every venue with a readable calendar, a few at a time. Venues on one page share a Net (its cache) and run one after

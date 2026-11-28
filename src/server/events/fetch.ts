@@ -16,9 +16,15 @@ const MAX_REDIRECTS = 5;
 /** Some sites (Swallow Hill) refuse anything that doesn't look like a browser. */
 export const BROWSER_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
 // (2026-11-10: one site's firewall reset connections for the exact string "Chrome/131.0 Safari/537.36"; a real Chrome string passes.)
+/**
+ * Tried once when a site answers 403 to BROWSER_UA. Some Cloudflare setups (Howlin Wind's Jimdo page, Oskar Blues' Popmenu
+ * site, 2026-11-28) refuse the full Chrome string but let this shorter one through; plain "Mozilla/5.0" is refused too.
+ */
+export const ALT_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/120";
 
+/** `body` is the text; with `binary` asked for (a poster image), it is the bytes in base64. */
 export interface RawPage { url: string; status: number; type: string; body: string }
-export interface FetchOpts { accept?: string; headers?: Record<string, string> }
+export interface FetchOpts { accept?: string; headers?: Record<string, string>; binary?: boolean }
 
 function getOnce(url: URL, o: FetchOpts, publicLookup: LookupFunction): Promise<{ status: number; location?: string; type: string; body: string }> {
   return new Promise((resolve, reject) => {
@@ -38,7 +44,7 @@ function getOnce(url: URL, o: FetchOpts, publicLookup: LookupFunction): Promise<
         if (size > MAX_RAW_BYTES) { res.destroy(); reject(new AppError("too_large", "That calendar is too big to read", 413)); return; }
         chunks.push(c);
       });
-      stream.on("end", () => resolve({ status, type, body: Buffer.concat(chunks).toString("utf8") }));
+      stream.on("end", () => resolve({ status, type, body: Buffer.concat(chunks).toString(o.binary ? "base64" : "utf8") }));
       stream.on("error", reject);
       res.on("error", reject);
     });
@@ -47,8 +53,18 @@ function getOnce(url: URL, o: FetchOpts, publicLookup: LookupFunction): Promise<
   });
 }
 
-/** Fetch one https URL, following checked redirects. A 4xx/5xx answer is an error. */
-export async function fetchRaw(u: string, o: FetchOpts = {}): Promise<RawPage> {
+/** Fetch one https URL, following checked redirects. A 4xx/5xx answer is an error. A 403 is tried once more with ALT_UA. */
+export const fetchRaw = (u: string, o: FetchOpts = {}): Promise<RawPage> => retryOn403(fetchOnce, u, o);
+
+/** One fetch, and on a 403 (to our own user agent, not one the caller chose) one more with ALT_UA. */
+export async function retryOn403(once: (u: string, o: FetchOpts) => Promise<RawPage>, u: string, o: FetchOpts): Promise<RawPage> {
+  try { return await once(u, o); } catch (e) {
+    if (!(e instanceof AppError) || !/ answered 403$/.test(e.message) || o.headers?.["user-agent"]) throw e;
+    return once(u, { ...o, headers: { ...o.headers, "user-agent": ALT_UA } });
+  }
+}
+
+async function fetchOnce(u: string, o: FetchOpts): Promise<RawPage> {
   // web.ts's guards, loaded on first use: web.ts pulls in the assistant (and the command registry, which imports this file).
   const { checkUrl, publicLookup } = await import("../assistant/web");
   let url = checkUrl(u);
@@ -76,27 +92,34 @@ type Fetcher = (u: string, o?: FetchOpts) => Promise<RawPage>;
  * is calendar_example_com_shows_ics); the file is that name as is, or with .ics/.json/.html/.xml added. Nothing there: a 404.
  */
 export const fixtureName = (u: string) => { const x = new URL(u); return `${x.hostname}${x.pathname}${x.search}`.replace(/[^a-zA-Z0-9]+/g, "_").replace(/^_+|_+$/g, ""); };
-async function fixtureFetch(dir: string, u: string): Promise<RawPage> {
+async function fixtureFetch(dir: string, u: string, binary?: boolean): Promise<RawPage> {
   const base = path.join(dir, fixtureName(u));
   for (const ext of ["", ".ics", ".json", ".html", ".xml"]) {
     try {
       if (!fs.statSync(base + ext).isFile()) continue;
       const type = ext === ".ics" ? "text/calendar" : ext === ".json" ? "application/json" : ext === ".xml" ? "application/xml" : "text/html";
-      return { url: u, status: 200, type, body: fs.readFileSync(base + ext, "utf8") };
+      return { url: u, status: 200, type, body: fs.readFileSync(base + ext, binary ? "base64" : "utf8") };
     } catch { /* try the next extension */ }
   }
   throw new AppError("fetch_failed", `${new URL(u).hostname} answered 404`, 502);
 }
-const defaultFetcher: Fetcher = (u, o) => (process.env.VENUE_EVENTS_FIXTURES ? fixtureFetch(process.env.VENUE_EVENTS_FIXTURES, u) : fetchRaw(u, o));
+const defaultFetcher: Fetcher = (u, o) => (process.env.VENUE_EVENTS_FIXTURES ? fixtureFetch(process.env.VENUE_EVENTS_FIXTURES, u, o?.binary) : fetchRaw(u, o));
 let fetcher: Fetcher = defaultFetcher;
 export const setFetcher = (f: Fetcher | null) => { fetcher = f ?? defaultFetcher; };
 
 export class Net {
   private cache = new Map<string, Promise<RawPage>>();
   raw(u: string, o: FetchOpts = {}): Promise<RawPage> {
-    const key = `${u}|${o.accept ?? ""}|${o.headers?.["user-agent"] ?? ""}`; // a retry with another user agent is a new fetch
+    const key = `${u}|${o.accept ?? ""}|${o.headers?.["user-agent"] ?? ""}|${o.binary ? "b" : ""}`; // a retry with another user agent is a new fetch
     let p = this.cache.get(key);
     if (!p) { p = fetcher(u, o); this.cache.set(key, p); p.catch(() => this.cache.delete(key)); }
+    return p;
+  }
+  /** Work done once per run for a key (a poster read by the model, shared by the pubs on one page). A failure isn't kept. */
+  private memos = new Map<string, Promise<unknown>>();
+  memo<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    let p = this.memos.get(key) as Promise<T> | undefined;
+    if (!p) { p = fn(); this.memos.set(key, p); p.catch(() => this.memos.delete(key)); }
     return p;
   }
   async json<T = unknown>(u: string, o: FetchOpts = {}): Promise<T> {

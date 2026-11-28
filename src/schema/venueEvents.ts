@@ -43,7 +43,7 @@ export const calendarFilter = z.strictObject({
 const dateFormat = z.string().optional();
 
 export const PRESETS = ["z2", "rockhouse", "downtown-longmont", "tickettailor"] as const;
-export const CALENDAR_TYPES = ["squarespace", "tribe", "ics", "jsonld", "aeg", "plot", "venue-network", "wix", "eventbrite", "selectors", "manual"] as const;
+export const CALENDAR_TYPES = ["squarespace", "tribe", "ics", "jsonld", "aeg", "plot", "venue-network", "wix", "eventbrite", "sociablekit", "posters", "selectors", "manual"] as const;
 export type CalendarType = (typeof CALENDAR_TYPES)[number];
 
 export const VenueCalendar = z.discriminatedUnion("type", [
@@ -56,6 +56,14 @@ export const VenueCalendar = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("venue-network"), slug: z.string().min(1), filter: calendarFilter.optional() }),
   z.strictObject({ type: z.literal("wix"), url, filter: calendarFilter.optional() }),
   z.strictObject({ type: z.literal("eventbrite"), organizerId: z.string().min(1), filter: calendarFilter.optional() }),
+  /** A SociableKit "Facebook page events" widget's public feed (https://data.accentapi.com/feed/<feedId>.json). */
+  z.strictObject({ type: z.literal("sociablekit"), feedId: z.string().regex(/^\d+$/), filter: calendarFilter.optional() }),
+  /**
+   * Music posted only as poster images on a page (Mountain Sun's monthly posters): Gemini reads the posters' dates and acts.
+   * `images` picks the posters on the page (CSS, default every <img>); filter.venueName keeps one pub's shows when a page has
+   * several pubs' posters (each poster names its pub).
+   */
+  z.strictObject({ type: z.literal("posters"), url, images: z.string().optional(), filter: calendarFilter.optional() }),
   z.strictObject({
     type: z.literal("selectors"), url,
     /** A shared template (src/server/events/presets.ts): its item/fields/dateFormat are used unless the venue sets its own. */

@@ -161,13 +161,31 @@ test("a member sees the shows but cannot set a take or change the source", async
   await expect(page.getByTestId("venue-calendar-refresh")).toBeVisible();
 });
 
-test("a venue whose calendar can't be read shows its note instead of a list", async ({ page }) => {
+test("a venue whose calendar can't be read shows its note; an admin adds a show it posted on Instagram by hand, and removes it", async ({ page }) => {
   await signInAs(page, "rudy");
   await openVenue(page, "Swallow Hill");
   await page.getByTestId("venue-tab-events").click();
   await expect(page.getByTestId("venue-calendar-manual")).toHaveText("Posts shows on Instagram only");
   await expect(page.getByTestId("venue-calendar-refresh")).toHaveCount(0);
-  await expect(page.getByTestId("venue-events-upcoming")).toHaveCount(0);
+  await expect(page.getByTestId("venue-events-empty")).toContainText("No shows added yet");
+
+  await page.getByTestId("venue-events-new").click();
+  await expect(page.getByTestId("venue-event-new")).toBeVisible();
+  await expect(page.getByTestId("venue-event-new-add")).toBeDisabled(); // a date and who's playing first
+  await page.getByTestId("venue-event-new-date").fill("2031-03-14");
+  await page.getByTestId("venue-event-new-start").fill("19:30");
+  await page.getByTestId("venue-event-new-title").fill("Handwritten Example Duo");
+  await page.getByTestId("venue-event-new-link").fill("https://www.instagram.com/p/example");
+  await page.getByTestId("venue-event-new-add").click();
+  await expect(page.getByTestId("venue-event-new")).toBeHidden();
+
+  const row = shows(page).filter({ hasText: "Handwritten Example Duo" });
+  await expect(row).toHaveCount(1);
+  await expect(row.getByTestId("calendar-show-date")).toContainText("7:30 PM");
+  await expect(row.locator('[data-testid^="hand-added-"]').first()).toContainText("Added by hand");
+  await row.locator('[data-testid^="hand-added-remove-"]').click();
+  await expect(shows(page)).toHaveCount(0);
+  await expect(page.getByTestId("venue-events-empty")).toBeVisible();
 });
 
 test("an admin tries an iCal address in the setup dialog and sees what it would find", async ({ page }) => {

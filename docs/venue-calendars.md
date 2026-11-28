@@ -1,8 +1,8 @@
 # Venue calendars (issue #60)
 
 Each venue can have a `calendar` setting: where its own event calendar is and how to read it. Roadie reads it with plain
-code, whenever someone presses Refresh on the venue's **Events** tab. Gemini is only used while setting a
-calendar up (it proposes CSS selectors for a plain page); it never runs on a refresh.
+code on a refresh (the nightly job, docs/designs/venue-refresh.md, or Refresh on the venue's **Events** tab). Gemini proposes
+CSS selectors while setting a plain page up, and reads the posters of a `posters` calendar (the only reader that calls a model).
 
 ## Data
 
@@ -13,6 +13,9 @@ calendar up (it proposes CSS selectors for a plain page); it never runs on a ref
 | `venueEventSources/{venueId}` | The last refresh: when, how many, unreadable dates, error | every band user | the refresh, directly |
 | `venueEventNotes/{artistId}__{eventId}` | The band's take on one show: Not a fit, a note, and the pitch it was added to (`pitchId`) | that band's admins | `venueEvents.setTake`, `venueEvents.pitch` / `unpitch` (History) |
 
+A show added by hand (`venueEvents.add`, `source: "manual"`, for a room that posts only on Instagram or Facebook) is a
+`venueEvents` row like the rest: every band sees it, no refresh marks it gone, and `venueEvents.remove` takes it off (gone).
+
 A show that drops off the calendar is marked `gone`, not deleted; past shows are kept (they show who plays the room).
 Images are referenced by the source's own URL, never copied. Backups keep `venueEvents` and `venueEventSources` as they
 are, without schema checks (`SERVER_KEPT` in `src/server/backup.ts`).
@@ -20,8 +23,9 @@ are, without schema checks (`SERVER_KEPT` in `src/server/backup.ts`).
 ## Code
 
 - `src/server/events/fetch.ts`: the raw fetch, with web.ts's guards (https, public addresses, checked redirects), whole body.
+  A 403 is tried once more with a shorter browser user agent (`ALT_UA`): some Cloudflare setups refuse the full Chrome string.
 - `src/server/events/readers/*`: one reader per source (Squarespace, The Events Calendar, iCal, JSON-LD, AEG, Plot,
-  venue.network, Wix, Eventbrite). `selectors.ts` reads a plain page with saved CSS selectors; `presets.ts` holds the shared
+  venue.network, Wix, Eventbrite, SociableKit's Facebook-events widget feed, and poster images read by Gemini). `selectors.ts` reads a plain page with saved CSS selectors; `presets.ts` holds the shared
   templates (a venue on one adds only its URL and, for a page listing several rooms, `filter.venueName`).
 - `src/server/events/refresh.ts`: the shared post-step (dates in the venue's time zone, acts from the title in `bill.ts`,
   music only, the calendar's filter) and the upsert.
@@ -36,13 +40,14 @@ are, without schema checks (`SERVER_KEPT` in `src/server/backup.ts`).
   - `venueEvents.pitch` / `venueEvents.unpitch` (admin): we pitch the venue, not the show. Pitch puts the venue on the
     Pitch List (or uses its open pitch), adds the show's date to the pitch and links them; unpitch undoes the link and date.
   - `venueEvents.looked` (admin, member): remembers when the caller last opened Venue calendars, for the New chips.
+  - `venueEvents.add` / `venueEvents.remove` (admin, Roadie, MCP): a show added by hand (the Events tab's "+ New show",
+    or Roadie from a pasted post), and taking one back off. Only hand-added shows can be removed.
 
-  Roadie (the assistant) gets none of them.
+  Roadie (the assistant) and MCP get find, setTake, pitch, unpitch, setOpenerSlot, add and remove; never refresh or setup.
 
 ## Refreshing
 
-There is no scheduled job (the developer, 2026-11-11: no big nightly runs). A venue's shows are read when someone presses Refresh on
-its Events tab. To fill or refresh every venue at once, run `refreshAll()` (`src/server/events/refresh.ts`) as a one-off
+The nightly job refreshes stale calendars a few at a time (docs/designs/venue-refresh.md); Refresh on the Events tab reads one now. To fill or refresh every venue at once, run `refreshAll()` (`src/server/events/refresh.ts`) as a one-off
 from a checkout against the target Firestore (the prod service-account key for production); Gemini, for new selector
 setups, is the same Vertex model Roadie uses. It refreshes four venues at a time and shares a fetch between rooms on one page.
 

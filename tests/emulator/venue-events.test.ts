@@ -573,3 +573,41 @@ describe("refreshAll", () => {
     assert.equal((await events(b)).length, 1);
   });
 });
+
+describe("venueEvents.add / remove (shows added by hand)", () => {
+  test("adds a shared show with source manual, acts split from the title; the venue's calendar can be manual", async () => {
+    const v = await makeVenue({ calendar: { type: "manual", note: "Instagram only" } });
+    const r = await cmd("venueEvents.add", { venueId: v, date: "2026-11-21", start: "19:00", title: "Tin Cup Jane with Marlow Creek", ticketUrl: "https://instagram.com/p/abc" });
+    const e = (await events(v))[0];
+    assert.equal(e.id, r.id);
+    assert.deepEqual([e.source, e.date, e.start, e.status, e.ticketUrl], ["manual", "2026-11-21", "19:00", "onsale", "https://instagram.com/p/abc"]);
+    assert.deepEqual((e.acts as any[]).map((a) => [a.name, a.role]), [["Tin Cup Jane", "headliner"], ["Marlow Creek", "support"]]);
+    assert.ok((e.acts as any[]).every((a) => a.actId), "acts are linked");
+    // A manual venue's refresh writes nothing and leaves the show alone.
+    await refresh(v);
+    assert.equal((await events(v))[0].status, "onsale");
+  });
+  test("a refresh of the venue's own calendar never marks a hand-added show gone", async () => {
+    const v = await makeVenue({ calendar: CAL });
+    rows = [{ path: "/e/1", title: "Staying Band", date: "Sat, Nov 21" }];
+    await refresh(v);
+    await cmd("venueEvents.add", { venueId: v, date: "2026-11-14", title: "Instagram Act" });
+    const r = await refresh(v, new Date("2026-11-11T18:00:00Z"));
+    assert.equal(r.gone, 0);
+    assert.equal((await byTitle(v, "Instagram Act")).status, "onsale");
+  });
+  test("remove takes a hand-added show off (gone); a calendar's own show can't be removed", async () => {
+    const v = await makeVenue({ calendar: CAL });
+    rows = [{ path: "/e/1", title: "Calendar Band", date: "Sat, Nov 21" }];
+    await refresh(v);
+    const { id } = await cmd("venueEvents.add", { venueId: v, date: "2026-11-14", title: "Instagram Act" });
+    await cmd("venueEvents.remove", { eventId: id });
+    assert.equal((await byTitle(v, "Instagram Act")).status, "gone");
+    await assert.rejects(cmd("venueEvents.remove", { eventId: (await byTitle(v, "Calendar Band")).id }), /added by hand/);
+  });
+  test("an unknown venue is not found; members can't add (admins, Roadie and MCP)", async () => {
+    await assert.rejects(cmd("venueEvents.add", { venueId: "nope", date: "2026-11-14", title: "X" }), /Venue not found/);
+    assert.deepEqual([...registry["venueEvents.add"].roles], ["admin", "mcp"]);
+    assert.deepEqual([...registry["venueEvents.remove"].roles], ["admin", "mcp"]);
+  });
+});

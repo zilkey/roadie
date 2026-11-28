@@ -15,7 +15,7 @@ import { pathOf } from "@/schema/owners";
 import type { Ctx } from "../ctx";
 import { lookAtCalendars } from "../prefs";
 import { venueZoneOr, zoneOf } from "../zone";
-import { SHOW_TAKES, VenueCalendar, selectorFields, venueEventNoteId, type Act, type OpenerSlot } from "@/schema";
+import { SHOW_TAKES, VenueCalendar, VenueEvent, selectorFields, venueEventNoteId, type Act, type OpenerSlot } from "@/schema";
 import { firestore } from "../admin";
 import { dateInZone } from "@/lib/timezone";
 import { sortedDates } from "@/lib/booking";
@@ -23,7 +23,10 @@ import { fmtEventDay } from "@/lib/venueEvents";
 import { flagPitch } from "./booking";
 import { db } from "../db";
 import { Net } from "../events/fetch";
-import { readCalendar, refreshVenue } from "../events/refresh";
+import { eventId as calendarEventId, readCalendar, refreshVenue } from "../events/refresh";
+import { splitTitle } from "../events/bill";
+import { linkActs } from "../events/acts";
+import { randomUUID } from "node:crypto";
 import { suggestSelectors } from "../events/suggest";
 
 const PREVIEW_ROWS = 40;
@@ -175,6 +178,53 @@ export const venueEventsSetOpenerSlot = defineCommand({
   },
 });
 
+/**
+ * A show added by hand to a venue's calendar: for a room that posts its music only on Instagram or Facebook, where no reader
+ * can see it. Shared like every venue-calendar show (every band sees it), source "manual", and no refresh marks it gone.
+ * Written like refresh writes shows (admin SDK, no History): venueEvents.remove takes it back off.
+ */
+export const venueEventsAdd = defineCommand({
+  name: "venueEvents.add", roles: [...TAKE_ROLES],
+  description: "Add a show to a venue's calendar by hand: for a venue that posts its shows only on Instagram or Facebook (or a poster), " +
+    "when the person gives you the show. Shared: every band sees it on the venue's Events tab and in Venue calendars. title is what the " +
+    "listing says (the act, or \"Act with Support\"); start is HH:MM (24h). Search venueEvents.find for the venue and date first: don't add a show " +
+    "the calendar already lists. Returns the new show's id.",
+  input: z.strictObject({
+    venueId: z.string().min(1), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), title: z.string().trim().min(1).max(200),
+    start: z.string().regex(/^\d{2}:\d{2}$/).optional(), ticketUrl: z.string().url().optional(),
+  }),
+  run: async (ctx, { venueId, date, title, start, ticketUrl }) => {
+    const v = await db.get(ctx, "venues", venueId);
+    if (!v || v.deletedAt) throw new AppError("not_found", "Venue not found", 404);
+    const bill = splitTitle(title);
+    const sourceId = `hand:${randomUUID()}`;
+    const id = calendarEventId(venueId, sourceId);
+    const now = new Date().toISOString();
+    const draft: { acts: Act[]; actIds?: string[] } = { acts: bill.acts };
+    await linkActs([draft]);
+    const doc = VenueEvent.parse({
+      id, venueId, sourceId, source: "manual", date, title, acts: draft.acts, bill: "title", status: "onsale",
+      ...(start ? { start } : {}), ...(ticketUrl ? { ticketUrl } : {}), ...(bill.supportTba ? { supportTba: true } : {}),
+      ...(draft.actIds?.length ? { actIds: draft.actIds } : {}),
+      firstSeenAt: now, lastSeenAt: now,
+    });
+    await firestore().doc(`venueEvents/${id}`).set(doc);
+    return { id, venueId, date, title, ...(start ? { start } : {}) };
+  },
+});
+
+export const venueEventsRemove = defineCommand({
+  name: "venueEvents.remove", roles: [...TAKE_ROLES],
+  description: "Take a show that was added by hand (venueEvents.add) off the venue's calendar. Shows read from the venue's own calendar can't be removed: mark them Not a fit instead.",
+  input: z.strictObject({ eventId: z.string().min(1) }),
+  run: async (ctx, { eventId }) => {
+    const ev = await requireEvent(ctx, eventId);
+    if (ev.source !== "manual") throw new AppError("invalid_input", "Only a show added by hand can be removed; this one is on the venue's own calendar", 400);
+    await firestore().doc(`venueEvents/${eventId}`).update({ status: "gone", lastSeenAt: new Date().toISOString() });
+    return { eventId, removed: true };
+  },
+});
+
 const TAKE_FILTERS = ["notFit", "pitched", "none"] as const;
 
 export const venueEventsFind = defineCommand({
@@ -248,4 +298,4 @@ export const venueEventsLooked = defineCommand({
   },
 });
 
-export const venueEventCommands = [venueEventsFind, venueEventsLooked, venuesSetCalendar, venueEventsRefresh, venueEventsPreview, venueEventsSuggest, venueEventsSetTake, venueEventsSetOpenerSlot, venueEventsPitch, venueEventsUnpitch];
+export const venueEventCommands = [venueEventsFind, venueEventsLooked, venuesSetCalendar, venueEventsRefresh, venueEventsPreview, venueEventsSuggest, venueEventsSetTake, venueEventsSetOpenerSlot, venueEventsPitch, venueEventsUnpitch, venueEventsAdd, venueEventsRemove];

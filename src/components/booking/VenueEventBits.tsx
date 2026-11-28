@@ -229,3 +229,15 @@ export function ShowLineups({ e, acts }: { e: Ev; acts: ReadonlyMap<string, Line
     </div>
   );
 }
+
+/** A show added by hand (venueEvents.add, source "manual"): says so, and an admin can take it back off. */
+export function HandAdded({ e, admin }: { e: Ev; admin: boolean }) {
+  const { call, busy, error } = useCommand();
+  if (e.source !== "manual") return null;
+  return (
+    <span className="sub" data-testid={`hand-added-${e.id}`}>Added by hand
+      {admin && <> · <button type="button" className="underline" disabled={busy} data-testid={`hand-added-remove-${e.id}`} onClick={() => call("venueEvents.remove", { eventId: e.id })}>{busy ? "Removing…" : "Remove"}</button></>}
+      {error && <span className="text-[var(--danger)]"> {error}</span>}
+    </span>
+  );
+}
