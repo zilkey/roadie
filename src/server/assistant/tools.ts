@@ -340,6 +340,7 @@ const READBACK: Record<string, (i: Row, r: any, s: Session, l: L) => Promise<str
   },
   "musicians.create": (i) => `Added ${i.name} to the band`,
   "musicians.update": async (i, _r, _s, l) => `Updated ${await l.musician(i.id)}: ${list(Object.keys(i.patch ?? {}))}`,
+  "musicians.renameInstrument": async (i, _r, _s, l) => `Renamed ${await l.musician(i.id)}'s ${i.from} to ${i.to}`,
   "musicians.archive": async (i, _r, _s, l) => `Archived ${await l.musician(i.id)}`,
   "musicians.removeFromBand": async (i, _r, _s, l) => `Took ${await l.musician(i.id)} out of the band`,
   "musicians.restore": async (i, _r, _s, l) => `Brought ${await l.musician(i.id)} back into the band`,

@@ -6,6 +6,7 @@ import { Menu, type MenuItem } from "@/components/Menu";
 import { Dialog, ErrorBox, PageTitle } from "@/components/ui";
 import { AddPerson } from "@/components/people/AddPerson";
 import { PendingInvites } from "@/components/people/PendingInvites";
+import { InstrumentChips } from "@/components/people/InstrumentChips";
 import { PersonSheet, type Removal } from "@/components/people/PersonSheet";
 import { FieldError, Icons, TextField, derivePeople, firstName, guards, invalid, useAct, type Person } from "@/components/people/shared";
 import { useCollection } from "@/lib/firestore-hooks";
@@ -78,7 +79,7 @@ function People() {
               <tr key={p.id} data-testid={`person-row-${p.key}`}>
                 <td><b>{p.name}</b>{p.me && <span className="s"> (you)</span>}</td>
                 <td className="em s">{p.email}</td>
-                <td>{p.m && p.band ? p.m.instruments.join(", ") : p.archived && p.m ? <span className="s">{p.m.instruments.join(", ")}</span> : <span className="s">— not in band</span>}</td>
+                <td>{p.m && p.band && !p.archived ? <InstrumentChips musicianId={p.m.id} instruments={p.m.instruments} /> : p.m && p.band ? p.m.instruments.join(", ") : p.archived && p.m ? <span className="s">{p.m.instruments.join(", ")}</span> : <span className="s">— not in band</span>}</td>
                 <td>
                   {p.role ? (
                     <span className="inline-flex flex-wrap items-center gap-1.5">

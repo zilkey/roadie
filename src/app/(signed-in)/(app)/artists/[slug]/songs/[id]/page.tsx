@@ -17,6 +17,7 @@ import { daysAgoLabel, driveIdFromUrl, fmtLen, linkName, refsLabel, songRefs, ST
 import { FileIcon, Missing, fmtDay, useMusic, type FileRow, type SongRow } from "@/components/music/common";
 import { DrivePicker, NoBandFolder, NoChartsFolder, type Pick } from "@/components/music/DrivePicker";
 import { UploadMenu, type UploadChoice } from "@/components/music/Upload";
+import { WhoPlays } from "@/components/music/WhoPlays";
 import { DocText, googleDocsOf } from "@/components/music/DocText";
 import { AudioPanel, PlayToggle } from "@/components/music/AudioPlayer";
 import { useCollection, useDoc } from "@/lib/firestore-hooks";
@@ -249,6 +250,7 @@ function SongView({ song, m }: { song: SongRow; m: ReturnType<typeof useMusic> }
               </div>
             ))}
           </dl>}
+          <WhoPlays musicians={m.musicians} parts={song.parts ?? []} admin={admin} onSave={(parts) => as.patch({ parts }, { now: true })} />
           {/* Free text: the song's notes and its default transition (what it brings to a setlist's transition note). */}
           {(admin || song.notes || song.defaultTransition) && <dl className="card sf-box sf-wide">
             {(admin || song.notes) && <div className="sf-row"><dt className="lbl">Notes</dt><dd><InlineValue testid="field-notes" label="Notes" kind="textarea" value={text("notes", song.notes)} canEdit={admin}

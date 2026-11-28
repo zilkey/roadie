@@ -117,9 +117,17 @@ export const transitionOf = (show?: { transitionSec?: number }) => show?.transit
 export const fmtTransition = (sec: number) => [Math.floor(sec / 60) && `${Math.floor(sec / 60)}m`, sec % 60 && `${sec % 60}s`].filter(Boolean).join(" ");
 /** One transition between each two songs next to each other; a break takes the transition's place. */
 export const transitionCount = (items: { type?: string }[]) => items.filter((i, j) => j > 0 && i.type === "song" && items[j - 1].type === "song").length;
-/** Songs + breaks + transitions. */
-export const setlistTotal = (items: { type?: string; lengthSec?: number }[], transitionSec = 0) =>
-  items.reduce((n, i) => n + (i.lengthSec ?? 0), 0) + transitionCount(items) * transitionSec;
+/** Whether there is a transition into items[j]: a song right after another song. */
+export const hasTransition = (items: { type?: string }[], j: number) => j > 0 && items[j]?.type === "song" && items[j - 1].type === "song";
+/** The seconds of the transition into items[j]: its own estimate (SetlistItem.transitionSec), else the show's default. 0 where there is none. */
+export const transitionSecAt = (items: { type?: string; transitionSec?: number }[], j: number, fallback: number) =>
+  hasTransition(items, j) ? items[j].transitionSec ?? fallback : 0;
+/** All the transitions' seconds: each one's own estimate, else the default. */
+export const transitionsTotal = (items: { type?: string; transitionSec?: number }[], fallback = 0) =>
+  items.reduce((n, _i, j) => n + transitionSecAt(items, j, fallback), 0);
+/** Songs + breaks + transitions (each its own estimate, else `transitionSec`, the show's default). */
+export const setlistTotal = (items: { type?: string; lengthSec?: number; transitionSec?: number }[], transitionSec = 0) =>
+  items.reduce((n, i) => n + (i.lengthSec ?? 0), 0) + transitionsTotal(items, transitionSec);
 /** One step of a set's tempo strip: a song with its BPM (none when the song has no BPM: a gap), or a break. */
 export type BpmStep = { kind: "song"; title: string; bpm?: number } | { kind: "break"; title: string };
 /**

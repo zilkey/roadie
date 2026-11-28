@@ -43,6 +43,8 @@ async function addPerson(page: Page, k: Kind) {
   await expect(page.getByTestId("add-user")).toHaveCount(0);
 }
 const rowOf = (page: Page, key: string) => page.getByTestId(`person-row-${key}`);
+/** The instrument chips on a Band Member's row, by name (a rename or add happens right there). */
+const chipsOf = (page: Page, key: string) => rowOf(page, key).getByTestId("instrument-chip").locator("button.instr-name");
 async function menu(page: Page, key: string, item: string) {
   await rowOf(page, key).getByTestId("person-actions").click();
   await page.getByTestId(`person-menu-${item}`).click();
@@ -67,25 +69,31 @@ test("People: the page, add a Band Member and a Team admin, edit in the sheet, a
 
   // add a Band Member only
   await addPerson(page, { name: band.name, band: "cello, vocals" });
-  await expect(rowOf(page, band.name)).toContainText("cello, vocals");
+  await expect(chipsOf(page, band.name)).toHaveText(["cello", "vocals"]);
   await expect(rowOf(page, band.name)).toContainText("— no sign-in");
 
   // add a person who is both: Admin with AI
   await addPerson(page, { name: adm.name, email: adm.email, band: "banjo", role: "admin", mcp: true });
-  await expect(rowOf(page, adm.email)).toContainText("banjo");
+  await expect(chipsOf(page, adm.email)).toHaveText(["banjo"]);
 
   // edit in the side sheet
   await menu(page, adm.email, "edit");
   const sheet = page.getByTestId("person-sheet");
   await expect(sheet).toBeVisible();
   await page.getByTestId("person-sheet-name").fill(`${adm.name} Jr`);
-  await page.getByTestId("person-sheet-instruments").fill("cello, viola");
   await page.getByTestId("person-sheet-phone").fill("303-555-0142");
   await page.getByTestId("person-sheet-payHandle").fill("@pat");
   await page.getByTestId("person-sheet-save").click();
   await expect(sheet).toBeHidden();
   await expect(rowOf(page, adm.email)).toContainText(`${adm.name} Jr`);
-  await expect(rowOf(page, adm.email)).toContainText("cello, viola");
+  // instruments are chips on the row: rename one, add one
+  await chipsOf(page, adm.email).filter({ hasText: "banjo" }).click();
+  await rowOf(page, adm.email).getByTestId("instrument-rename-input").fill("cello");
+  await rowOf(page, adm.email).getByTestId("instrument-rename-input").press("Enter");
+  await rowOf(page, adm.email).getByTestId("instrument-add").click();
+  await rowOf(page, adm.email).getByTestId("instrument-add-input").fill("viola");
+  await rowOf(page, adm.email).getByTestId("instrument-add-input").press("Enter");
+  await expect(chipsOf(page, adm.email)).toHaveText(["cello", "viola"]);
 
   // archive from the sheet, then restore
   const before = await tabCount(page, "archived");
@@ -103,7 +111,7 @@ test("People: the page, add a Band Member and a Team admin, edit in the sheet, a
   await expect(arch).toHaveCount(0);
   await page.getByTestId("people-tab-all").click();
   const row = rowOf(page, adm.email);
-  await expect(row).toContainText("cello, viola");
+  await expect(chipsOf(page, adm.email)).toHaveText(["cello", "viola"]);
   await expect(row).toContainText("— no sign-in"); // Team access does not come back
   await expect(page.getByTestId("people-tab-archived")).toHaveText(`Archived · ${before}`);
 });

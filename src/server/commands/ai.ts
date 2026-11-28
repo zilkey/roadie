@@ -74,8 +74,8 @@ function present(ctx: { role: string }, kind: string, d: Record<string, unknown>
 }
 
 /**
- * Setlists and templates as the app shows them: totalSec is the full length, songs + breaks + transitionSec between each
- * two songs in a row (the stored totalSec leaves transitions out). A setlist takes transitionSec from its show; a template
+ * Setlists and templates as the app shows them: totalSec is the full length, songs + breaks + a transition between each
+ * two songs in a row, its own transitionSec or the default (the stored totalSec leaves transitions out). A setlist takes the default from its show; a template
  * counts the default.
  */
 function withLength(d: Doc, show?: Doc | null): Doc {
@@ -91,7 +91,8 @@ export const recordsGet = defineCommand({
   description:
     "Read one record by kind and id (kinds: " + READABLE.join(", ") + "). A pitch also includes its timeline and comments; a show, the comments carried over from its pitch. " +
     "A venue includes this band's notes (and archived: true if the band hid it); a festival, edition, promoter or contact includes this band's notes (notes, payNotes, howToPitch), never another band's. Musicians include phone, email, pay handle and userId for admins (through MCP: names, instruments and userId, the id expenses.add, expenses.estimateGas forId and people.updateDriving take). showDeals and setlists have the same id as their show. " +
-    "A setlist's or template's totalSec is its full length: songs + breaks + transitionSec between each two songs in a row (a setlist uses its show's transitionSec, a template 30); quote that as the setlist's length.",
+    "A setlist's or template's totalSec is its full length: songs + breaks + one transition between each two songs in a row, each the item's own transitionSec if it has one, else the default transitionSec (a setlist uses its show's, a template 30); quote that as the setlist's length. " +
+    "A song's parts are who plays what ([{ musicianId, instruments }], [] = sits it out; names in context.now band); a setlist item's plays overrides them for that show.",
   input: strict({ kind: kindEnum, id: z.string().min(1) }),
   async run(ctx, i) {
     const d = await db.get(ctx, i.kind, i.id);

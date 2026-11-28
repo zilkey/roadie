@@ -12,7 +12,7 @@ import { assertClaimsFit, syncClaims } from "../session";
 import { seedDefaultTemplates } from "../checklistTemplates";
 import { ensureDefaultProject } from "./projects";
 import { DEFAULT_TIME_ZONE } from "@/lib/timezone";
-import { Configuration, MusicianInput, ArtistInput, Membership, ArtistRole, TeamRole, TeamEmail, InstrumentList, OptionalEmail, PEOPLE_MESSAGES, slug, slugForArtist, roleIn, mcpIn } from "@/schema";
+import { Configuration, MusicianInput, ArtistInput, Membership, ArtistRole, TeamRole, TeamEmail, InstrumentList, OptionalEmail, cleanInstruments, sameInstrument, PEOPLE_MESSAGES, slug, slugForArtist, roleIn, mcpIn } from "@/schema";
 
 /** People commands act on the artist the caller is working in. */
 const artistOfCtx = (ctx: Ctx): string => ctx.artistId;
@@ -258,6 +258,45 @@ export const musiciansUpdate = defineCommand({
   description: "Edit a Band Member (name, instruments, email, phone, pay handle). instruments replaces the whole list, so read the person first to add one. For someone with a sign-in, their sign-in name and email are managed on the People page. Suggest a readable phone format, e.g. 555-123-4567. Archive and restore have their own commands.",
   input: patchInput(musicianFields),
   run: (ctx, { id, patch }) => db.update(ctx, "musicians", id, patch as Record<string, unknown>),
+});
+
+export const musiciansRenameInstrument = defineCommand({
+  name: "musicians.renameInstrument",
+  roles: ["admin"],
+  description: "Rename one of a Band Member's instruments (from → to, matched ignoring case). Unlike musicians.update, it also renames it in every song's parts and every setlist's and template's who-plays overrides, so nothing loses its part. Renaming to an instrument they already have merges the two.",
+  input: z.strictObject({ id: z.string().min(1), from: z.string().trim().min(1), to: z.string().trim().min(1) }),
+  run: (ctx, { id, from, to }) => run(ctx, async (w) => {
+    const m = await liveMusician(w, id);
+    const list = (m.instruments ?? []) as string[];
+    if (!list.some((i) => sameInstrument(i, from))) throw new AppError("invalid_input", `${m.name} has no instrument ${from} (their instruments: ${list.join(", ")})`, 400);
+    const renamed = cleanInstruments(list.map((i) => (sameInstrument(i, from) ? to : i)));
+    const swap = (xs: string[]) => cleanInstruments(xs.map((i) => (sameInstrument(i, from) ? to : i)));
+    const fix = (ps: unknown) => {
+      const parts = (ps ?? []) as { musicianId: string; instruments: string[] }[];
+      let hit = false;
+      const next = parts.map((p) => (p.musicianId === id && p.instruments.some((i) => sameInstrument(i, from)) ? (hit = true, { ...p, instruments: swap(p.instruments) }) : p));
+      return hit ? next : null;
+    };
+    if (list.join("\n") !== renamed.join("\n")) await w.update("musicians", id, { instruments: renamed });
+    let songs = 0, lists = 0;
+    for (const s of await w.query("songs")) {
+      const next = fix(s.parts);
+      if (next) { await w.update("songs", s.id, { parts: next }); songs++; }
+    }
+    for (const kind of ["setlists", "setlistTemplates"] as const) {
+      for (const sl of await w.query(kind)) {
+        let hit = false;
+        const items = ((sl.items ?? []) as Record<string, unknown>[]).map((it) => {
+          const next = it.plays ? fix(it.plays) : null;
+          if (!next) return it;
+          hit = true;
+          return { ...it, plays: next };
+        });
+        if (hit) { await w.update(kind, sl.id, { items }); lists++; }
+      }
+    }
+    return { id, instruments: renamed, songs, setlists: lists };
+  }),
 });
 
 /** Archive-like writes shared by musicians.archive / removeFromBand. dropTeamAccess also removes their Team access. */
@@ -528,7 +567,7 @@ export const peopleList = defineCommand({
 });
 
 export const peopleCommands = [
-  peopleList, usersAdd, usersUpdate, usersRemove, usersAddToBand, musiciansCreate, musiciansUpdate, musiciansArchive, musiciansRemoveFromBand, musiciansRestore, musiciansRemove, artistsCreate, artistsUpdate,
+  peopleList, usersAdd, usersUpdate, usersRemove, usersAddToBand, musiciansCreate, musiciansUpdate, musiciansRenameInstrument, musiciansArchive, musiciansRemoveFromBand, musiciansRestore, musiciansRemove, artistsCreate, artistsUpdate,
   artistsAddSongField, artistsUpdateSongField, artistsRemoveSongField, artistsReorderSongFields, artistsSetSongFieldInTable, artistsSetSongFieldInSetlists,
   artistsAddShowField, artistsUpdateShowField, artistsRemoveShowField, artistsReorderShowFields, artistsSetShowFieldInTable,
 ];

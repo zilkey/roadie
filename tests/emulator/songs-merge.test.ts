@@ -204,3 +204,11 @@ test("three songs at once; refusals", async () => {
   assert.deepEqual(registry["songs.merge"].roles.sort(), ["admin", "mcp"]);
 });
 
+
+test("mergedFields: parts union, the kept song's part per musician winning", async () => {
+  const { mergedFields } = await import("@/server/commands/songMerge");
+  const keep = { id: "k", parts: [{ musicianId: "m1", instruments: ["Keys"] }] } as never;
+  const other = { id: "o", parts: [{ musicianId: "m1", instruments: ["Bass"] }, { musicianId: "m2", instruments: [] }] } as never;
+  assert.deepEqual(mergedFields(keep, [other]).parts, [{ musicianId: "m1", instruments: ["Keys"] }, { musicianId: "m2", instruments: [] }]);
+  assert.equal(mergedFields(keep, [{ id: "x" } as never]).parts, undefined, "nothing new: unchanged");
+});

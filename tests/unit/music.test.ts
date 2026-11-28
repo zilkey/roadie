@@ -26,6 +26,10 @@ test("pure helpers: kinds, keys, lengths, player choice, last rehearsed", () => 
   assert.equal(transitionCount(ten), 8);
   assert.equal(setlistTotal(ten, 30), 10 * 200 + 300 + 8 * 30);
   assert.equal(transitionCount([{ type: "break" }, { type: "song" }, { type: "break" }]), 0);
+  // Each transition's own estimate wins over the default; one on an item with no transition before it never counts.
+  const own = [{ type: "song", lengthSec: 100, transitionSec: 99 }, { type: "song", lengthSec: 100, transitionSec: 45 }, { type: "song", lengthSec: 100 }, { type: "break", lengthSec: 600 }, { type: "song", lengthSec: 100, transitionSec: 20 }];
+  assert.equal(setlistTotal(own, 30), 400 + 600 + 45 + 30);
+  assert.equal(setlistTotal([{ type: "song", lengthSec: 10 }, { type: "song", lengthSec: 10, transitionSec: 0 }], 30), 20, "0 is an estimate, not missing");
   assert.equal(fmtTransition(15), "15s");
   assert.equal(fmtTransition(60), "1m");
   assert.equal(fmtTransition(90), "1m 30s");

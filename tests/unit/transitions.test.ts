@@ -54,3 +54,58 @@ test("buildSheets: the transitions field prints the changes and notes above each
   assert.deepEqual(run(["transitions"]), [undefined, "Capo: 5 → 6 · Eric counts in", "Jeff starts", "Ingrid Plays: Acoustic → nothing · Capo: 6 → nothing"]);
   assert.deepEqual(run([]), [undefined, undefined, undefined, undefined], "off unless picked");
 });
+
+// Who plays what (Song.parts, SetlistItem.plays) -------------------------------------------------------------------
+import { cleanPlays, partsAt, removedInstruments, shortNames, type PartMusician } from "@/lib/parts";
+
+const band: PartMusician[] = [
+  { id: "ing", name: "Ingrid Avison", instruments: ["Vocals", "Acoustic", "Electric", "Keys"] },
+  { id: "jef", name: "Jeff Dean", instruments: ["Keys", "Bass", "Electric"] },
+  { id: "dav", name: "David M", instruments: ["Bass"] },
+];
+const ps = (id: string, parts: Record<string, string[]>): TransitionSong => ({ id, parts: Object.entries(parts).map(([musicianId, instruments]) => ({ musicianId, instruments })) });
+const library = [
+  ps("p1", { ing: ["Acoustic", "Vocals"], jef: ["Electric"], dav: ["Bass"] }),
+  ps("p2", { ing: ["vocals", "acoustic"], jef: ["Keys"] }), // David not set; Ingrid same set, other case and order
+  ps("p3", { ing: [], jef: ["Keys"], dav: ["Bass"] }),
+];
+
+test("partsAt: song parts with overrides on top, the musician's own spelling, limited to the lineup; removed names drop out", () => {
+  const m = partsAt(library[1].parts, [{ musicianId: "jef", instruments: ["bass"] }], band);
+  assert.deepEqual([...m], [["ing", ["Vocals", "Acoustic"]], ["jef", ["Bass"]]]);
+  assert.deepEqual([...partsAt(library[0].parts, undefined, band, ["jef"])], [["jef", ["Electric"]]]);
+  assert.deepEqual([...partsAt([{ musicianId: "jef", instruments: ["Tuba"] }], undefined, band)], [], "an instrument Jeff no longer has reads as not set");
+  assert.deepEqual(removedInstruments(band[1], ["Tuba", "keys"]), ["Tuba"]);
+});
+
+test("transitionAt: part changes first (short names), skipped when either side is not set; overrides and lineup count", () => {
+  const items: TransitionItem[] = [{ type: "song", songId: "p1" }, { type: "song", songId: "p2" }, { type: "song", songId: "p3" }];
+  const people = { musicians: band };
+  assert.deepEqual(transitionAt(items, 1, library, [], people)!.changes.map(fmtChange), ["Jeff: Electric → Keys"], "Ingrid's set is the same; David isn't set on p2");
+  assert.deepEqual(transitionAt(items, 2, library, [], people)!.changes.map(fmtChange), ["Ingrid: Vocals + Acoustic → nothing"]);
+  const over: TransitionItem[] = [items[0], { ...items[1], plays: [{ musicianId: "jef", instruments: ["Electric"] }] }];
+  assert.deepEqual(transitionAt(over, 1, library, [], people)!.changes, [], "the setlist keeps Jeff on Electric");
+  assert.deepEqual(transitionAt(items, 1, library, [], { musicians: band, lineup: ["ing", "dav"] })!.changes, [], "Jeff isn't on this show");
+  assert.deepEqual(transitionAt(items, 1, library, [])!.changes, [], "no musicians given: parts aren't compared");
+  const offLib: TransitionItem[] = [items[0], { type: "song", plays: [{ musicianId: "jef", instruments: ["Keys"] }] }];
+  assert.deepEqual(transitionAt(offLib, 1, library, [], people)!.changes, [], "nothing is compared with an off-library song");
+});
+
+test("cleanPlays: drops overrides equal to the song's part, unknown musicians and instruments, repeats; keeps the musician's spelling", () => {
+  assert.deepEqual(cleanPlays([
+    { musicianId: "jef", instruments: ["electric"] }, // same as p1's part
+    { musicianId: "ing", instruments: ["keys"] },
+    { musicianId: "ing", instruments: ["Acoustic"] }, // a repeat
+    { musicianId: "zed", instruments: ["Keys"] },
+    { musicianId: "dav", instruments: ["Tuba"] },
+  ], library[0].parts, band), [{ musicianId: "ing", instruments: ["Keys"] }]);
+  assert.equal(cleanPlays([{ musicianId: "jef", instruments: ["Electric"] }], library[0].parts, band), undefined);
+  assert.deepEqual(cleanPlays([{ musicianId: "dav", instruments: [] }], library[1].parts, band), [{ musicianId: "dav", instruments: [] }], "sitting out is an override");
+});
+
+test("shortNames: first names, full names when two share one", () => {
+  const m = shortNames([...band, { id: "j2", name: "Jeff  Other", instruments: [] }]);
+  assert.equal(m.get("ing"), "Ingrid");
+  assert.equal(m.get("jef"), "Jeff Dean");
+  assert.equal(m.get("j2"), "Jeff Other");
+});

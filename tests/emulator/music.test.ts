@@ -560,3 +560,70 @@ test("records.get and records.list give a setlist's full length: songs + breaks 
   const tRows = (await cmd("records.list", { kind: "setlistTemplates", fields: ["totalSec"] })).rows;
   assert.deepEqual(tRows.find((r: any) => r.id === t), { id: t, totalSec: songsAndBreak + 2 * 30 });
 });
+
+test("who plays what: songs.update checks parts against each musician's instruments; setlists keep only real overrides and transition times", async () => {
+  await db.update(ctx, "musicians", ids.nora, { instruments: ["Vocals", "Acoustic", "Keys"] });
+  await db.update(ctx, "musicians", ids.rudy, { instruments: ["Keys", "Bass"] });
+  const a = (await cmd("songs.create", { title: "Glass Coast", status: "active", lengthSec: 200 })).id;
+  const b = (await cmd("songs.create", { title: "Weathervane", status: "active", lengthSec: 250 })).id;
+  await cmd("songs.update", { id: a, patch: { parts: [{ musicianId: ids.nora, instruments: ["acoustic", "vocals"] }, { musicianId: ids.rudy, instruments: ["Keys"] }] } });
+  assert.deepEqual((await db.get(SYS, "songs", a))!.parts, [{ musicianId: ids.nora, instruments: ["Vocals", "Acoustic"] }, { musicianId: ids.rudy, instruments: ["Keys"] }], "their own spelling and order");
+  await assert.rejects(cmd("songs.update", { id: b, patch: { parts: [{ musicianId: ids.rudy, instruments: ["Tuba"] }] } }), /doesn't play Tuba \(their instruments: Keys, Bass\)/);
+  await assert.rejects(cmd("songs.update", { id: b, patch: { parts: [{ musicianId: "nobody", instruments: [] }] } }), /no musician/);
+  await cmd("songs.update", { id: b, patch: { parts: [{ musicianId: ids.rudy, instruments: [] }] } });
+
+  const v = (await cmd("venues.create", venue("Deep End"))).id;
+  const show = (await cmd("shows.create", { pitchId: (await cmd("pitches.flag", { kind: "venue", id: v })).id, date: "2027-01-16", venueId: v, times: { set: "20:00", setLengthSec: 2700 }, needs: { poster: false, backline: false, merch: false } })).id;
+  await cmd("setlists.setItems", { showId: show, items: [
+    { type: "song", songId: a, transitionSec: 99, plays: [{ musicianId: ids.rudy, instruments: ["keys"] }] }, // first item: no transition; plays = the song's
+    { type: "song", songId: b, transitionSec: 45, plays: [{ musicianId: ids.rudy, instruments: ["bass"] }, { musicianId: ids.hugo, instruments: ["Kazoo"] }] },
+    { type: "break", title: "Break", lengthSec: 600 },
+    { type: "song", songId: a, transitionSec: 20 }, // right after a break
+    { type: "song", title: "Cover", lengthSec: 100, transitionSec: 0, plays: [{ musicianId: ids.rudy, instruments: ["Bass"] }] }, // off-library: no plays
+  ] });
+  const sl = (await db.get(SYS, "setlists", show))!;
+  assert.deepEqual(sl.items.map((i: any) => [i.transitionSec, i.plays]), [
+    [undefined, undefined],
+    [45, [{ musicianId: ids.rudy, instruments: ["Bass"] }]],
+    [undefined, undefined],
+    [undefined, undefined],
+    [0, undefined],
+  ]);
+  const rec = await cmd("records.get", { kind: "setlists", id: show });
+  assert.equal(rec.totalSec, 200 + 250 + 600 + 200 + 100 + 45 + 0, "each transition's own time; the default only where none is set (none here)");
+
+  // seeding carries both
+  const show2 = (await cmd("shows.create", { pitchId: (await cmd("pitches.flag", { kind: "venue", id: v })).id, date: "2027-02-20", venueId: v, times: { set: "20:00", setLengthSec: 2700 }, needs: { poster: false, backline: false, merch: false } })).id;
+  await cmd("setlists.seed", { showId: show2, from: { kind: "show", id: show } });
+  const sl2 = (await db.get(SYS, "setlists", show2))!;
+  assert.deepEqual([sl2.items[1].transitionSec, sl2.items[1].plays], [45, [{ musicianId: ids.rudy, instruments: ["Bass"] }]]);
+});
+
+test("musicians.renameInstrument renames it in the musician's list, song parts and setlist/template overrides (one undoable run)", async () => {
+  await db.update(ctx, "musicians", ids.rudy, { instruments: ["keys", "Bass"] });
+  const a = (await cmd("songs.create", { title: "Glass Coast", status: "active" })).id;
+  const b = (await cmd("songs.create", { title: "Weathervane", status: "active" })).id;
+  await cmd("songs.update", { id: a, patch: { parts: [{ musicianId: ids.rudy, instruments: ["Keys"] }] } });
+  await cmd("songs.update", { id: b, patch: { parts: [{ musicianId: ids.rudy, instruments: ["Bass"] }] } });
+  const t = (await cmd("setlistTemplates.create", { name: "T", items: [{ type: "song", songId: b, plays: [{ musicianId: ids.rudy, instruments: ["Keys"] }] }] })).id;
+  const c2: Ctx = { ...ctx, runId: newRunId() };
+  const r = await cmd("musicians.renameInstrument", { id: ids.rudy, from: "KEYS", to: "Piano" }, c2);
+  assert.deepEqual([r.instruments, r.songs, r.setlists], [["Piano", "Bass"], 1, 1]);
+  assert.deepEqual((await db.get(SYS, "songs", a))!.parts, [{ musicianId: ids.rudy, instruments: ["Piano"] }]);
+  assert.deepEqual((await db.get(SYS, "songs", b))!.parts, [{ musicianId: ids.rudy, instruments: ["Bass"] }]);
+  assert.deepEqual((await db.get(SYS, "setlistTemplates", t))!.items[0].plays, [{ musicianId: ids.rudy, instruments: ["Piano"] }]);
+  await assert.rejects(cmd("musicians.renameInstrument", { id: ids.rudy, from: "Tuba", to: "X" }), /has no instrument Tuba/);
+  await cmd("history.undoRun", { runId: c2.runId });
+  assert.deepEqual((await db.get(SYS, "musicians", ids.rudy))!.instruments, ["keys", "Bass"]);
+  assert.deepEqual((await db.get(SYS, "songs", a))!.parts, [{ musicianId: ids.rudy, instruments: ["keys"] }], "back to the spelling it had");
+});
+
+test("songs.update parts: a removed instrument the song already had can be resent; a new one can't", async () => {
+  await db.update(ctx, "musicians", ids.rudy, { instruments: ["Keys", "Bass"] });
+  const a = (await cmd("songs.create", { title: "Glass Coast", status: "active" })).id;
+  await cmd("songs.update", { id: a, patch: { parts: [{ musicianId: ids.rudy, instruments: ["Keys"] }] } });
+  await db.update(ctx, "musicians", ids.rudy, { instruments: ["Bass"] });
+  await cmd("songs.update", { id: a, patch: { parts: [{ musicianId: ids.rudy, instruments: ["Bass", "Keys"] }] } });
+  assert.deepEqual((await db.get(SYS, "songs", a))!.parts, [{ musicianId: ids.rudy, instruments: ["Bass", "Keys"] }]);
+  await assert.rejects(cmd("songs.update", { id: a, patch: { parts: [{ musicianId: ids.rudy, instruments: ["Tuba"] }] } }), /doesn't play Tuba/);
+});

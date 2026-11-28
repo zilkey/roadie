@@ -77,7 +77,7 @@ test("a stranger signs in, starts a band, and ends up its admin", async ({ page,
   await expect(page.getByTestId("page-title")).toHaveText("People");
   const row = page.getByTestId("person-row-stranger@example.com");
   await expect(row).toBeVisible();
-  await expect(row.locator(".chip").first()).toHaveText("Admin");
+  await expect(row.locator(".chip", { hasText: /^Admin$/ })).toBeVisible();
   // and the band's time zone is the one they picked
   await page.goto("/artists/the-night-owls/admin/artist");
   await expect(page.getByTestId("artist-time-zone")).toHaveValue("America/Chicago");

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { entity, serverMask, id } from "./common";
+import { SongPart } from "./songs";
 
 /** A song the band might play instead of the one it's pinned to. A copy like the item's own; it never counts toward the set's time. */
 export const SetlistAlt = z.strictObject({
@@ -18,6 +19,10 @@ export const SetlistItem = z.strictObject({
   alts: z.array(SetlistAlt).optional(),
   /** Song items only: what the band does to get into this song from the item above it (the "Show transitions" notes). It lives on the lower song, so it moves with it. */
   transitionNote: z.string().optional(),
+  /** Library song items only: this setlist's own parts for the song, per musician; anyone not listed plays the song's part (Song.parts). Never equal to the song's part (the server drops those). */
+  plays: z.array(SongPart).optional(),
+  /** Song items only: estimated seconds for the transition into this song. Missing = the show's default (transitionSec). Ignored (and dropped by the server) where there is no transition: the first item, right after a break. */
+  transitionSec: z.number().int().min(0).max(900).optional(),
 });
 /** Reusable list: setlistTemplates/{autoId}. Song items are references; no show link. */
 export const SetlistTemplate = entity({

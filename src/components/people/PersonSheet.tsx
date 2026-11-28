@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { OptionalEmail, PEOPLE_MESSAGES, parseInstruments, validatePerson } from "@/schema";
+import { OptionalEmail, PEOPLE_MESSAGES, validatePerson } from "@/schema";
 import { Sheet } from "@/components/Sheet";
 import { ErrorBox } from "@/components/ui";
 import { Chips, FieldError, Icons, TextField, firstName, guards, useAct, type Person } from "./shared";
@@ -55,8 +55,6 @@ export function PersonSheet({ person: p, all, onClose, onRemoval }: { person: Pe
     if (p.m && p.band) {
       const patch: Record<string, unknown> = {};
       if (name !== p.m.name) patch.name = name;
-      const list = parseInstruments(f.instruments);
-      if (list.join("\n") !== p.m.instruments.join("\n")) patch.instruments = list;
       const nul = (s: string) => s.trim() || null;
       if (!p.u && (nul(f.email)?.toLowerCase() ?? null) !== (p.m.email ?? null)) patch.email = nul(f.email)?.toLowerCase() ?? null;
       if (nul(f.phone) !== (p.m.phone ?? null)) patch.phone = nul(f.phone);
@@ -98,7 +96,7 @@ export function PersonSheet({ person: p, all, onClose, onRemoval }: { person: Pe
         {p.band && (
           <section className="sec" aria-labelledby="ps-band">
             <div className="grid"><h3 id="ps-band" className="font-bold">Band Member</h3><span className="s">Plays in the band: lineups, setlists, pay.</span></div>
-            <TextField id="ps-instruments" label="Instruments" value={f.instruments} onChange={(v) => set({ instruments: v }, ["instruments"])} error={errs.instruments} field="instruments" testid="person-sheet-instruments" hint="Separate with commas." />
+            <span className="s">Edit instruments on the People list.</span>
           </section>
         )}
 

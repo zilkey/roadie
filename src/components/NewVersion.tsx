@@ -10,9 +10,11 @@ export function NewVersion() {
       <ReadOnlyBanner />
       {updated && (
         <div role="status" data-testid="new-version"
-          className="fixed inset-x-0 top-[calc(env(safe-area-inset-top)+8px)] z-40 mx-auto flex w-fit max-w-[calc(100%-16px)] items-center gap-3 rounded-full border border-border bg-surface py-1.5 pl-4 pr-1.5 shadow-lg">
+          className="fixed inset-x-0 top-[calc(env(safe-area-inset-top)+8px)] z-40 mx-auto flex w-fit max-w-[calc(100%-16px)] items-center gap-2 rounded-full py-1 pl-3 pr-1 text-sm"
+          style={{ background: "var(--strong)", color: "var(--on-strong)", boxShadow: "0 6px 20px var(--shadow), 0 1px 3px var(--shadow)" }}>
           <span>Roadie was updated.</span>
-          <button type="button" className="btn acc" data-testid="new-version-reload" onClick={() => window.location.reload()}>Reload</button>
+          <button type="button" className="rounded-full px-3 py-1 text-sm font-semibold hover:opacity-90" style={{ background: "var(--accent)", color: "var(--on-accent)" }}
+            data-testid="new-version-reload" onClick={() => window.location.reload()}>Reload</button>
         </div>
       )}
     </>

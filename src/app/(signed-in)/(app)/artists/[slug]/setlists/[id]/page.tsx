@@ -5,7 +5,8 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ErrorBox, PageTitle, useCommand } from "@/components/ui";
 import { useProfile } from "@/lib/auth";
-import { DEFAULT_TRANSITION_SEC, fmtLen, fmtTransition, setlistTotal, transitionCount } from "@/lib/music";
+import { DEFAULT_TRANSITION_SEC, fmtLen, setlistTotal, transitionCount, transitionsTotal } from "@/lib/music";
+import { bandMembers } from "@/lib/parts";
 import { SaveStatus } from "@/components/SaveStatus";
 import { useAutosave } from "@/lib/autosave";
 import { Menu } from "@/components/Menu";
@@ -52,12 +53,13 @@ function View({ t, m }: { t: ReturnType<typeof useMusic>["templates"][number]; m
         </>} />
       <div className="cols">
         <div className="col-main">
-          <SetlistItemsEditor items={items} onChange={save} songs={m.songs} admin={admin} empty="Nothing in this template yet." />
+          <SetlistItemsEditor items={items} onChange={save} songs={m.songs} admin={admin} empty="Nothing in this template yet."
+            musicians={bandMembers(m.musicians)} transitionSec={DEFAULT_TRANSITION_SEC} />
         </div>
         <div className="col-side">
           <div className="card" data-testid="setlist-total">
             <b className="font-mono text-xl" data-testid="total-time">{fmtLen(setlistTotal(items, DEFAULT_TRANSITION_SEC))}</b>
-            <span className="s" data-testid="total-parts">{items.filter((i) => i.type === "song").length} songs{gaps ? ` · ${gaps} ${gaps === 1 ? "transition" : "transitions"} of ${fmtTransition(DEFAULT_TRANSITION_SEC)}` : ""}</span>
+            <span className="s" data-testid="total-parts">{items.filter((i) => i.type === "song").length} songs{gaps ? ` · ${gaps} ${gaps === 1 ? "transition" : "transitions"} · ${fmtLen(transitionsTotal(items, DEFAULT_TRANSITION_SEC))}` : ""}</span>
             <BpmStrip items={items} songs={m.songs} />
           </div>
           {admin && (

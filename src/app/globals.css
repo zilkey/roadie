@@ -598,7 +598,9 @@ textarea.grow { resize: none; overflow: hidden; field-sizing: content; }
 /* An alternate pinned under its song: orange, so it never reads as part of the set's running order. */
 .sl-alt { background: var(--alt-bg); border-color: var(--alt-border); color: var(--ink); }
 /* A transition into a song (Show transitions): an indented, dashed note above the song it leads into. */
-.sl-trans { background: color-mix(in srgb, var(--soft) 45%, var(--panel)); border: 1px dashed var(--line); color: var(--ink); }
+/* A transition is its own light-yellow box between two songs (it lives in the lower song's row, so it drags with it). */
+.sl-trans { background: var(--quiet); border: 1px solid color-mix(in srgb, var(--admin-border) 80%, transparent); color: var(--ink); }
+.sl-trans-tag { color: var(--admin-label); font-size: 0.6875rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
 .sl-trans-note { min-height: 2.25rem; resize: vertical; font-size: 0.875rem; }
 .sl-alt-tag { flex: none; color: var(--alt-text); font-size: 0.6875rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
 .sg-warn { display: inline-flex; align-items: center; gap: 6px; color: var(--warn); font-size: 0.8125rem; }
@@ -1094,3 +1096,15 @@ dialog.tp-sheet::backdrop { background: var(--backdrop); }
 .net-key i.booked { border-color: var(--accent); border-top-width: 3px; }
 .net-key i.works { border-color: var(--pitched); }
 .net-key i.played { border-color: var(--empty-border); border-top-style: dashed; }
+
+/* People: a Band Member's instrument chips */
+.instr-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.instr-chips .chip.w { display: inline-flex; align-items: center; gap: 2px; padding: 2px 2px 2px 10px; cursor: grab; }
+.instr-chips .chip.w button { width: 20px; height: 20px; font-size: 0.6875rem; }
+.instr-chips .chip.w button:disabled { opacity: .35; cursor: default; }
+.instr-chips .chip.w .instr-name { width: auto; height: auto; font: inherit; color: inherit; padding: 2px 0; cursor: text; }
+.instr-chips .chip.w.instr-add { padding: 2px 10px; width: auto; height: auto; cursor: pointer; color: var(--muted); }
+.instr-input { font: inherit; font-size: 0.8125rem; width: 8rem; padding: 2px 8px; border: 1px solid var(--input-border); border-radius: 999px; background: var(--surface); color: var(--ink); }
+.instr-chips [data-drag="above"]::before, .instr-chips [data-drag="below"]::after { top: 0; bottom: 0; width: 3px; height: auto; }
+.instr-chips [data-drag="above"]::before { left: -5px; right: auto; }
+.instr-chips [data-drag="below"]::after { right: -5px; left: auto; }

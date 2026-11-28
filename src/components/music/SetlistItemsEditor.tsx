@@ -5,6 +5,8 @@ import { Dialog } from "@/components/ui";
 import { SongSearch } from "./SongSearch";
 import { Metronome } from "./Metronome";
 import { fmtLen, move, parseLen } from "@/lib/music";
+import { fmtInstruments, partsAt, shortNames, type PartMusician } from "@/lib/parts";
+import type { SongPart } from "@/schema/songs";
 import { useDragReorder } from "@/lib/drag-reorder";
 import type { SetlistItem } from "@/schema";
 import type { z } from "zod";
@@ -79,6 +81,56 @@ function DefaultTransition({ note, song }: { note: string; song?: SongRow }) {
 }
 
 /**
+ * This setlist's own parts for one song: per lineup member, the song's part (the default) or their own pick of
+ * instruments / Not playing. Picking the song's part again clears the override; the server also drops one equal to it.
+ */
+function PartsEditor({ song, plays, musicians, onChange }: { song?: SongRow; plays?: SongPart[]; musicians: PartMusician[]; onChange(next: SongPart[] | undefined): void }) {
+  const songParts = partsAt(song?.parts, undefined, musicians);
+  const set = (id: string, instruments: string[] | null) => {
+    const rest = (plays ?? []).filter((p) => p.musicianId !== id);
+    const next = instruments ? [...rest, { musicianId: id, instruments }] : rest;
+    onChange(next.length ? next : undefined);
+  };
+  return (
+    <ul className="grid gap-3" data-testid="parts-dialog-rows">
+      {musicians.map((m) => {
+        const own = plays?.find((p) => p.musicianId === m.id);
+        const def = songParts.get(m.id);
+        const cur = own ? partsAt(undefined, [own], [m]).get(m.id) ?? [] : def;
+        const on = (i: string) => !!own && (cur ?? []).includes(i);
+        const toggle = (i: string) => {
+          const base = own ? cur ?? [] : [];
+          const next = base.includes(i) ? base.filter((x) => x !== i) : m.instruments.filter((x) => x === i || base.includes(x));
+          set(m.id, next.length ? next : null);
+        };
+        return (
+          <li key={m.id} className="grid gap-1.5" data-testid="parts-row" data-musician={m.name}>
+            <b className="text-sm">{m.name}</b>
+            <div className="flex flex-wrap gap-1.5">
+              <button type="button" className="pick" aria-pressed={!own} data-testid="parts-song" onClick={() => set(m.id, null)}>
+                Song's{def ? ` (${fmtInstruments(def)})` : " (not set)"}
+              </button>
+              {m.instruments.map((i) => (
+                <button key={i} type="button" className="pick" aria-pressed={on(i)} data-testid="parts-chip" onClick={() => toggle(i)}>{i}</button>
+              ))}
+              <button type="button" className="pick" aria-pressed={!!own && !own.instruments.length} data-testid="parts-none" onClick={() => set(m.id, [])}>Not playing</button>
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** "0:45"; a transition's own estimate, else the default shown muted. */
+function TransitionTime({ value, fallback, admin, commit, label }: { value?: number; fallback: number; admin: boolean; commit(v: number | undefined): void; label: string }) {
+  const shown = <span className={`font-mono text-sm${value == null ? " text-muted" : ""}`} data-testid="transition-sec">{fmtLen(value ?? fallback)}</span>;
+  if (!admin) return shown;
+  return <BreakField value={value == null ? "" : fmtLen(value)} display={shown} label={label} testid="transition-time" className="font-mono text-sm !w-20"
+    parse={(t) => (t.trim() === "" ? "" : parseLen(t))} commit={(v) => commit(v === "" ? undefined : Number(v))} />;
+}
+
+/**
  * What the server needs: songs by id (it fills title, length, key), breaks with their own title and length.
  * An off-library song (a one-off with no song behind it) has nothing to look up, so it carries its own title,
  * length and key -- dropping them here would blank the song's name on the next save.
@@ -87,6 +139,8 @@ export const itemsPayload = (items: SetlistItemT[]) => items.map((i) => {
   const alts = {
     ...(i.alts?.length ? { alts: i.alts.map((a) => ({ songId: a.songId })) } : {}),
     ...(i.type === "song" && i.transitionNote?.trim() ? { transitionNote: i.transitionNote } : {}),
+    ...(i.type === "song" && i.transitionSec != null ? { transitionSec: i.transitionSec } : {}),
+    ...(i.type === "song" && i.songId && i.plays?.length ? { plays: i.plays } : {}),
   };
   if (i.type === "break") {
     return { type: "break", title: i.title, ...(i.lengthSec != null ? { lengthSec: i.lengthSec } : {}), ...(i.note ? { note: i.note } : {}) };
@@ -107,13 +161,32 @@ export const itemsPayload = (items: SetlistItemT[]) => items.map((i) => {
  * from the song above (the artist's song fields marked In setlists) and the band's notes. The notes live on the lower song's
  * item (transitionNote), so they drag with it. After a break there is nothing to compare, so it's notes only.
  */
-export function SetlistItemsEditor({ items, onChange, songs, admin, empty = "Nothing in this setlist yet.", bpm = false }: {
+export function SetlistItemsEditor({ items, onChange, songs, admin, empty = "Nothing in this setlist yet.", bpm = false, musicians = [], lineup, transitionSec = 30 }: {
   items: SetlistItemT[]; onChange(next: SetlistItemT[]): void; songs: SongRow[]; admin: boolean; empty?: string; bpm?: boolean;
+  /** The band members (bandMembers) and who is on this show (its personnel; a template: everyone): who-plays changes and the Parts dialog. */
+  musicians?: PartMusician[]; lineup?: string[];
+  /** The default seconds for a transition with no estimate of its own (the show's transitionSec). */
+  transitionSec?: number;
 }) {
   const [songId, setSongId] = useState("");
   const [breakTitle, setBreakTitle] = useState(DEFAULT_BREAK_TITLE);
   const [breakLen, setBreakLen] = useState(DEFAULT_BREAK_LEN);
   const [altFor, setAltFor] = useState<number | null>(null);
+  const [partsFor, setPartsFor] = useState<number | null>(null);
+  const onShow = lineup ? musicians.filter((m) => lineup.includes(m.id)) : musicians;
+  const names = shortNames(musicians);
+  const setItem = (i: number, p: Partial<SetlistItemT>) => onChange(items.map((it, j) => {
+    if (j !== i) return it;
+    const next: SetlistItemT = { ...it, ...p };
+    for (const k of Object.keys(p) as (keyof SetlistItemT)[]) if (p[k] === undefined) delete next[k];
+    return next;
+  }));
+  /** "Jeff: Bass" for each lineup member this item overrides, or "" when it has none. */
+  const overrideText = (it: SetlistItemT) => {
+    if (!it.plays?.length || !it.songId) return "";
+    const own = partsAt(undefined, it.plays, onShow);
+    return onShow.filter((m) => own.has(m.id)).map((m) => `${names.get(m.id)}: ${fmtInstruments(own.get(m.id)!)}`).join(" · ");
+  };
   const showTr = useTransitionsPref();
   const artist = useArtist();
   const trFields = (artist.doc?.songFields ?? []).filter((f) => f.inSetlists);
@@ -153,14 +226,21 @@ export function SetlistItemsEditor({ items, onChange, songs, admin, empty = "Not
       <ol className="grid gap-1.5" data-testid="setlist-items">
         {items.length === 0 && <li className="s">{empty}</li>}
         {items.map((it, i) => (
-          <li key={`${i}-${it.songId ?? it.title}`} className={`sl-row grid gap-1.5 rounded-lg border p-2${it.type === "break" ? " break" : !it.lengthSec ? " nolen" : ""}`} data-testid={`item-${i}`}
+          <li key={`${i}-${it.songId ?? it.title}`} className="grid gap-1.5" data-testid={`item-${i}`}
             data-kind={it.type} data-nolen={it.type === "song" && !it.lengthSec ? "1" : undefined}
             {...(admin ? { ...dr.row(i), ...dr.handle(i) } : {})}>
             {showTr.on && (() => {
-              const tr = transitionAt(items, i, songs, trFields);
+              const tr = transitionAt(items, i, songs, trFields, { musicians, lineup });
               if (!tr) return null;
               return (
-                <div className="sl-trans ml-6 grid gap-1 rounded-md px-2 py-1.5 text-sm" data-testid="item-transition">
+                <div className="sl-trans mx-6 grid gap-1 rounded-md px-2.5 py-1.5 text-sm" data-testid="item-transition">
+                  {!tr.afterBreak && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="sl-trans-tag">Transition</span>
+                      <TransitionTime value={it.transitionSec} fallback={transitionSec} admin={admin} label={`Transition time into ${songTitle(it)}`}
+                        commit={(v) => setItem(i, { transitionSec: v })} />
+                    </div>
+                  )}
                   {tr.changes.length
                     ? <ul className="grid gap-0.5">{tr.changes.map((c) => <li key={c.fieldId} data-testid="transition-change">{fmtChange(c)}</li>)}</ul>
                     : <span className="s" data-testid="transition-none">{tr.afterBreak ? "After the break" : "No changes"}</span>}
@@ -173,6 +253,7 @@ export function SetlistItemsEditor({ items, onChange, songs, admin, empty = "Not
                 </div>
               );
             })()}
+            <div className={`sl-row grid gap-1.5 rounded-lg border p-2${it.type === "break" ? " break" : !it.lengthSec ? " nolen" : ""}`}>
             <div className="flex items-center gap-2">
             {admin && <span className="cursor-grab select-none text-muted" aria-hidden data-testid="item-grip">⋮⋮</span>}
             <span className="min-w-0 flex-1 truncate">
@@ -180,6 +261,7 @@ export function SetlistItemsEditor({ items, onChange, songs, admin, empty = "Not
                 : it.type === "break" && admin ? <BreakField value={it.title} display={<span className="italic">{it.title}</span>} label="Break name" testid="item-title" parse={(s) => s.trim() || undefined} commit={(v) => setBreak(i, { title: String(v) })} />
                 : <span className="italic" data-testid="item-title">{it.title}</span>}
               {it.key && <span className="s"> · {it.key}</span>}
+              {overrideText(it) && <span className="block truncate text-xs text-muted" data-testid="item-plays">{overrideText(it)} <i>· overridden</i></span>}
             </span>
             {bpm && songBpm(it) != null && <span className="s font-mono" data-testid="item-bpm">{songBpm(it)} bpm</span>}
             {it.type === "song" && it.songId && <Metronome id={it.songId} bpm={songBpm(it)} title={songTitle(it)} />}
@@ -188,6 +270,7 @@ export function SetlistItemsEditor({ items, onChange, songs, admin, empty = "Not
               : <span className="font-mono text-sm" data-testid="item-len">{fmtLen(it.lengthSec ?? 0)}</span>}
             {admin && (
               <span className="flex gap-1">
+                {it.type === "song" && it.songId && onShow.length > 0 && <button className="btn ghost sm" onClick={() => setPartsFor(i)} aria-label={`Who plays ${songTitle(it)}`} data-testid="item-parts">Parts</button>}
                 {it.type === "song" && <button className="btn ghost sm" onClick={() => setAltFor(i)} aria-label={`Add an alternate for ${songTitle(it)}`} data-testid="item-alt">Alt</button>}
                 <button className="btn danger sm" onClick={() => onChange(items.filter((_, j) => j !== i))} aria-label={`Remove ${songTitle(it)}`} data-testid="item-remove">✕</button>
               </span>
@@ -208,9 +291,23 @@ export function SetlistItemsEditor({ items, onChange, songs, admin, empty = "Not
                 ))}
               </ul>
             ) : null}
+            </div>
           </li>
         ))}
       </ol>
+
+      <Dialog open={partsFor != null && !!items[partsFor]} onClose={() => setPartsFor(null)} title={partsFor != null && items[partsFor] ? `Who plays ${songTitle(items[partsFor])}` : "Who plays"} testid="parts-dialog">
+        {partsFor != null && items[partsFor] && (
+          <>
+            <p className="s">This show only. The song's own parts are on its page.</p>
+            <PartsEditor song={songs.find((s) => s.id === items[partsFor].songId)} plays={items[partsFor].plays} musicians={onShow}
+              onChange={(plays) => setItem(partsFor, { plays })} />
+            <div className="flex justify-end">
+              <button type="button" className="btn acc" data-testid="parts-done" onClick={() => setPartsFor(null)}>Done</button>
+            </div>
+          </>
+        )}
+      </Dialog>
 
       <Dialog open={altItem != null} onClose={() => setAltFor(null)} title={altItem ? `Alternate for ${songTitle(altItem)}` : "Alternate"} testid="alt-dialog">
         {altItem && (

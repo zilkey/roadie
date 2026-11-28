@@ -11,7 +11,8 @@ import { SetlistPdfButton } from "@/components/print/SetlistPdfButton";
 import { BpmStrip } from "@/components/music/BpmStrip";
 import { SetlistItemsEditor, itemsPayload, type SetlistItemT } from "@/components/music/SetlistItemsEditor";
 import { runCommand } from "@/lib/commands";
-import { TRANSITION_CHOICES, fmtLen, fmtTransition, setlistSlack, setlistTotal, transitionCount, transitionOf } from "@/lib/music";
+import { TRANSITION_CHOICES, fmtLen, fmtTransition, setlistSlack, setlistTotal, transitionCount, transitionOf, transitionsTotal } from "@/lib/music";
+import { bandMembers } from "@/lib/parts";
 import { showName } from "@/lib/shows";
 import type { ShowRow } from "../common";
 
@@ -53,7 +54,7 @@ export function SetlistTab({ show, admin }: { show: ShowRow; admin: boolean }) {
   }
   const save = (list: SetlistItemT[]) => { setItems(list); next.current = list; void drain(); };
 
-  // Songs + breaks + one transition between each two songs in a row. The transition lives on the show.
+  // Songs + breaks + one transition between each two songs in a row: its own time, else the show's default.
   const transition = transitionOf(show);
   const gaps = transitionCount(items);
   const total = setlistTotal(items, transition);
@@ -113,18 +114,19 @@ export function SetlistTab({ show, admin }: { show: ShowRow; admin: boolean }) {
           <b className="font-mono text-xl" style={over ? { color: "var(--danger)" } : undefined} data-testid="total-time">{fmtLen(total)}{setLen ? ` of ${fmtLen(setLen)}` : ""}</b>
           {slack != null && <span className={`chip ${over ? "" : "g"}`} style={over ? { background: "var(--danger-soft)", color: "var(--danger)" } : undefined} data-testid="fit">{over ? `${fmtLen(-slack)} over` : "Fits"}</span>}
         </div>
-        <span className="s" data-testid="total-parts">{plural(songCount(items))}{gaps ? ` · ${gaps} ${gaps === 1 ? "transition" : "transitions"} of ${fmtTransition(transition)}` : ""}{!setLen ? " · the show has no set length yet" : ""}</span>
+        <span className="s" data-testid="total-parts">{plural(songCount(items))}{gaps ? ` · ${gaps} ${gaps === 1 ? "transition" : "transitions"} · ${fmtLen(transitionsTotal(items, transition))}` : ""}{!setLen ? " · the show has no set length yet" : ""}</span>
         <BpmStrip items={items} songs={m.songs} />
         {admin && (
           <label className="flex items-center gap-2 text-sm">
-            Average transition
-            <Select value={String(transition)} label="Average transition" testid="transition" onChange={(v) => void setTransition(Number(v))}
+            Default transition
+            <Select value={String(transition)} label="Default transition" testid="transition" onChange={(v) => void setTransition(Number(v))}
               options={TRANSITION_CHOICES.map((n) => [String(n), fmtTransition(n)] as const)} className="!w-auto" />
           </label>
         )}
       </div>
 
       <SetlistItemsEditor items={items} onChange={save} songs={m.songs} admin={admin} bpm
+        musicians={bandMembers(m.musicians)} lineup={show.personnel} transitionSec={transition}
         empty={admin ? "No setlist yet. Seed one from a template or another show, or add songs below." : "No setlist yet."} />
 
       <ErrorBox error={error} />

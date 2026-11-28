@@ -2,6 +2,13 @@ import { z } from "zod";
 import { entity, serverMask, driveRef, id } from "./common";
 import { checklist } from "./shows";
 
+/**
+ * Who plays what on a song: one entry per musician, naming some of their instruments (Musician.instruments, matched by
+ * name ignoring case). instruments [] = they sit this song out. No entry = not set. A setlist item can override it (SetlistItem.plays).
+ */
+export const SongPart = z.strictObject({ musicianId: id, instruments: z.array(z.string().trim().min(1)) });
+export type SongPart = z.infer<typeof SongPart>;
+
 export const Song = entity({
   /** The artist this record belongs to (tenancy phase 2: optional until the prod backfill). */
   artistId: id,
@@ -20,6 +27,8 @@ export const Song = entity({
   defaultTransition: z.string().optional(),
   /** Values for the artist's songFields, by field id (not label: a rename keeps them). No entry = no value; never an empty string. */
   fields: z.array(z.strictObject({ fieldId: id, value: z.string() })).default([]),
+  /** Who plays what (SongPart): at most one entry per musician. Shown on the song page and compared by setlist transitions. */
+  parts: z.array(SongPart).default([]),
   /** The song's to-dos: named lists, in order, like a show's (song templates). Written by the checklists.* commands only. */
   checklists: z.array(checklist).default([]),
   /** Set by songs.merge on a duplicate that was folded into another song (the doc is soft-deleted; its page redirects there). */

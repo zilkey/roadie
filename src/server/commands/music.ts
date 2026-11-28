@@ -10,9 +10,10 @@ import { IntegrationError } from "../integrations/http";
 import { calendarLink, calendarPreview, calendarRemove, calendarSend, deleteEvent } from "../calendarSync";
 import { assertInBandFolder, bandFolders, bandmates, inspect, sharingOf, type Bandmate } from "../music";
 import { readDocText } from "../docText";
-import { driveIdFromUrl, guessKey, guessKind, isAttachable, isGoogleDoc, providerFor, setlistTotal, transitionOf } from "@/lib/music";
+import { driveIdFromUrl, guessKey, guessKind, hasTransition, isAttachable, isGoogleDoc, providerFor, setlistTotal, transitionOf } from "@/lib/music";
+import { canonical, cleanPlays, removedInstruments, type PartMusician } from "@/lib/parts";
 import { showName, type ShowPlaceLike } from "@/lib/shows";
-import { SongInput, dateStr, timeStr, rehearsalLocation } from "@/schema";
+import { SongInput, SongPart, dateStr, timeStr, rehearsalLocation } from "@/schema";
 import { artistFor, defaultProjectIdFor, requireOpenProject } from "./projects";
 
 const kindEnum = z.enum(["chart", "demo", "rehearsal", "recording", "reference", "lyrics", "stems", "other"]);
@@ -267,10 +268,42 @@ export const songsCreate = defineCommand({
 export const songsUpdate = defineCommand({
   name: "songs.update",
   roles: ["admin", "mcp"],
-  description: "Edit a song. Renames and key/length changes flow into setlists and rehearsals. defaultTransition is the band's usual way into the song; the setlist editor puts it on the song as its transition note when someone adds the song by hand (setlists already holding the song keep their own notes).",
+  description: "Edit a song. Renames and key/length changes flow into setlists and rehearsals. defaultTransition is the band's usual way into the song; the setlist editor puts it on the song as its transition note when someone adds the song by hand (setlists already holding the song keep their own notes). " +
+    "parts is who plays what: [{ musicianId, instruments }] (instruments from that musician's own list, context.now band; [] = sits the song out; leave a musician out = not set). It replaces the whole list: read the song first and resend every part you keep.",
   input: patchInput(SongInput),
-  run: (ctx, { id, patch }) => db.update(ctx, "songs", id, patch as Record<string, unknown>),
+  run: (ctx, { id, patch }) => {
+    const parts = patch.parts as SongPart[] | null | undefined;
+    if (!parts?.length) return db.update(ctx, "songs", id, patch as Record<string, unknown>);
+    return run(ctx, async (w) => {
+      const before = ((await w.get("songs", id))?.parts ?? []) as SongPart[];
+      return w.update("songs", id, { ...patch as Record<string, unknown>, parts: checkParts(parts, await w.query("musicians"), before) });
+    });
+  },
 });
+
+/**
+ * A song's parts as stored: one per musician, each instrument one the musician has (their own spelling). Anything else is
+ * refused with the choices, so Roadie can correct itself; except what the song already held (`before`), so a list read
+ * back and resent still saves when it names a removed instrument or a musician who is gone.
+ */
+function checkParts(parts: SongPart[], musicians: Doc[], before: SongPart[]): SongPart[] {
+  const out: SongPart[] = [];
+  for (const [n, p] of parts.entries()) {
+    if (out.some((x) => x.musicianId === p.musicianId)) throw new AppError("invalid_input", `parts[${n}]: ${p.musicianId} is listed twice`, 400);
+    const had = before.find((x) => x.musicianId === p.musicianId);
+    const m = musicians.find((x) => x.id === p.musicianId && !x.deletedAt);
+    if (!m) {
+      if (had && JSON.stringify(had.instruments) === JSON.stringify(p.instruments)) { out.push(had); continue; }
+      throw new AppError("invalid_input", `parts[${n}]: no musician ${p.musicianId}`, 400);
+    }
+    const pm = { id: m.id, name: m.name as string, instruments: (m.instruments ?? []) as string[] };
+    const kept = (had?.instruments ?? []).filter((i) => p.instruments.includes(i) && removedInstruments(pm, [i]).length);
+    const missing = removedInstruments(pm, p.instruments).filter((i) => !kept.includes(i));
+    if (missing.length) throw new AppError("invalid_input", `parts[${n}]: ${m.name} doesn't play ${missing.join(", ")} (their instruments: ${pm.instruments.join(", ") || "none"})`, 400);
+    out.push({ musicianId: m.id, instruments: [...(canonical(pm, p.instruments) ?? []), ...kept] });
+  }
+  return out;
+}
 export const songsRemove = defineCommand({
   name: "songs.remove",
   roles: ["admin"],
@@ -294,6 +327,11 @@ const ItemIn = z.strictObject({
   alts: z.array(z.object({ songId: z.string().min(1) })).optional(),
   // Song items: the band's notes on getting into this song from the item above. It belongs to the lower song and moves with it.
   transitionNote: z.string().optional(),
+  // Library song items: this setlist's own parts (who plays what), overriding the song's. Ones equal to the song's part,
+  // unknown musicians or instruments are dropped.
+  plays: z.array(SongPart).optional(),
+  // Song items: estimated seconds for the transition into this song (missing = the show's default). Dropped where there's no transition before it.
+  transitionSec: z.number().int().min(0).max(900).optional(),
 }).refine((i) => i.type === "break" || !!i.songId || !!i.title?.trim(), "A song item needs a songId or a title")
   .refine((i) => i.type === "song" || !i.alts?.length, "Only a song can have alternates");
 
@@ -326,9 +364,13 @@ async function resolveItems(w: Writer, items: z.infer<typeof ItemIn>[], opts: { 
     }
     return out.length ? { alts: out } : {};
   };
+  let band: PartMusician[] | null = null;
+  const musicians = async () => (band ??= (await w.query("musicians")).filter((m) => !m.deletedAt).map((m) => ({ id: m.id, name: m.name as string, instruments: (m.instruments ?? []) as string[] })));
   const tn = (i: z.infer<typeof ItemIn>) => (i.transitionNote?.trim() ? { transitionNote: i.transitionNote.trim() } : {});
+  // The seconds only where there is a transition into the item: a song right after a song in the list as given.
+  const ts = (j: number) => (items[j].transitionSec != null && hasTransition(items, j) ? { transitionSec: items[j].transitionSec } : {});
   const out = [];
-  for (const i of items) {
+  for (const [j, i] of items.entries()) {
     if (i.type === "break") {
       out.push({ type: "break" as const, title: i.title?.trim() || "Break", lengthSec: i.lengthSec ?? 900, ...(i.note ? { note: i.note } : {}) });
       continue;
@@ -338,16 +380,17 @@ async function resolveItems(w: Writer, items: z.infer<typeof ItemIn>[], opts: { 
       out.push({
         type: "song" as const, title: i.title!.trim(),
         ...(i.lengthSec != null ? { lengthSec: i.lengthSec } : {}), ...(i.key ? { key: i.key } : {}), ...(i.note ? { note: i.note } : {}),
-        ...await alts(i), ...tn(i),
+        ...await alts(i), ...tn(i), ...ts(j),
       });
       continue;
     }
     const s = await song(i.songId);
     if (!s) continue;
+    const plays = i.plays?.length ? cleanPlays(i.plays, s.parts as SongPart[] | undefined, await musicians()) : undefined;
     out.push({
       type: "song" as const, songId: s.id, title: s.title as string,
       ...(s.lengthSec != null ? { lengthSec: s.lengthSec as number } : {}), ...(s.key ? { key: s.key as string } : {}), ...(i.note ? { note: i.note } : {}),
-      ...await alts(i), ...tn(i),
+      ...await alts(i), ...tn(i), ...ts(j), ...(plays ? { plays } : {}),
     });
   }
   return out;
@@ -356,14 +399,14 @@ async function resolveItems(w: Writer, items: z.infer<typeof ItemIn>[], opts: { 
 export const setlistTemplatesCreate = defineCommand({
   name: "setlistTemplates.create",
   roles: ["admin", "mcp"],
-  description: "Create a reusable setlist template from songs and breaks, in order. A song item can carry alts: [{ songId }], alternate songs pinned to it (they don't count toward the time), and transitionNote: what the band does to get into it from the item above. totalSec is computed. Seed a show's setlist from it with setlists.seed.",
+  description: "Create a reusable setlist template from songs and breaks, in order. A song item can carry alts: [{ songId }], alternate songs pinned to it (they don't count toward the time), transitionNote: what the band does to get into it from the item above, transitionSec: that transition's estimated seconds, and plays: [{ musicianId, instruments }], who plays what on this list when it differs from the song's parts. totalSec is computed. Seed a show's setlist from it with setlists.seed.",
   input: z.strictObject({ name: z.string().min(1), items: z.array(ItemIn).default([]) }),
   run: (ctx, { name, items }) => run(ctx, async (w) => w.create("setlistTemplates", { name, items: await resolveItems(w, items) })),
 });
 export const setlistTemplatesUpdate = defineCommand({
   name: "setlistTemplates.update",
   roles: ["admin", "mcp"],
-  description: "Rename a setlist template or replace its items (the full ordered list; song items keep alts and transitionNote only if you resend them).",
+  description: "Rename a setlist template or replace its items (the full ordered list; song items keep alts, transitionNote, transitionSec and plays only if you resend them).",
   input: z.strictObject({ id: z.string().min(1), patch: z.strictObject({ name: z.string().min(1).optional(), items: z.array(ItemIn).optional() }) }),
   run: (ctx, { id, patch }) => run(ctx, async (w) => {
     const p: Record<string, unknown> = {};
@@ -398,7 +441,7 @@ async function upsertShowSetlist(w: Writer, showId: string, items: Record<string
 export const setlistsSetItems = defineCommand({
   name: "setlists.setItems",
   roles: ["admin", "mcp"],
-  description: "Replaces the show's whole setlist with this ordered list of songs and breaks (creates it if the show has none): read records.get setlists (id = the show id) first and resend every item you keep.  Song items take title, length and key from the song; songs still in the Writing phase can't be added. A song item can carry alts: [{ songId }], alternate songs pinned to it, which move with it and don't count toward the time. A song item can also carry transitionNote: the band's plan for getting into this song from the item above it (who starts, a capo or guitar change, a segue); it lives on the lower song and moves with it. totalSec is computed.",
+  description: "Replaces the show's whole setlist with this ordered list of songs and breaks (creates it if the show has none): read records.get setlists (id = the show id) first and resend every item you keep.  Song items take title, length and key from the song; songs still in the Writing phase can't be added. A song item can carry alts: [{ songId }], alternate songs pinned to it, which move with it and don't count toward the time. A song item can also carry transitionNote: the band's plan for getting into this song from the item above it (who starts, a capo or guitar change, a segue); it lives on the lower song and moves with it, as do transitionSec (that transition's estimated seconds; missing = the show's default transitionSec) and plays: [{ musicianId, instruments }], who plays what on this show when it differs from the song's parts (instruments from the musician's own list; [] = sits it out; anyone not listed plays the song's part). totalSec is computed.",
   input: z.strictObject({ showId: z.string().min(1), items: z.array(ItemIn) }),
   run: (ctx, { showId, items }) => run(ctx, async (w) => {
     await upsertShowSetlist(w, showId, await resolveItems(w, items, { keep: songIdsOf((await w.get("setlists", showId))?.items) }));
@@ -408,8 +451,8 @@ export const setlistsSetItems = defineCommand({
 export const setlistsSeed = defineCommand({
   name: "setlists.seed",
   roles: ["admin", "mcp"],
-  description: "Seed a show's setlist from a setlist template or from another show's setlist (copies, alternates and transition notes included, with song titles, lengths and keys refreshed from the songs). " +
-    'mode "replace" swaps the whole list (default), "append" adds to the end. Records where it came from; later edits to either side don\'t touch the other. Copying another show\'s setlist with mode "replace" also copies its average transition (transitionSec). ' +
+  description: "Seed a show's setlist from a setlist template or from another show's setlist (copies, alternates, transition notes and times, and who-plays overrides included, with song titles, lengths and keys refreshed from the songs). " +
+    'mode "replace" swaps the whole list (default), "append" adds to the end. Records where it came from; later edits to either side don\'t touch the other. Copying another show\'s setlist with mode "replace" also copies its default transition (transitionSec). ' +
     'Returns { showId, added, total (items), lengthSec (the full length: songs + breaks + transitions), transitionSec }.',
   input: z.strictObject({
     showId: z.string().min(1),

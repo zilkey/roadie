@@ -30,8 +30,10 @@ export function parseInstruments(text: string): string[] {
   }
   return out;
 }
-/** Trim entries and drop empty ones. */
-export const cleanInstruments = (xs: readonly string[]): string[] => xs.map((s) => s.trim()).filter(Boolean);
+/** Trim entries, drop empty ones and repeats (ignoring case: an instrument's name is how song parts point at it). */
+export const cleanInstruments = (xs: readonly string[]): string[] => parseInstruments(xs.map((s) => s.replace(/[,\n]/g, " ")).join("\n"));
+/** The same instrument name, ignoring case and surrounding spaces ("keys" is "Keys"). */
+export const sameInstrument = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /** Instruments for a Band Member: trimmed, at least one. */
 export const InstrumentList = z.array(z.string()).transform(cleanInstruments).pipe(z.array(z.string()).min(1, PEOPLE_MESSAGES.instruments));

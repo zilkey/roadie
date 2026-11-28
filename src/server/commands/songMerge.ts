@@ -9,7 +9,7 @@ const joinText = (a: string | undefined, b: string | undefined, sep: string) => 
 const blank = (v: unknown) => v === undefined || v === null || v === "";
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-/** The values a merged song ends up with: the kept song's own, a blank one filled from the others in the order given. Notes are joined; custom fields union with the kept song's value winning. */
+/** The values a merged song ends up with: the kept song's own, a blank one filled from the others in the order given. Notes are joined; custom fields and parts union with the kept song's value winning. */
 export function mergedFields(keep: Doc, others: Doc[]): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const k of ["title", "shortTitle", "writers", "key", "bpm", "lengthSec", "lyricsDoc"]) {
@@ -25,6 +25,10 @@ export function mergedFields(keep: Doc, others: Doc[]): Record<string, unknown> 
   for (const f of fields) if (f.value && !kept.has(f.fieldId)) kept.set(f.fieldId, f);
   const next = [...kept.values()];
   if (!sameJson(next, keep.fields ?? [])) out.fields = next;
+  // Who plays what: the kept song's part per musician wins; the others fill musicians it has none for.
+  const parts = [...((keep.parts ?? []) as { musicianId: string; instruments: string[] }[])];
+  for (const o of others) for (const p of (o.parts ?? []) as { musicianId: string; instruments: string[] }[]) if (!parts.some((x) => x.musicianId === p.musicianId)) parts.push(p);
+  if (!sameJson(parts, keep.parts ?? [])) out.parts = parts;
   return out;
 }
 

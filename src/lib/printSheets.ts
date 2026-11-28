@@ -13,9 +13,11 @@ import type { PrintOptions } from "@/schema/print";
 import { fmtLen } from "@/lib/music";
 import { FIELD_ALTS, FIELD_BREAKS, FIELD_KEY, FIELD_LENGTH, FIELD_TEMPO, FIELD_TRANSITIONS, songFieldId } from "@/lib/print";
 import { fmtChange, transitionAt } from "@/lib/transitions";
+import type { PartMusician } from "@/lib/parts";
+import type { SongPart } from "@/schema/songs";
 
-export interface PrintSong { id: string; title: string; shortTitle?: string; key?: string; bpm?: number; lengthSec?: number; fields?: { fieldId: string; value: string }[] }
-export interface PrintItem { type: "song" | "break"; songId?: string; title: string; lengthSec?: number; key?: string; note?: string; alts?: { songId: string; title: string }[]; transitionNote?: string }
+export interface PrintSong { id: string; title: string; shortTitle?: string; key?: string; bpm?: number; lengthSec?: number; fields?: { fieldId: string; value: string }[]; parts?: SongPart[] }
+export interface PrintItem { type: "song" | "break"; songId?: string; title: string; lengthSec?: number; key?: string; note?: string; alts?: { songId: string; title: string }[]; transitionNote?: string; plays?: SongPart[]; transitionSec?: number }
 
 /** One extra-field value printed on a song row. */
 export interface RowField { id: string; label: string; value: string }
@@ -55,8 +57,11 @@ export interface BuildInput {
   templateName?: string;
   /** The viewer's name, for "Rudy's copy". Ignored on the band copy. */
   copyName?: string;
-  /** Seconds between two songs in a row, added to the set lengths when options.transitions is on (the show's transitionSec). */
+  /** Seconds between two songs in a row, added to the set lengths when options.transitions is on (the show's transitionSec): the default for a transition with no estimate of its own. */
   transitionSec?: number;
+  /** The band's musicians and who is on this show (its personnel; a template: everyone), for "Jeff: Electric → Keys" in the transitions. */
+  musicians?: PartMusician[];
+  lineup?: string[];
 }
 export interface BuildResult { sheets: PrintSheet[]; layout: RowLayout; songCount: number; setCount: number; totalSec: number }
 
@@ -119,7 +124,7 @@ export function buildSheets(input: BuildInput): BuildResult {
       continue;
     }
     n++;
-    if (after?.type === "song") cur.lengthSec += gap;
+    if (after?.type === "song" && options.transitions !== false) cur.lengthSec += item.transitionSec ?? gap;
     curSongs++;
     cur.lengthSec += sec;
     const key = item.key ?? song?.key;
@@ -132,7 +137,7 @@ export function buildSheets(input: BuildInput): BuildResult {
       ...(showAlts && item.alts?.length ? { alts: item.alts.map((a) => titleOf(a.songId, a.title)) } : {}),
       ...(() => {
         // Not on the first song; after a break, the notes only (transitionAt compares nothing across a break).
-        const tr = showTransitions && n > 1 ? transitionAt(input.items, idx, songsById, songFields) : null;
+        const tr = showTransitions && n > 1 ? transitionAt(input.items, idx, songsById, songFields, { musicians: input.musicians, lineup: input.lineup }) : null;
         const text = tr ? [...tr.changes.map(fmtChange), ...(tr.note ? [tr.note] : [])].join(" · ") : "";
         return text ? { transition: text } : {};
       })(),

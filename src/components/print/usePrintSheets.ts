@@ -6,6 +6,7 @@ import { useProfile } from "@/lib/auth";
 import { buildSheets, type BuildResult } from "@/lib/printSheets";
 import { DEFAULT_TRANSITION_SEC, transitionOf } from "@/lib/music";
 import { showName } from "@/lib/shows";
+import { bandMembers } from "@/lib/parts";
 import type { SongField } from "@/schema";
 import type { PrintOptions } from "@/schema/print";
 
@@ -36,9 +37,10 @@ export function usePrintSheets(setlistId: string, options: PrintOptions) {
       items, songs: m.songs, songFields, options: { ...options, copy }, bandName: artist.name,
       showName: show ? showName(show) : undefined, date: show?.date, templateName: template?.name, copyName: mineName,
       transitionSec: show ? transitionOf(show) : DEFAULT_TRANSITION_SEC,
+      musicians: bandMembers(m.musicians), lineup: show?.personnel,
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items, m.songs, songFields, JSON.stringify(options), copy, artist.name, show, template?.name, mineName]);
+  }, [items, m.songs, m.musicians, songFields, JSON.stringify(options), copy, artist.name, show, template?.name, mineName]);
 
   return {
     loading: m.loading, missing: !m.loading && !kind, result, kind,
