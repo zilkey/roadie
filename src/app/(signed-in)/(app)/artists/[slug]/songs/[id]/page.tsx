@@ -18,6 +18,7 @@ import { FileIcon, Missing, fmtDay, useMusic, type FileRow, type SongRow } from 
 import { DrivePicker, NoBandFolder, NoChartsFolder, type Pick } from "@/components/music/DrivePicker";
 import { UploadMenu, type UploadChoice } from "@/components/music/Upload";
 import { WhoPlays } from "@/components/music/WhoPlays";
+import { WriterChips } from "@/components/music/WriterChips";
 import { DocText, googleDocsOf } from "@/components/music/DocText";
 import { AudioPanel, PlayToggle } from "@/components/music/AudioPlayer";
 import { useCollection, useDoc } from "@/lib/firestore-hooks";
@@ -232,8 +233,8 @@ function SongView({ song, m }: { song: SongRow; m: ReturnType<typeof useMusic> }
             <div className="sf-row"><dt className="lbl">Length</dt><dd><InlineValue testid="field-length" label="Length" kind="text" placeholder="3:52" value={mine.length ?? fmtLen(song.lengthSec)} canEdit={admin}
               validate={(v) => (v === "" || parseLen(v) !== undefined ? null : "Length looks like 3:52")}
               onSave={(v) => save("length", v, { lengthSec: v === "" ? null : parseLen(v) })} error={as.error} /></dd></div>
-            <div className="sf-row"><dt className="lbl">Written by</dt><dd><InlineValue testid="field-writers" label="Written by" kind="text" value={text("writers", song.writers)} canEdit={admin}
-              onSave={(v) => save("writers", v, { writers: v || null })} error={as.error} /></dd></div>
+            <div className="sf-row"><dt className="lbl">Written by</dt><dd><WriterChips musicians={m.musicians} writers={song.writers} admin={admin}
+              onSave={(writers) => as.patch({ writers: writers.length ? writers : null }, { now: true })} /></dd></div>
             <div className="sf-row" data-testid="last-rehearsed">
               <dt className="lbl">Last rehearsed</dt>
               <dd>{last ? `${fmtDay(last)} · ${daysAgoLabel(last, today)}` : "Not rehearsed yet"}</dd>

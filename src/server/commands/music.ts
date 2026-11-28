@@ -13,7 +13,8 @@ import { readDocText } from "../docText";
 import { driveIdFromUrl, guessKey, guessKind, hasTransition, isAttachable, isGoogleDoc, providerFor, setlistTotal, transitionOf } from "@/lib/music";
 import { canonical, cleanPlays, removedInstruments, type PartMusician } from "@/lib/parts";
 import { showName, type ShowPlaceLike } from "@/lib/shows";
-import { SongInput, SongPart, dateStr, timeStr, rehearsalLocation } from "@/schema";
+import { resolveWriters, writerNames } from "@/lib/writers";
+import { SongInput, SongPart, type SongWriter, dateStr, timeStr, rehearsalLocation } from "@/schema";
 import { artistFor, defaultProjectIdFor, requireOpenProject } from "./projects";
 
 const kindEnum = z.enum(["chart", "demo", "rehearsal", "recording", "reference", "lyrics", "stems", "other"]);
@@ -251,17 +252,22 @@ export const filesCopyToBand = defineCommand({
 
 // ---------- songs ----------
 
+const WRITERS_HELP = "writers is who wrote it, in credit order: each a band member { musicianId } (context.now band) or anyone else { name } (\"Neil Young\"). " +
+  "A { name } that is a band member's full or first name ({ name: \"Ingrid\" }) is linked to them; any other is kept as typed. The result lists the writers as saved, with names.";
+
 export const songsCreate = defineCommand({
   name: "songs.create",
   roles: ["admin", "mcp"],
-  description: "Add a song, optionally attaching Drive files (see drive.search) or links (url) in the same step.",
+  description: "Add a song, optionally attaching Drive files (see drive.search) or links (url) in the same step. " + WRITERS_HELP,
   input: SongInput.extend({ files: z.array(AttachFile).default([]) }),
   async run(ctx, { files, ...song }) {
     const docs = await buildFileDocs(ctx, files, {});
     return run(ctx, async (w) => {
-      const { id } = await w.create("songs", song);
+      const musicians = song.writers.length ? await w.query("musicians") : [];
+      const writers = checkWriters(song.writers, musicians, []);
+      const { id } = await w.create("songs", { ...song, writers });
       const r = await writeFiles(w, docs.map((d) => ({ ...d, songId: id })));
-      return { id, fileIds: r.ids };
+      return { id, fileIds: r.ids, ...(writers.length ? { writers: named(writers, musicians) } : {}) };
     });
   },
 });
@@ -269,17 +275,35 @@ export const songsUpdate = defineCommand({
   name: "songs.update",
   roles: ["admin", "mcp"],
   description: "Edit a song. Renames and key/length changes flow into setlists and rehearsals. defaultTransition is the band's usual way into the song; the setlist editor puts it on the song as its transition note when someone adds the song by hand (setlists already holding the song keep their own notes). " +
-    "parts is who plays what: [{ musicianId, instruments }] (instruments from that musician's own list, context.now band; [] = sits the song out; leave a musician out = not set). It replaces the whole list: read the song first and resend every part you keep.",
+    "parts is who plays what: [{ musicianId, instruments }] (instruments from that musician's own list, context.now band; [] = sits the song out; leave a musician out = not set). It replaces the whole list: read the song first and resend every part you keep. " +
+    WRITERS_HELP + " writers replaces the whole list too (null clears it).",
   input: patchInput(SongInput),
   run: (ctx, { id, patch }) => {
     const parts = patch.parts as SongPart[] | null | undefined;
-    if (!parts?.length) return db.update(ctx, "songs", id, patch as Record<string, unknown>);
+    const writersIn = patch.writers as (SongWriter | string)[] | null | undefined;
+    if (!parts?.length && !writersIn?.length) return db.update(ctx, "songs", id, patch as Record<string, unknown>);
     return run(ctx, async (w) => {
-      const before = ((await w.get("songs", id))?.parts ?? []) as SongPart[];
-      return w.update("songs", id, { ...patch as Record<string, unknown>, parts: checkParts(parts, await w.query("musicians"), before) });
+      const song = await w.get("songs", id);
+      const musicians = await w.query("musicians");
+      const next: Record<string, unknown> = { ...patch as Record<string, unknown> };
+      if (parts?.length) next.parts = checkParts(parts, musicians, (song?.parts ?? []) as SongPart[]);
+      let writers: SongWriter[] | undefined;
+      if (writersIn?.length) next.writers = writers = checkWriters(writersIn, musicians, Array.isArray(song?.writers) ? song.writers as SongWriter[] : []);
+      const r = await w.update("songs", id, next);
+      return writers ? { ...r, writers: named(writers, musicians) } : r;
     });
   },
 });
+
+/** Writers as stored (see resolveWriters); an id that's no musician is refused so Roadie can correct itself. */
+function checkWriters(input: (SongWriter | string)[], musicians: Doc[], before: SongWriter[]): SongWriter[] {
+  const r = resolveWriters(input, musicians as unknown as { id: string; name: string }[], before);
+  if ("unknownId" in r) throw new AppError("invalid_input", `writers[${r.at}]: no musician ${r.unknownId}`, 400);
+  return r.writers;
+}
+/** The saved writers with each one's name, for the command's result. */
+const named = (writers: SongWriter[], musicians: Doc[]) =>
+  writers.map((w) => ("musicianId" in w ? { musicianId: w.musicianId, name: writerNames([w], musicians as unknown as { id: string; name: string }[])[0] ?? "Former member" } : w));
 
 /**
  * A song's parts as stored: one per musician, each instrument one the musician has (their own spelling). Anything else is

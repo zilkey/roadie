@@ -599,6 +599,22 @@ test("who plays what: songs.update checks parts against each musician's instrume
   assert.deepEqual([sl2.items[1].transitionSec, sl2.items[1].plays], [45, [{ musicianId: ids.rudy, instruments: ["Bass"] }]]);
 });
 
+test("writers: songs.create/update link band members by name, keep anyone else as typed, refuse unknown ids and report what they saved", async () => {
+  await db.update(ctx, "musicians", ids.nora, { name: "Nora Quill" });
+  const c = await cmd("songs.create", { title: "Glass Coast", status: "active", writers: [{ name: "nora" }, { name: "Neil Young" }] });
+  assert.deepEqual((await db.get(SYS, "songs", c.id))!.writers, [{ musicianId: ids.nora }, { name: "Neil Young" }]);
+  assert.deepEqual(c.writers, [{ musicianId: ids.nora, name: "Nora Quill" }, { name: "Neil Young" }]);
+  const u = await cmd("songs.update", { id: c.id, patch: { writers: [{ musicianId: ids.rudy }, { name: "Nora Quill" }] } });
+  assert.deepEqual(u.writers, [{ musicianId: ids.rudy, name: "rudy" }, { musicianId: ids.nora, name: "Nora Quill" }]);
+  await assert.rejects(cmd("songs.update", { id: c.id, patch: { writers: [{ musicianId: "nobody" }] } }), /writers\[0\]: no musician nobody/);
+  await cmd("songs.update", { id: c.id, patch: { writers: null } });
+  assert.deepEqual((await db.get(SYS, "songs", c.id))!.writers, [], "null clears the list");
+  // An unrelated edit to a song still holding the old string leaves it alone (the migration converts it).
+  const old = (await db.create(ctx, "songs", { title: "Old", status: "active", writers: "Nora Quill and Rudy" })).id;
+  await cmd("songs.update", { id: old, patch: { bpm: 90 } });
+  assert.equal((await db.get(SYS, "songs", old))!.writers, "Nora Quill and Rudy");
+});
+
 test("musicians.renameInstrument renames it in the musician's list, song parts and setlist/template overrides (one undoable run)", async () => {
   await db.update(ctx, "musicians", ids.rudy, { instruments: ["keys", "Bass"] });
   const a = (await cmd("songs.create", { title: "Glass Coast", status: "active" })).id;

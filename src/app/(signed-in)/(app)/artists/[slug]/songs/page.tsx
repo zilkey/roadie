@@ -7,6 +7,7 @@ import { Tabs } from "@/components/booking/common";
 import { useProfile } from "@/lib/auth";
 import { defaultKeep, fmtLen, mimeGroup, refsLabel, songRefs, STATUS_LABEL, type SongStatus } from "@/lib/music";
 import { useMusic, type SongRow } from "@/components/music/common";
+import { songWriters, writerNames } from "@/lib/writers";
 import { useCollection } from "@/lib/firestore-hooks";
 import type { ReleaseTrack } from "@/schema";
 import { WelcomeEmpty } from "@/components/WelcomeEmpty";
@@ -55,8 +56,8 @@ function Songs() {
   const linked = useMemo(() => new Set(m.files.filter((f) => f.driveFileId).map((f) => f.songId)), [m.files]);
   const songs = useMemo(() => {
     const t = q.trim().toLowerCase();
-    return m.songs.filter((s) => inSeg(s, seg, linked) && (!t || s.title.toLowerCase().includes(t) || (s.writers ?? "").toLowerCase().includes(t))).sort((a, b) => a.title.localeCompare(b.title));
-  }, [m.songs, linked, seg, q]);
+    return m.songs.filter((s) => inSeg(s, seg, linked) && (!t || s.title.toLowerCase().includes(t) || writerNames(songWriters(s.writers), m.musicians).some((n) => n.toLowerCase().includes(t)))).sort((a, b) => a.title.localeCompare(b.title));
+  }, [m.songs, m.musicians, linked, seg, q]);
   const picked = useMemo(() => m.songs.filter((x) => ticked.includes(x.id)), [m.songs, ticked]);
   const toggle = (id: string) => setTicked((t) => (t.includes(id) ? t.filter((x) => x !== id) : [...t, id]));
   const count = (k: SegKey) => m.songs.filter((s) => inSeg(s, k, linked)).length;
@@ -161,7 +162,7 @@ function MergeSongs({ picked, onClose, onDone }: { picked: SongRow[]; onClose():
         ))}
       </fieldset>
       <p className="s" data-testid="merge-what">
-        The kept song keeps its title, key, BPM, length, writers and status; anything it has blank is filled in from the others. Notes and custom fields are combined, and the kept song&apos;s value wins where both have one.
+        The kept song keeps its title, key, BPM, length and status; anything it has blank is filled in from the others. Notes, writers and custom fields are combined, and the kept song&apos;s value wins where both have one.
         Files, setlists, rehearsals and releases move to it, and the other {picked.length === 2 ? "song is" : "songs are"} archived. You can undo it from History.
       </p>
       <ErrorBox error={error} />

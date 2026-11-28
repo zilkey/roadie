@@ -9,13 +9,24 @@ import { checklist } from "./shows";
 export const SongPart = z.strictObject({ musicianId: id, instruments: z.array(z.string().trim().min(1)) });
 export type SongPart = z.infer<typeof SongPart>;
 
+/** One writer of a song: a band member (by id, so a rename follows) or anyone else, by name ("Neil Young"). */
+export const SongWriter = z.union([
+  z.strictObject({ musicianId: id }),
+  z.strictObject({ name: z.string().trim().min(1) }),
+]);
+export type SongWriter = z.infer<typeof SongWriter>;
+
 export const Song = entity({
   /** The artist this record belongs to (tenancy phase 2: optional until the prod backfill). */
   artistId: id,
   title: z.string().min(1),
   /** What a printed setlist shows when "Short titles" is on (a long title that would wrap). */
   shortTitle: z.string().optional(),
-  writers: z.string().optional(),
+  /**
+   * Who wrote it (SongWriter), in credit order; [] = not set. Read it with songWriters (src/lib/writers.ts).
+   * The string arm is the old free-text value, kept only until prod's songs are migrated to chips; nothing writes it.
+   */
+  writers: z.union([z.array(SongWriter), z.string()]).default([]),
   key: z.string().optional(),
   bpm: z.number().int().optional(),
   lengthSec: z.number().int().optional(),
@@ -38,6 +49,10 @@ export const Song = entity({
 });
 /** What db.ts validates for `songs` (the merge markers are written by songs.merge only). */
 export const SongRecord = Song.omit(serverMask);
-/** What the songs commands accept. */
-export const SongInput = SongRecord.omit({ artistId: true, mergedInto: true, mergedFrom: true, checklists: true });
+/**
+ * What the songs commands accept. Writers are chips only (never the old string); a { name } that names a band member is
+ * linked to them by songs.create/update. (Objects only: Gemini can't read a list of "object or string".)
+ */
+export const SongInput = SongRecord.omit({ artistId: true, mergedInto: true, mergedFrom: true, checklists: true })
+  .extend({ writers: z.array(SongWriter).default([]) });
 export type Song = z.infer<typeof Song>;

@@ -519,7 +519,7 @@ const groups = [
  {name:"Music", note:"whole band reads", colls:[
   C("songs","songs/{id}","A song we play or are writing.",["admin","member: read"],[
     ["title","str",""],
-    ["writers","str?",""],
+    ["writers","[{musicianId}|{name}]","band members by id, anyone else by name"],
     ["key","str?","Main key, e.g. F#m"],
     ["bpm","int?",""],
     ["lengthSec","int?",""],

@@ -16,6 +16,7 @@ import { TRACK_FILE_KINDS, TRACK_STATUS_LABEL, fmtVersion, trackReached } from "
 import { MoneyInCard, MoneyOutCard } from "@/components/money/MoneyCards";
 import { fmtLen, playsInline, providerFor, type FileKind } from "@/lib/music";
 import { fmtInstant } from "@/lib/timezone";
+import { joinNames, songWriters, writerNames } from "@/lib/writers";
 import type { FileDoc, TrackStatus } from "@/schema";
 
 /** The steps the stepper shows; "mixing" reads as the current label on the Mixed step. */
@@ -145,7 +146,7 @@ function TrackView({ d, track }: { d: ReleaseData; track: TrackRow }) {
                   <option value="no">No</option><option value="yes">Yes</option>
                 </select>
               : <span data-testid="field-explicit">{track.explicit ? "Yes" : "No"}</span>}</dd></div>
-            <div><dt className="lbl">Writers</dt><dd data-testid="field-writers">{song?.writers || "—"}</dd></div>
+            <div><dt className="lbl">Writers</dt><dd data-testid="field-writers">{joinNames(writerNames(songWriters(song?.writers), d.musicians)) || "—"}</dd></div>
             <div><dt className="lbl">Lyrics</dt><dd data-testid="field-lyrics">
               {song?.lyricsDoc?.url ? <a href={song.lyricsDoc.url} target="_blank" rel="noreferrer" className="underline">From the song</a> : "—"}
             </dd></div>

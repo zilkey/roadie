@@ -15,10 +15,10 @@ beforeEach(async () => {
   ctx = { uid: a.uid, role: "admin", via: "app", runId: newRunId(), artistId: TEST_ARTIST };
   const set = importCtx(TEST_ARTIST, "setup", "setup-run");
   const mk = async (s: Record<string, unknown>) => (await db.create(set, "songs", { fields: [], ...s })).id;
-  bliss = await mk({ title: "The Bliss", status: "active", key: "Em", bpm: 96, lengthSec: 200, writers: "Nora", notes: "Kept note", fields: [{ fieldId: "capo", value: "2" }] });
-  blissL = await mk({ title: "The Bliss", status: "learning", key: "G", lengthSec: 210, notes: "Learning note", lyricsDoc: { driveFileId: "ly1", url: "https://example.com/ly1" }, fields: [{ fieldId: "capo", value: "4" }, { fieldId: "plays", value: "Felix" }] });
+  bliss = await mk({ title: "The Bliss", status: "active", key: "Em", bpm: 96, lengthSec: 200, writers: [{ name: "Nora" }], notes: "Kept note", fields: [{ fieldId: "capo", value: "2" }] });
+  blissL = await mk({ title: "The Bliss", status: "learning", key: "G", lengthSec: 210, writers: [{ name: "nora" }, { name: "Ada Brook" }], notes: "Learning note", lyricsDoc: { driveFileId: "ly1", url: "https://example.com/ly1" }, fields: [{ fieldId: "capo", value: "4" }, { fieldId: "plays", value: "Felix" }] });
   wild = await mk({ title: "The Wild Edge", status: "active" });
-  theWild = await mk({ title: "Wild Edge", status: "learning", key: "A", bpm: 120, lengthSec: 180, writers: "Felix" });
+  theWild = await mk({ title: "Wild Edge", status: "learning", key: "A", bpm: 120, lengthSec: 180, writers: [{ name: "Felix" }] });
   other = await mk({ title: "Other Song", status: "active", key: "C", lengthSec: 100 });
 });
 
@@ -52,7 +52,7 @@ test("blank fields are filled from the others; the kept song keeps its own; note
   assert.equal(k.key, "Em");
   assert.equal(k.bpm, 96);
   assert.equal(k.lengthSec, 200);
-  assert.equal(k.writers, "Nora");
+  assert.deepEqual(k.writers, [{ name: "Nora" }, { name: "Ada Brook" }], "writers are combined, the same person once");
   assert.deepEqual(k.lyricsDoc, { driveFileId: "ly1", url: "https://example.com/ly1" }, "the lyrics doc comes from the other");
   assert.equal(k.notes, "Kept note\n\nLearning note");
   assert.deepEqual(k.fields, [{ fieldId: "capo", value: "2" }, { fieldId: "plays", value: "Felix" }]);
@@ -62,7 +62,7 @@ test("blank fields are filled from the others; the kept song keeps its own; note
   await merge({ keepId: wild, mergeIds: [theWild] });
   const w = (await db.get(SYS, "songs", wild))!;
   assert.equal(w.title, "The Wild Edge");
-  assert.deepEqual([w.key, w.bpm, w.lengthSec, w.writers], ["A", 120, 180, "Felix"]);
+  assert.deepEqual([w.key, w.bpm, w.lengthSec, w.writers], ["A", 120, 180, [{ name: "Felix" }]]);
 
   // The other song is archived with a pointer; it is no longer listed.
   const gone = (await db.get(SYS, "songs", blissL))!;

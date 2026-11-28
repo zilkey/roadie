@@ -3,16 +3,17 @@ import { defineCommand } from "./types";
 import { run, type Doc, type Writer } from "../db";
 import { AppError } from "../errors";
 import { liveTracks, renumber, tracksPath } from "./releases";
+import { combineWriters, songWriters } from "@/lib/writers";
 
 /** Two notes joined, nothing doubled. */
 const joinText = (a: string | undefined, b: string | undefined, sep: string) => (!a ? b : !b || a.includes(b) ? a : `${a}${sep}${b}`);
 const blank = (v: unknown) => v === undefined || v === null || v === "";
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-/** The values a merged song ends up with: the kept song's own, a blank one filled from the others in the order given. Notes are joined; custom fields and parts union with the kept song's value winning. */
+/** The values a merged song ends up with: the kept song's own, a blank one filled from the others in the order given. Notes are joined; custom fields and parts union with the kept song's value winning; writers are combined. */
 export function mergedFields(keep: Doc, others: Doc[]): Record<string, unknown> {
   const out: Record<string, unknown> = {};
-  for (const k of ["title", "shortTitle", "writers", "key", "bpm", "lengthSec", "lyricsDoc"]) {
+  for (const k of ["title", "shortTitle", "key", "bpm", "lengthSec", "lyricsDoc"]) {
     if (!blank(keep[k])) continue;
     const from = others.find((o) => !blank(o[k]));
     if (from) out[k] = from[k];
@@ -29,6 +30,9 @@ export function mergedFields(keep: Doc, others: Doc[]): Record<string, unknown> 
   const parts = [...((keep.parts ?? []) as { musicianId: string; instruments: string[] }[])];
   for (const o of others) for (const p of (o.parts ?? []) as { musicianId: string; instruments: string[] }[]) if (!parts.some((x) => x.musicianId === p.musicianId)) parts.push(p);
   if (!sameJson(parts, keep.parts ?? [])) out.parts = parts;
+  // Writers: the kept song's, then each other song's new ones (a song written by Ingrid and one by Ingrid and Jeff end up with both).
+  const writers = combineWriters([keep.writers, ...others.map((o) => o.writers)]);
+  if (!sameJson(writers, songWriters(keep.writers))) out.writers = writers;
   return out;
 }
 
@@ -63,7 +67,7 @@ export const songsMerge = defineCommand({
   description:
     "Fold duplicate songs into one (keepId), for example The Bliss once as Playing and once as Learning. Everything on mergeIds moves to the kept song: files (the same Drive file or link twice stays once), " +
     "song items and alternates on setlists and setlist templates (a set that has both plays the song twice), rehearsal songs (one entry, notes joined), release tracks (the earlier track stays) and the lyrics doc (the kept song's, else the first one found). " +
-    "Their to-do lists follow the kept song's. The kept song keeps its title, key, BPM, length, writers and status; a blank one is filled from the others, notes are joined and custom fields combined (the kept song's value wins). " +
+    "Their to-do lists follow the kept song's. The kept song keeps its title, key, BPM, length and status; a blank one is filled from the others, notes are joined, writers combined and custom fields combined (the kept song's value wins). " +
     "The other songs are archived with a pointer to the kept one (their page redirects). One run: history.undoRun reverses all of it.",
   input: z.strictObject({ keepId: z.string().min(1), mergeIds: z.array(z.string().min(1)).min(1) }),
   run: (ctx, { keepId, mergeIds }) => run(ctx, async (w) => {

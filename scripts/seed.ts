@@ -224,9 +224,9 @@ async function main() {
     ["Cottonwood", "A", 219, 104], ["Last Train to Lyons", "E", 257, 112],
   ];
   const songIds: string[] = [];
-  for (const [title, key, lengthSec, bpm] of songSpecs) songIds.push(await create("songs", { title, key, lengthSec, bpm, status: "active", writers: "Nora Quill" }));
+  for (const [title, key, lengthSec, bpm] of songSpecs) songIds.push(await create("songs", { title, key, lengthSec, bpm, status: "active", writers: [{ musicianId: mid.nora }] }));
   await create("songs", { title: "Untitled (bridge idea)", status: "writing" });
-  await create("songs", { title: "Halfway Home", status: "writing", writers: "Nora Quill" });
+  await create("songs", { title: "Halfway Home", status: "writing", writers: [{ musicianId: mid.nora }, { name: "Ada Brook" }] });
   const fileId = await create("files", { kind: "demo", title: "Glass Coast demo v3.m4a", songId: songIds[0], driveFileId: "fake-drive-demo-1", url: "http://localhost:3202/files/fake-drive-demo-1", mimeType: "audio/mp4", ownerEmail: "rudy@example.com", inBandFolder: true, sharing: "ok", checkedAt: new Date() });
   void fileId;
   await create("files", { kind: "chart", title: "Glass Coast chart F#m.docx", songId: songIds[0], key: "F#m", driveFileId: "fake-drive-chart-1", url: "http://localhost:3202/files/fake-drive-chart-1", ownerEmail: "nora@example.com", inBandFolder: false, sharing: { missing: [mid.felix, mid.iris] }, checkedAt: new Date() });
@@ -379,7 +379,7 @@ async function seedOtherBand() {
   await db.update(ctx, "musicians", mid, { userId: u.uid });
   await syncClaims(u.uid);
   // A little of its own, so tests/e2e/second-artist.spec.ts can see Fern Valley's names and none of Nora Quill Band's.
-  await db.create(ctx, "songs", { title: "Low Meadow", status: "active", writers: p.name });
+  await db.create(ctx, "songs", { title: "Low Meadow", status: "active", writers: [{ musicianId: mid }] });
   const general = (await db.create(ctx, "projects", { artistId: artist, status: "open", kind: "band", name: "General", isDefault: true })).id;
   await db.create(ctx, "expenses", { userId: u.uid, date: "2026-10-12", amount: 4200, category: "travel", what: "Fern Valley van rental", payBack: false, projectId: general });
   return { artist, ctx };
