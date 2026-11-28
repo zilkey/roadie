@@ -167,3 +167,46 @@ test("pitching offers a See the pitch button, whether it runs straight away or a
   // What was saved goes with the words (#69), with its id so "change that" acts on it.
   assert.match(last.text, new RegExp(`^Done\\. ${SEE_PITCH.replace("?", "\\?")} \\[Saved: Added to the Pitch List: Orange Peel \\(id \\w+\\)\\]$`));
 });
+
+test("a step on a venue that's still a card (add it to a campaign) is kept with the card and runs with its Yes, in the same run", async () => {
+  const s = await sess();
+  const campaignId = ((await registry["campaigns.create"].run(sys, registry["campaigns.create"].input.parse({ name: "Fall Breweries" }))) as { id: string }).id;
+  const w = newWebTurn();
+  await execTool(s, "web.search", { q: "howlin wind brewing" }, noop, new Set(), w);
+  const asked = await execTool(s, "venues.create", venue("Howlin Wind Brewing", "Rollinsville", { type: "brewery" }), noop, new Set(), w);
+  const pendingId = (asked.output as { pendingId: string }).pendingId;
+  assert.match((asked.output as { message: string }).message, new RegExp(`card:${pendingId}`)); // the model is told how to name it
+  const queued = await execTool(s, "pitches.flag", { kind: "venue", id: `card:${pendingId}`, campaignId }, noop, new Set(), w);
+  assert.equal((queued.output as { queued?: boolean }).queued, true);
+  assert.equal(queued.action?.label, "After Yes: add Howlin Wind Brewing to the Pitch List in Fall Breweries");
+  await execTool(s, "pitches.flag", { kind: "venue", id: `card:${pendingId}`, campaignId }, noop, new Set(), w); // asked twice: kept once
+  assert.equal((await db.list(SYS, "pitches")).length, 0); // nothing yet
+  const bad = await execTool(s, "pitches.flag", { kind: "venue", id: "card:AAAAAAAAAAAAAAAAAAAA" }, noop, new Set(), w);
+  assert.equal(errCode(bad.output), "invalid_input");
+
+  const r = await answerPending(who, { threadId: s.threadId, pendingId, decision: "yes" });
+  const made = (await db.list(SYS, "venues")).find((v) => v.name === "Howlin Wind Brewing")!;
+  const pitches = await db.list(SYS, "pitches");
+  assert.equal(pitches.length, 1);
+  assert.equal(pitches[0].target.id, made.id);
+  assert.equal(pitches[0].campaignId, campaignId);
+  const last = (await loadHistory(admin.uid, s.threadId))!.at(-1)!;
+  assert.match(last.text, /^Done\. Want to see the pitch\?/);
+  assert.match(last.text, /Added the venue Howlin Wind Brewing/);
+  assert.match(last.text, /Added to the Pitch List: Howlin Wind Brewing/);
+  // one Undo takes back both
+  await execTool(s, "history.undoRun", { runId: r.status === "done" ? r.runId : "" }, noop, new Set(), newWebTurn());
+  assert.equal((await db.list(SYS, "pitches")).length, 0);
+  assert.equal((await db.list(SYS, "venues")).some((v) => v.name === "Howlin Wind Brewing"), false);
+});
+
+test("Cancel on a venue card drops the step kept with it", async () => {
+  const s = await sess();
+  const w = newWebTurn();
+  await execTool(s, "web.search", { q: "sanitas brewing" }, noop, new Set(), w);
+  const asked = await execTool(s, "venues.create", venue("Sanitas Brewing", "Boulder", { type: "brewery" }), noop, new Set(), w);
+  const pendingId = (asked.output as { pendingId: string }).pendingId;
+  await execTool(s, "pitches.flag", { kind: "venue", id: `card:${pendingId}` }, noop, new Set(), w);
+  await answerPending(who, { threadId: s.threadId, pendingId, decision: "cancel" });
+  assert.equal((await db.list(SYS, "pitches")).length, 0);
+});

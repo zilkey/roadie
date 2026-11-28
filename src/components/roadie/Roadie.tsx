@@ -165,9 +165,16 @@ function Chat({ messages, pending, busy, send, stop, on, notice, voice, autoFocu
   const replyId = pending?.doneId ?? pending?.replyId;
   const at = replyId ? messages.findIndex((m) => m.id === replyId) : -1;
   const shown = at >= 0 ? messages.slice(0, Math.max(0, at - 1)) : messages;
-  const end = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   const vamp = useVamp(busy && !pending?.reply && !pending?.actions.length);
-  useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [messages, pending]);
+  // Follow the conversation down only while the person is at the bottom, or has just sent something. Tapping Yes on a card
+  // further up adds a "Done." at the end; that used to yank the list to the bottom, away from the next card to answer.
+  // Only the list scrolls (scrollIntoView also scrolled the page around it).
+  const atBottom = useRef(true);
+  const sent = pending?.text;
+  useEffect(() => { if (sent !== undefined) atBottom.current = true; }, [sent]);
+  useEffect(() => { const el = list.current; if (el && atBottom.current) el.scrollTop = el.scrollHeight; }, [messages, pending]);
+  const onScroll = () => { const el = list.current; if (el) atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48; };
   // Grow with the text up to about five lines, then scroll.
   useEffect(() => { const el = field.current; if (!el) return; el.style.height = "auto"; el.style.height = `${Math.min(el.scrollHeight, 120)}px`; }, [text]);
   const submit = () => { if (!text.trim() || busy) return; send(text); setText(""); };
@@ -188,7 +195,7 @@ function Chat({ messages, pending, busy, send, stop, on, notice, voice, autoFocu
       onDragOver={(e) => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; setDropping(true); }}
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false); }}
       onDrop={(e) => { if (!hasFiles(e)) return; e.preventDefault(); setDropping(false); void readImage(firstImage(e.dataTransfer.files)); }}>
-      <div className="min-w-0 flex-1 overflow-y-auto" data-testid="roadie-messages">
+      <div ref={list} onScroll={onScroll} className="min-w-0 flex-1 overflow-y-auto" data-testid="roadie-messages">
         <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-3 p-3">
           {!messages.length && !pending && <div className="s">Hey. I'm Roadie. Ask me about shows, tours or money.</div>}
           {shown.map((m, i) => <Bubble key={m.id} {...m} on={on} live={!pending && !busy && i === shown.length - 1} />)}
@@ -204,7 +211,6 @@ function Chat({ messages, pending, busy, send, stop, on, notice, voice, autoFocu
           {notice && <div className="text-sm text-warn" data-testid="roadie-notice">{notice}</div>}
           {voice.error && <div className="text-sm text-warn" data-testid="roadie-voice-error">{voice.error}</div>}
           {image.error && <div className="text-sm text-warn" data-testid="roadie-image-error">{image.error}</div>}
-          <div ref={end} />
         </div>
       </div>
       <div className="p-3 pt-0">

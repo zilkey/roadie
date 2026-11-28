@@ -154,6 +154,11 @@ export interface Pending {
   fields?: CardField[];
   /** Dropdowns the person must answer before Yes runs: the input path and the values it may take. */
   picks?: { path: string; options: string[] }[];
+  /**
+   * Steps that act on what this card creates ("add it to the Fall Breweries campaign"), run right after Yes in the same run (one Undo).
+   * Their input names the new record as `card:<this pending's id>`; Yes puts the real id in. Cancel drops them with the card.
+   */
+  then?: { command: string; input: unknown; label: string }[];
 }
 const pendings = (threadId: string) => threads().doc(threadId).collection("pending");
 

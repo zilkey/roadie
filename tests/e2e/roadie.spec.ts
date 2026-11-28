@@ -159,6 +159,35 @@ test("'cancel the show': confirm card, Cancel leaves it, Yes cancels it", async 
   await expect(page.getByTestId("roadie-readback").last()).toContainText("Canceled the show");
 });
 
+test("Yes on a card further up doesn't scroll the chat to the bottom", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await signInAs(page, "nora");
+  await page.goto(A("/shows/new"));
+  await page.getByTestId("show-venue").selectOption({ label: "Swallow Hill Music · Denver" });
+  await page.getByTestId("show-date").fill(day(301));
+  await page.getByTestId("show-set").fill("20:00");
+  await page.getByTestId("billed-as").selectOption("full-band");
+  await page.getByTestId("show-save").click();
+  await expect(page.getByTestId("show-page")).toBeVisible();
+
+  await page.getByTestId("roadie-new").click();
+  await ask(page, "cancel the show");
+  const card = page.getByTestId("roadie-confirm").last();
+  await expect(card).toHaveAttribute("data-status", "pending");
+  for (let i = 1; i <= 6; i++) { // enough chat under the card that it scrolls
+    await ask(page, "hi");
+    await expect(page.getByTestId("roadie-msg-user")).toHaveCount(i + 1);
+    await expect(page.getByTestId("roadie-stop")).toHaveCount(0);
+  }
+  const list = page.getByTestId("roadie-messages");
+  await expect.poll(() => list.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(48); // followed the chat down
+  await list.evaluate((el) => { el.scrollTop = 0; el.dispatchEvent(new Event("scroll")); });
+  await card.getByTestId("roadie-confirm-yes").click();
+  await expect(card).toHaveAttribute("data-status", "done");
+  await expect(page.getByTestId("roadie-readback").last()).toContainText("Canceled the show");
+  expect(await list.evaluate((el) => el.scrollTop)).toBeLessThan(100); // still where they were, not at the bottom
+});
+
 test("Stop: while Roadie works, Send becomes Stop; tapping it ends the reply, marks it Stopped, and the chat carries on", async ({ page }) => {
   await signInAs(page, "nora");
   await page.getByTestId("roadie-new").click();

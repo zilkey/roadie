@@ -22,7 +22,7 @@ import { contextNow, searchAll, SEARCH_KINDS } from "./context";
 import { eligibleCommands, hasSummary, isEligible, isReadOnly, needsConfirm, pastDate, refusal, summarize, voiceConfirmable } from "./policy";
 import { cardFields, picksFor } from "./card";
 import { makeCtx, newRun, runAs, type Session } from "./run";
-import { createPending, findOpenPending, findSavedMoney, getRuns, markRunUndone, patchMessageAction, recordRun } from "./threads";
+import { createPending, findOpenPending, findSavedMoney, getPending, getRuns, markRunUndone, patchMessageAction, recordRun, setPending } from "./threads";
 import { fmtLongYearIfNot, showName, type ShowPlaceLike } from "@/lib/shows";
 import { dateInZone } from "@/lib/timezone";
 import { zoneOf } from "../zone";
@@ -641,6 +641,54 @@ export async function execTool(s: Session, name: string, input: unknown, emit: E
 }
 const errorIn = (o: unknown) => !!(o as { error?: unknown } | null)?.error;
 
+/** How a step names the record a Yes card will create: `card:<pendingId>`. */
+export const CARD_REF = "card:";
+const CARD_REF_RE = /^card:([A-Za-z0-9]{20})$/;
+/** The pending id an input points at with `card:<id>` (any string value, at any depth), if one does. */
+function cardRef(v: unknown): string | undefined {
+  if (typeof v === "string") return CARD_REF_RE.exec(v)?.[1];
+  if (Array.isArray(v)) { for (const x of v) { const r = cardRef(x); if (r) return r; } return undefined; }
+  if (v && typeof v === "object") { for (const x of Object.values(v)) { const r = cardRef(x); if (r) return r; } }
+  return undefined;
+}
+/** The input with every `card:<pendingId>` replaced by the id the card's Yes made. */
+export function fillCardRef(v: unknown, pendingId: string, id: string): unknown {
+  if (v === CARD_REF + pendingId) return id;
+  if (Array.isArray(v)) return v.map((x) => fillCardRef(x, pendingId, id));
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fillCardRef(x, pendingId, id)]));
+  return v;
+}
+/**
+ * A step on a record that's still a Yes card ("add it to the campaign" after a venue card): kept on that card and run by its Yes,
+ * so the promise in the reply can't be dropped (2026-11-28: five venues were added and none went to the Pitch List or campaign).
+ */
+async function queueOnCard(s: Session, name: string, input: unknown, pendingId: string): Promise<ToolOut> {
+  const p = await getPending(s.threadId, pendingId);
+  if (!p || p.status !== "pending" || p.expiresAt <= (s.now ?? new Date()).getTime()) throw new AppError("invalid_input", `${CARD_REF}${pendingId} isn't an open card in this conversation`, 400);
+  if (isReadOnly(name)) throw new AppError("invalid_input", `Nothing to read on ${CARD_REF}${pendingId} yet: it doesn't exist until they tap Yes`, 400);
+  const parsed = registry[name].input.safeParse(input);
+  if (!parsed.success) return { output: fail(runAsInvalid(parsed.error)) };
+  if (needsConfirm(name, parsed.data)) throw new AppError("not_allowed", `${name} needs its own card; ask for it after they tap Yes`, 403);
+  const label = await thenLabel(s, name, parsed.data, (p.input as Row | null)?.name);
+  if (!(p.then ?? []).some((t) => t.command === name && JSON.stringify(t.input) === JSON.stringify(parsed.data))) {
+    await setPending(s.threadId, pendingId, { then: [...(p.then ?? []), { command: name, input: parsed.data, label }] });
+  }
+  return {
+    output: { queued: true, pendingId, message: `Kept with the card: "${label}" runs right after they tap Yes on "${p.summary}". Say so in a few words; it isn't done yet.` },
+    action: { kind: "action", label: `After Yes: ${label}` },
+  };
+}
+/** What a queued step will do, in words for the chat line. */
+async function thenLabel(s: Session, name: string, input: unknown, what: unknown): Promise<string> {
+  const i = (input ?? {}) as Row;
+  const it = typeof what === "string" && what ? what : "it";
+  if (name === "pitches.flag") {
+    const campaign = i.campaignId ? (await lookups(s).get("campaigns", i.campaignId))?.name : undefined;
+    return `add ${it} to the Pitch List${campaign ? ` in ${campaign}` : i.campaignId ? " in that campaign" : " under Ongoing"}`;
+  }
+  return summarize(name, input, it);
+}
+
 async function execOne(s: Session, name: string, input: unknown, emit: Emit, recorded: Set<string>, w: WebTurn): Promise<ToolOut> {
   try {
     if (s.role !== "admin") throw new AppError("forbidden", "Roadie is for admins", 403);
@@ -673,6 +721,8 @@ async function execOne(s: Session, name: string, input: unknown, emit: Emit, rec
     const no = refusal(name, input);
     if (no) return { output: { error: { code: "not_allowed", message: `${no} (the page is ui.navigate route "artist")` } }, action: { kind: "action", label: no } };
     const cmd = registry[name];
+    const onCard = cardRef(input);
+    if (onCard) return await queueOnCard(s, name, input, onCard);
     const filled = name === "help.explain" ? { input: hereIfNone(s, input) } : name === "expenses.payPerson" ? await fillPayPerson(s, input) : name === "songs.merge" ? await fillSongMerge(makeCtx(s), input) : MONEY_CARDS.test(name) ? await fillMoney(s, name, input) : POST_CARDS.test(name) ? await fillPost(s, input) : await fillNested(s, name, input ?? {});
     let parsed = cmd.input.safeParse(filled.input);
     // A value that isn't on its list (a venue type the band doesn't have, a region the schema doesn't know) becomes a dropdown on the card.
@@ -709,9 +759,10 @@ async function execOne(s: Session, name: string, input: unknown, emit: Emit, rec
         : voice ? `Not done yet. The person is talking to you and can answer out loud. Ask them in one short spoken question that starts "Want me to" and says exactly what the card says, with every amount, name and date in it: "${p.summary}". Say nothing else; they answer yes or no.`
         : s.voice ? "Not done yet. This one needs a tap: say in one short sentence that they tap Yes on the card to go ahead."
         : "Not done yet. The person has a Yes / Cancel card. Do not ask again; tell them to tap Yes. If the request had more in it (another venue, another change), go on with that now.";
+      const follow = name.endsWith(".create") && !open ? ` If the request also does something with this new record (puts it on the Pitch List or in a campaign, adds it to a tour...), call that command now with "${CARD_REF}${p.id}" as its id: it is kept with this card and runs right after they tap Yes. Never say you'll do it later.` : "";
       // A send, pay, delete or cancel card ends the message. A card for a plain write (from the web, or with a pick) doesn't: the rest of the request (the next venue) goes on, each with its own card.
       // A card that takes a spoken yes doesn't either: the model gets one more step to ask "Want me to ...?" out loud.
-      return { output: { needsConfirmation: true, pendingId: p.id, message: note ? `${message} The reply already says what's missing; don't repeat it.` : message }, action: open ? undefined : action, ...(note ? { say: note } : {}), stop: needsConfirm(name, parsed.data) && !voice,
+      return { output: { needsConfirmation: true, pendingId: p.id, message: `${note ? `${message} The reply already says what's missing; don't repeat it.` : message}${follow}` }, action: open ? undefined : action, ...(note ? { say: note } : {}), stop: needsConfirm(name, parsed.data) && !voice,
         ...(open ? {} : { card: { command: name, input: parsed.data, ...(typeof filled.before?.person === "string" ? { person: filled.before.person } : {}), ...(typeof filled.before?.amount === "number" ? { amount: filled.before.amount } : {}), ...(typeof filled.before?.from === "string" ? { from: filled.before.from } : {}) } }) };
     }
     const r = await runCommandTool(s, name, parsed.data, recorded);

@@ -7,11 +7,11 @@ import { authenticate } from "../commands/dispatch";
 import { db } from "../db";
 import { AppError, invalid } from "../errors";
 import { newRunId, type Role } from "../ctx";
-import { ConfirmRequest, UndoRequest, type CardField } from "@/schema/assistant";
+import { ConfirmRequest, UndoRequest, type AssistantAction, type CardField } from "@/schema/assistant";
 import { isEligible, voiceConfirmable } from "./policy";
 import { modelLabel } from "./ai";
 import type { Session } from "./run";
-import { runCommandTool, savedId, seePitch, SEE_PITCH, undoInThread } from "./tools";
+import { fillCardRef, runCommandTool, savedId, seePitch, SEE_PITCH, undoInThread } from "./tools";
 import { newTypeLabel, setPath } from "./card";
 import { makeCtx, runAs } from "./run";
 import { addAssistantMessage, claimPending, getPending, newMessageId, threadOf, patchMessageAction, setPending, type Pending } from "./threads";
@@ -65,13 +65,29 @@ export async function answerPending(who: Who, req: ConfirmRequest, now = new Dat
   try {
     if (!isEligible(pending.command, who.role)) throw new AppError("not_allowed", `Roadie can't use ${pending.command}`, 403);
     input = await addNewTypes(s, pending, input);
-    const r = await runCommandTool(s, pending.command, input, new Set());
+    const recorded = new Set<string>();
+    const r = await runCommandTool(s, pending.command, input, recorded);
     await setPending(req.threadId, req.pendingId, { status: "done", runId: r.runId, ...(pending.picks?.length ? { input } : {}) });
     await patchMessageAction(req.threadId, pending.messageId, card, { status: "done", ...(pending.fields ? { fields: picked(pending.fields, req.picks) } : {}) });
-    const see = seePitch(pending.command, r.result);
+    const actions: AssistantAction[] = r.wrote ? [{ kind: "readback", label: r.label!, runId: r.runId, ...savedId(r.result) }] : [];
+    let see = seePitch(pending.command, r.result);
+    // The steps kept with this card ("then add it to the campaign"), on the record it just made, in the same run.
+    const made = (r.result as { id?: unknown } | null)?.id;
+    const missed: string[] = [];
+    for (const t of pending.then ?? []) {
+      try {
+        if (typeof made !== "string") throw new AppError("invalid_input", "the card made nothing to act on", 400);
+        const step = await runCommandTool(s, t.command, fillCardRef(t.input, req.pendingId, made), recorded);
+        if (step.wrote) actions.push({ kind: "readback", label: step.label!, runId: step.runId, ...savedId(step.result) });
+        see = seePitch(t.command, step.result) ?? see;
+      } catch (e) {
+        if (!(e instanceof AppError)) console.error(e);
+        missed.push(`Couldn't ${t.label}: ${e instanceof AppError ? e.message : "something went wrong"}.`);
+      }
+    }
     await addAssistantMessage({
-      id: resultId, threadId: req.threadId, text: see ? `Done. ${SEE_PITCH}` : "Done.", pageContext: HERE,
-      actions: [...(r.wrote ? [{ kind: "readback" as const, label: r.label!, runId: r.runId, ...savedId(r.result) }] : []), ...(see ? [see] : [])],
+      id: resultId, threadId: req.threadId, text: ["Done.", ...missed, ...(see ? [SEE_PITCH] : [])].join(" "), pageContext: HERE,
+      actions: [...actions, ...(see ? [see] : [])],
     });
     return { status: "done", runId: r.wrote ? r.runId : undefined, label: r.label };
   } catch (e) {
