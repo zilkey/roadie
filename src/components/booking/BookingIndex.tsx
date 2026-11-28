@@ -28,6 +28,7 @@ import { VenueCalendars } from "@/components/booking/VenueCalendars";
 import { ROUTES } from "@/lib/routes";
 import { ActsTab } from "@/components/booking/ActsTab";
 import { Crumbs, useBookingSearch } from "@/components/booking/BookingNav";
+import { CAMPAIGN_SORTS, faviconUrl, hasMatch, isCampaignSort, siteHref, sortCampaignRows, type CampaignSort, type HasFilter } from "@/lib/campaignTable";
 import { homeOf, inCampaign, liveCampaigns, ONGOING, statusCounts, type CampaignKey } from "@/lib/campaigns";
 import { InlineValue } from "@/components/InlineValue";
 import { MoveToCampaignDialog } from "@/components/booking/MoveToCampaign";
@@ -102,6 +103,20 @@ function Booking({ seg, campaign }: { seg: Tab; campaign?: CampaignKey }) {
   const [category, setCategory] = useState<Category | "">("");
   const [place, setPlace] = useState<string[]>([]);
   const [venueType, setVenueType] = useState<string[]>([]);
+  const [website, setWebsite] = useState<HasFilter>("");
+  const [reachable, setReachable] = useState<HasFilter>("");
+  // Sort by (campaign pages): kept in ?by= so a reload keeps it.
+  const [campSort, setCampSortState] = useState<CampaignSort>(() => {
+    const s = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("by");
+    return isCampaignSort(s) ? s : "name";
+  });
+  const setCampSort = (s: CampaignSort) => {
+    setCampSortState(s);
+    const qs = new URLSearchParams(window.location.search);
+    if (s === "name") qs.delete("by"); else qs.set("by", s);
+    const t = qs.toString();
+    window.history.replaceState(null, "", `${window.location.pathname}${t ? `?${t}` : ""}`);
+  };
   const statusFilter = seg === "pitches" ? status : "";
   const listSeg: Exclude<Seg, "contacts"> = seg === "calendars" || seg === "acts" ? "venues" : seg; // these tabs draw no ListRows; any table kind will do
   const listed = useMemo(() => {
@@ -115,14 +130,22 @@ function Booking({ seg, campaign }: { seg: Tab; campaign?: CampaignKey }) {
   const typeFilter = category === "festival" ? [] : venueType; // venue types mean nothing to festivals: the filter hides
   // Venues: whether a venue is being pitched (#82 Q1, what the Pitch List used to answer) and in which campaign.
   const [pitching, setPitching] = useState<PitchingFilter>("");
-  const rows = useMemo(() => seg === "venues" ? listed.filter((r) => pitchingMatch(r, pitching, live)) : seg !== "pitches" ? listed : listed.filter((r) =>
-    (!category || CATEGORY_KINDS[category].includes(r.kind)) && (!place.length || r.places.some((p) => placeKeys(p).some((k) => place.includes(k)))) && (!typeFilter.length || typeFilter.includes(r.venueType ?? "")),
-  ), [listed, seg, category, place, typeFilter, pitching, live]);
-  const filtering = !!((status && status !== (camp?.status === "closed" ? "all" : "")) || category || place.length || typeFilter.length);
-  const scoped = useMemo(() => scope ? b.pitches.filter(scope) : [], [b.pitches, scope]);
   // The email columns read every thread of the band once (#82 S7): admins only, like the rules.
   const { artistId, timeZone: zone } = useArtist();
   const threads = useCollection<EmailThread>("emailThreads", { where: [["artistId", "==", artistId]], skip: seg !== "pitches" }).rows as ThreadLike[] | undefined; // Firestore hands back Timestamps
+  const rows = useMemo(() => {
+    if (seg === "venues") return listed.filter((r) => pitchingMatch(r, pitching, live));
+    if (seg !== "pitches") return listed;
+    const kept = listed.filter((r) =>
+      (!category || CATEGORY_KINDS[category].includes(r.kind)) && (!place.length || r.places.some((p) => placeKeys(p).some((k) => place.includes(k)))) && (!typeFilter.length || typeFilter.includes(r.venueType ?? ""))
+      && hasMatch(website, !!r.website) && hasMatch(reachable, r.hasContact));
+    if (campSort === "name") return sortCampaignRows(kept, "name");
+    const today = todayStr(zone);
+    return sortCampaignRows(kept, campSort, (r) => r.pitch && threads ? emailCells(r.pitch, threads, r.kind === "edition" ? r.festival!.id : r.id, today, zone).initial?.date : undefined);
+  }, [listed, seg, category, place, typeFilter, pitching, live, website, reachable, campSort, threads, zone]);
+  const filtering = !!((status && status !== (camp?.status === "closed" ? "all" : "")) || category || place.length || typeFilter.length || website || reachable);
+  const promoterSites = useMemo(() => new Map(b.promoters.map((p) => [p.id, p.website])), [b.promoters]);
+  const scoped = useMemo(() => scope ? b.pitches.filter(scope) : [], [b.pitches, scope]);
   // Write emails (#82 S9): the active pitches with no email yet (To Pitch or Future Pitch), and those whose follow-up is due.
   const queues = useMemo(() => {
     const initial: QueueItem[] = [], followUp: QueueItem[] = [];
@@ -268,6 +291,20 @@ function Booking({ seg, campaign }: { seg: Tab; campaign?: CampaignKey }) {
             <CheckFilter label="Filter pitches by venue type" all="All venue types" noun="venue types" testid="pitch-type-filter" value={venueType} onChange={setVenueType}
               groups={[{ options: types.map((t) => ({ key: t.id, label: t.label })) }]} />
           )}
+          <select className="select w-auto" value={website} onChange={(e) => setWebsite(e.target.value as HasFilter)} aria-label="Filter pitches by website" data-testid="pitch-website-filter">
+            <option value="">Website: any</option>
+            <option value="has">Has a website</option>
+            <option value="missing">No website</option>
+          </select>
+          <select className="select w-auto" value={reachable} onChange={(e) => setReachable(e.target.value as HasFilter)} aria-label="Filter pitches by contact info" data-testid="pitch-contact-filter">
+            <option value="">Contact info: any</option>
+            <option value="has">Has contact info</option>
+            <option value="missing">No contact info</option>
+          </select>
+          <span className="s font-semibold whitespace-nowrap ml-2">Sort by</span>
+          <select className="select w-auto" value={campSort} onChange={(e) => setCampSort(e.target.value as CampaignSort)} aria-label="Sort pitches" data-testid="pitch-sort">
+            {CAMPAIGN_SORTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          </select>
         </div>
       )}
       {(seg === "venues" || seg === "festivals") && !q.trim() && (
@@ -310,7 +347,7 @@ function Booking({ seg, campaign }: { seg: Tab; campaign?: CampaignKey }) {
           </div>
         )}
         {note && <p className="s" role="status" data-testid="selection-note">{note}</p>}
-        {shownRows.length > 0 && <div className="book-tw"><BookingTable seg={listSeg} rows={shownRows} onFlag={(t) => void flag(t)} sort={sort} onSort={setSort} selected={seg === "pitches" ? picked : undefined} onSelect={togglePick} campaigns={live} group={seg === "pitches"} campaign={campaign} threads={threads} weKnow={weKnow} /></div>}
+        {shownRows.length > 0 && <div className="book-tw"><BookingTable seg={listSeg} rows={shownRows} onFlag={(t) => void flag(t)} sort={sort} onSort={setSort} selected={seg === "pitches" ? picked : undefined} onSelect={togglePick} campaigns={live} group={seg === "pitches"} campaign={campaign} threads={threads} weKnow={weKnow} promoterSites={promoterSites} /></div>}
         {shownRows.length > 0 && CAPTION[listSeg] && <p className="s" data-testid="table-caption">{CAPTION[listSeg]}</p>}
         {seg === "festivals" && page.hasMore && (
           <button type="button" className="btn ghost justify-self-center" disabled={page.loadingMore} onClick={() => void page.more()} data-testid="festivals-more">
@@ -326,6 +363,18 @@ function Booking({ seg, campaign }: { seg: Tab; campaign?: CampaignKey }) {
       <PitchModal target={target} onClose={() => setTarget(null)} />
       {form}
     </div>
+  );
+}
+
+/** The website's small icon, before a place's name on a campaign page; opens the site in a new tab. Nothing without a website. */
+function SiteIcon({ website, name, testid }: { website?: string; name: string; testid: string }) {
+  const src = faviconUrl(website), href = siteHref(website);
+  if (!src || !href) return null;
+  return (
+    <a href={href} target="_blank" rel="noreferrer" className="mr-1.5 inline-block align-[-3px]" title={`${name}'s website`} aria-label={`${name}'s website`} data-testid={testid}>
+      {/* eslint-disable-next-line @next/next/no-img-element -- a 16px favicon from another site; next/image would need its host configured */}
+      <img src={src} alt="" width={16} height={16} loading="lazy" className="h-4 w-4 rounded-sm" />
+    </a>
   );
 }
 
@@ -398,7 +447,7 @@ const FlagIcon = ({ filled }: { filled: boolean }) => (
 );
 
 /** `q` marks the matched text in the name and email cells; without `onSort` the headers don't sort (search buckets). */
-export function BookingTable({ seg, rows, onFlag, sort = "name", onSort, q = "", compact = false, selected, onSelect, campaigns, group = false, campaign, threads, weKnow }: { seg: Seg; rows: ListRow[]; onFlag(t: PitchTarget): void; sort?: FestivalSort; onSort?(s: FestivalSort): void; q?: string; compact?: boolean; /** Pitch List: pitch ids ticked, and the toggle (admins). Without them there is no checkbox column. */ selected?: string[]; onSelect?(pitchId: string): void; /** The band's live campaigns: Venues and Festivals get a Campaign column (#82). */ campaigns?: ReadonlyMap<string, Campaign>; /** Campaign pages: venues nest under their promoter (#82 S5). */ group?: boolean; /** Campaign pages: the campaign a promoter's new pitch goes in. */ campaign?: CampaignKey; /** Campaign pages: the band's email threads, for the email columns (#82 S7). */ threads?: readonly ThreadLike[]; /** Venue ids with someone we know (#82 S10): their rows get the chip. */ weKnow?: Set<string> }) {
+export function BookingTable({ seg, rows, onFlag, sort = "name", onSort, q = "", compact = false, selected, onSelect, campaigns, group = false, campaign, threads, weKnow, promoterSites }: { seg: Seg; rows: ListRow[]; onFlag(t: PitchTarget): void; sort?: FestivalSort; onSort?(s: FestivalSort): void; q?: string; compact?: boolean; /** Pitch List: pitch ids ticked, and the toggle (admins). Without them there is no checkbox column. */ selected?: string[]; onSelect?(pitchId: string): void; /** The band's live campaigns: Venues and Festivals get a Campaign column (#82). */ campaigns?: ReadonlyMap<string, Campaign>; /** Campaign pages: venues nest under their promoter (#82 S5). */ group?: boolean; /** Campaign pages: the campaign a promoter's new pitch goes in. */ campaign?: CampaignKey; /** Campaign pages: the band's email threads, for the email columns (#82 S7). */ threads?: readonly ThreadLike[]; /** Venue ids with someone we know (#82 S10): their rows get the chip. */ weKnow?: Set<string>; /** Campaign pages: each promoter's website, for a group row's site icon. */ promoterSites?: ReadonlyMap<string, string | undefined> }) {
   const hl = (text: string): ReactNode => {
     if (!q.trim()) return text;
     const h = highlight(text, q);
@@ -502,7 +551,7 @@ export function BookingTable({ seg, rows, onFlag, sort = "name", onSort, q = "",
   };
   const nameCell = (r: ListRow, child = false) => (
     <td className={child ? "name child" : "name"}>
-      {seg === "pitches" ? <><Link href={r.pitch ? `/booking/pitches/${r.pitch.id}` : hrefFor(r.to.kind, r.to.id)} className="nm" data-testid={`${r.kind}-full-${r.id}`}>{hl(r.name)}</Link>
+      {seg === "pitches" ? <><SiteIcon website={r.website} name={r.name} testid={`site-icon-${r.id}`} /><Link href={r.pitch ? `/booking/pitches/${r.pitch.id}` : hrefFor(r.to.kind, r.to.id)} className="nm" data-testid={`${r.kind}-full-${r.id}`}>{hl(r.name)}</Link>
         <span className="sub">{[r.type, r.city].filter(Boolean).join(" · ")}
           {r.pitch && <> · <InlineValue testid={`lineup-${r.id}`} label="Lineup" kind="select" value={r.pitch.pitchedAs ?? ""} canEdit error={editError}
             display={configs.find((c) => c.id === r.pitch!.pitchedAs)?.name ?? "Not sure yet"} options={[["", "Not sure yet"], ...configs.map((c) => [c.id, c.name] as const)]}
@@ -602,6 +651,7 @@ export function BookingTable({ seg, rows, onFlag, sort = "name", onSort, q = "",
         <td className="name">
           <span className="flex flex-wrap items-center gap-1.5">
             {/* The promoter's name opens its pitch; without one it starts it here, empty, in this campaign (Jeff, 2026-11-22). */}
+            <SiteIcon website={own?.website ?? promoterSites?.get(g.promoter.id)} name={g.promoter.name} testid={`site-icon-${g.promoter.id}`} />
             {own?.pitch ? <Link href={`/booking/pitches/${own.pitch.id}`} className="nm" data-testid={`group-name-${g.promoter.id}`}>{hl(g.promoter.name)}</Link>
               : <button type="button" className="nm text-left" disabled={opening} data-testid={`group-name-${g.promoter.id}`} onClick={() => void openPromoterPitch(g.promoter.id)}>{hl(g.promoter.name)}</button>}
             <span className="chip">Promoter</span>

@@ -56,6 +56,71 @@ test("Pitch List filters: category, city or state, venue type (hidden for festiv
   await expect(list.locator("tbody tr")).toHaveCount(1);
 });
 
+test("Pitch List: Sort by (kept in ?by=), Website and Contact info filters, the site icon before a name", async ({ page }) => {
+  const t = await page.request.post(`http://${AUTH}/identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=demo`, {
+    data: { postBody: `id_token=${encodeURIComponent(JSON.stringify({ sub: "dev-rudy", email: "rudy@example.com", email_verified: true, name: "Rudy" }))}&providerId=google.com`, requestUri: "http://localhost", returnIdpSignInMethod: true, returnSecureToken: true },
+  });
+  const token = ((await t.json()) as { idToken: string }).idToken;
+  const a = await page.request.get(`http://${FIRESTORE}/v1/projects/demo-band-tracker/databases/(default)/documents/artists?pageSize=300`, { headers: { authorization: "Bearer owner" } });
+  const artistId = ((await a.json()) as { documents: { name: string; fields: { slug?: { stringValue: string } } }[] }).documents.find((x) => x.fields.slug?.stringValue === ARTIST_SLUG)!.name.split("/").pop()!;
+  const cmd = async (name: string, data: unknown) => {
+    const r = await page.request.post(`${APP}/api/commands/${name}`, { data, headers: { authorization: `Bearer ${token}`, "x-artist-id": artistId } });
+    expect(r.ok(), `${name}: ${await r.text()}`).toBeTruthy();
+  };
+
+  await signInAs(page, "rudy");
+  await page.goto(A("/booking/pitches"));
+  const list = page.getByTestId("pitch-list");
+  const names = list.locator("tbody tr td.name a.nm");
+  // Other specs add pitches of their own: compare only the four seeded ones, in the order the table shows them.
+  const KNOWN = ["Creamery Arts Center", "Heron Theatre", "Pine Hollow Lounge", "Rocky Mountain Folks Festival 2027"];
+  const shown = async () => (await names.allTextContents()).filter((n) => KNOWN.includes(n));
+  const expectShown = (want: string[]) => expect.poll(shown).toEqual(want);
+  await expect(names.filter({ hasText: "Heron Theatre" })).toHaveCount(1);
+  await expectShown(KNOWN);
+
+  // Next step: soonest first, Heron (none) after the dated ones. Kept across a reload. Apply by: the festival's deadline comes before the venues (none).
+  await page.getByTestId("pitch-sort").selectOption("nextStep");
+  await expect(page).toHaveURL(/by=nextStep/);
+  await expectShown(["Pine Hollow Lounge", "Creamery Arts Center", "Rocky Mountain Folks Festival 2027", "Heron Theatre"]);
+  await page.reload();
+  await expect(page.getByTestId("pitch-sort")).toHaveValue("nextStep");
+  await expectShown(["Pine Hollow Lounge", "Creamery Arts Center", "Rocky Mountain Folks Festival 2027", "Heron Theatre"]);
+  await page.getByTestId("pitch-sort").selectOption("applyBy");
+  await expectShown(["Rocky Mountain Folks Festival 2027", "Creamery Arts Center", "Heron Theatre", "Pine Hollow Lounge"]);
+  await page.getByTestId("pitch-sort").selectOption("name");
+  await expect(page).not.toHaveURL(/by=/);
+
+  // Contact info: the festival has no contacts; the venues' people have an email or a phone.
+  const contact = page.getByTestId("pitch-contact-filter");
+  await contact.selectOption("missing");
+  await expectShown(["Rocky Mountain Folks Festival 2027"]);
+  await contact.selectOption("has");
+  await expectShown(["Creamery Arts Center", "Heron Theatre", "Pine Hollow Lounge"]);
+  await contact.selectOption("");
+
+  // Website: none of the four has one until the festival gets one; then it has the icon, linking to the site.
+  const website = page.getByTestId("pitch-website-filter");
+  const folksRow = list.locator("tr", { hasText: "Rocky Mountain Folks Festival 2027" });
+  const folks = (await folksRow.getAttribute("data-testid"))!.replace("row-edition-", "");
+  await website.selectOption("has");
+  await expectShown([]);
+  const ed = await page.request.get(`http://${FIRESTORE}/v1/projects/demo-band-tracker/databases/(default)/documents/editions/${folks}`, { headers: { authorization: "Bearer owner" } });
+  const festivalId = ((await ed.json()) as { fields: { festivalId: { stringValue: string } } }).fields.festivalId.stringValue;
+  await cmd("festivals.update", { id: festivalId, patch: { website: "folksfest.example" } });
+  try {
+    await expectShown(["Rocky Mountain Folks Festival 2027"]);
+    const icon = page.getByTestId(`site-icon-${folks}`);
+    await expect(icon).toHaveAttribute("href", "https://folksfest.example");
+    await expect(icon.locator("img")).toHaveAttribute("src", /favicons\?domain=folksfest\.example/);
+    await website.selectOption("missing");
+    await expectShown(["Creamery Arts Center", "Heron Theatre", "Pine Hollow Lounge"]);
+    await expect(icon).toHaveCount(0);
+  } finally {
+    await cmd("festivals.update", { id: festivalId, patch: { website: null } });
+  }
+});
+
 test("Festivals tab: the sort is kept in ?sort= and survives a reload (the sorting itself: tests/emulator/venue-types-festivals.test.ts)", async ({ page }) => {
   await signInAs(page, "rudy");
   await page.goto(A("/booking/festivals"));
