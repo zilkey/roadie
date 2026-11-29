@@ -28,7 +28,7 @@ import { VenueCalendars } from "@/components/booking/VenueCalendars";
 import { ROUTES } from "@/lib/routes";
 import { ActsTab } from "@/components/booking/ActsTab";
 import { Crumbs, useBookingSearch } from "@/components/booking/BookingNav";
-import { CAMPAIGN_SORTS, faviconUrl, hasMatch, isCampaignSort, siteHref, sortCampaignRows, type CampaignSort, type HasFilter } from "@/lib/campaignTable";
+import { CAMPAIGN_SORTS, DEFAULT_CAMPAIGN_COLUMNS, campaignColumns, columnLabel, faviconUrl, hasMatch, isCampaignSort, siteHref, sortCampaignRows, type CampaignSort, type HasFilter } from "@/lib/campaignTable";
 import { homeOf, inCampaign, liveCampaigns, ONGOING, statusCounts, type CampaignKey } from "@/lib/campaigns";
 import { InlineValue } from "@/components/InlineValue";
 import { MoveToCampaignDialog } from "@/components/booking/MoveToCampaign";
@@ -43,6 +43,8 @@ import { FollowUpDialog } from "@/components/booking/FollowUpDialog";
 const weekOut = (zone: string) => { const d = new Date(todayStr(zone) + "T12:00:00"); d.setDate(d.getDate() + 7); return d.toISOString().slice(0, 10); };
 import type { EmailThread } from "@/schema";
 import type { Campaign } from "@/schema";
+import type { CampaignColumn } from "@/schema/campaigns";
+import { CampaignColumnsDialog } from "@/components/booking/CampaignColumns";
 import { WeKnowChip, useVenuesWeKnow } from "@/components/booking/WhoWeKnow";
 
 /** The booking index. Each section has its own route (/booking, /booking/pitches, /booking/venues, …) so it can be linked to; the Booking sub-nav (BookingNav) switches between them. */
@@ -196,6 +198,7 @@ function Booking({ seg, campaign }: { seg: Tab; campaign?: CampaignKey }) {
   const [picked, setPicked] = useState<string[]>([]);
   const [tourOpen, setTourOpen] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
+  const [columnsOpen, setColumnsOpen] = useState(false);
   const [note, setNote] = useState("");
   const chosen = b.pitches.filter((p) => picked.includes(p.id));
   const togglePick = (id: string) => setPicked((x) => x.includes(id) ? x.filter((y) => y !== id) : [...x, id]);
@@ -266,6 +269,7 @@ function Booking({ seg, campaign }: { seg: Tab; campaign?: CampaignKey }) {
         ]} />}
         {camp && <Menu label="Campaign actions" testid="campaign-more" triggerClass="btn" trigger={<span className="px-1 text-lg font-bold leading-none" aria-hidden>⋮</span>} items={[
           { key: "rename", testid: "campaign-rename", label: "Rename", onSelect: () => setRenaming((n) => n + 1) },
+          { key: "columns", testid: "campaign-columns", label: "Columns", onSelect: () => setColumnsOpen(true) },
           camp.status === "active"
             ? { key: "close", testid: "campaign-close", label: "Close campaign", danger: true, onSelect: () => { if (confirm(`Close ${camp.name}? Its pitches stay in it, and the active ones show under Ongoing until you reopen it.`)) void call("campaigns.close", { id: camp.id }); } }
             : { key: "reopen", testid: "campaign-reopen", label: "Reopen", onSelect: () => void call("campaigns.reopen", { id: camp.id }) },
@@ -347,7 +351,7 @@ function Booking({ seg, campaign }: { seg: Tab; campaign?: CampaignKey }) {
           </div>
         )}
         {note && <p className="s" role="status" data-testid="selection-note">{note}</p>}
-        {shownRows.length > 0 && <div className="book-tw"><BookingTable seg={listSeg} rows={shownRows} onFlag={(t) => void flag(t)} sort={sort} onSort={setSort} selected={seg === "pitches" ? picked : undefined} onSelect={togglePick} campaigns={live} group={seg === "pitches"} campaign={campaign} threads={threads} weKnow={weKnow} promoterSites={promoterSites} /></div>}
+        {shownRows.length > 0 && <div className="book-tw"><BookingTable seg={listSeg} rows={shownRows} onFlag={(t) => void flag(t)} sort={sort} onSort={setSort} selected={seg === "pitches" ? picked : undefined} onSelect={togglePick} campaigns={live} group={seg === "pitches"} campaign={campaign} threads={threads} weKnow={weKnow} promoterSites={promoterSites} columns={campaignColumns(camp)} /></div>}
         {shownRows.length > 0 && CAPTION[listSeg] && <p className="s" data-testid="table-caption">{CAPTION[listSeg]}</p>}
         {seg === "festivals" && page.hasMore && (
           <button type="button" className="btn ghost justify-self-center" disabled={page.loadingMore} onClick={() => void page.more()} data-testid="festivals-more">
@@ -361,6 +365,7 @@ function Booking({ seg, campaign }: { seg: Tab; campaign?: CampaignKey }) {
       <MoveToCampaignDialog open={moveOpen} onClose={() => setMoveOpen(false)} pitchIds={chosen.map((p) => p.id)} from={campaign}
         onDone={(m) => { setNote(m); setPicked([]); }} />
       <PitchModal target={target} onClose={() => setTarget(null)} />
+      {camp && <CampaignColumnsDialog open={columnsOpen} onClose={() => setColumnsOpen(false)} campaign={camp} />}
       {form}
     </div>
   );
@@ -447,7 +452,7 @@ const FlagIcon = ({ filled }: { filled: boolean }) => (
 );
 
 /** `q` marks the matched text in the name and email cells; without `onSort` the headers don't sort (search buckets). */
-export function BookingTable({ seg, rows, onFlag, sort = "name", onSort, q = "", compact = false, selected, onSelect, campaigns, group = false, campaign, threads, weKnow, promoterSites }: { seg: Seg; rows: ListRow[]; onFlag(t: PitchTarget): void; sort?: FestivalSort; onSort?(s: FestivalSort): void; q?: string; compact?: boolean; /** Pitch List: pitch ids ticked, and the toggle (admins). Without them there is no checkbox column. */ selected?: string[]; onSelect?(pitchId: string): void; /** The band's live campaigns: Venues and Festivals get a Campaign column (#82). */ campaigns?: ReadonlyMap<string, Campaign>; /** Campaign pages: venues nest under their promoter (#82 S5). */ group?: boolean; /** Campaign pages: the campaign a promoter's new pitch goes in. */ campaign?: CampaignKey; /** Campaign pages: the band's email threads, for the email columns (#82 S7). */ threads?: readonly ThreadLike[]; /** Venue ids with someone we know (#82 S10): their rows get the chip. */ weKnow?: Set<string>; /** Campaign pages: each promoter's website, for a group row's site icon. */ promoterSites?: ReadonlyMap<string, string | undefined> }) {
+export function BookingTable({ seg, rows, onFlag, sort = "name", onSort, q = "", compact = false, selected, onSelect, campaigns, group = false, campaign, threads, weKnow, promoterSites, columns = [...DEFAULT_CAMPAIGN_COLUMNS] }: { seg: Seg; rows: ListRow[]; onFlag(t: PitchTarget): void; sort?: FestivalSort; onSort?(s: FestivalSort): void; q?: string; compact?: boolean; /** Pitch List: pitch ids ticked, and the toggle (admins). Without them there is no checkbox column. */ selected?: string[]; onSelect?(pitchId: string): void; /** The band's live campaigns: Venues and Festivals get a Campaign column (#82). */ campaigns?: ReadonlyMap<string, Campaign>; /** Campaign pages: venues nest under their promoter (#82 S5). */ group?: boolean; /** Campaign pages: the campaign a promoter's new pitch goes in. */ campaign?: CampaignKey; /** Campaign pages: the band's email threads, for the email columns (#82 S7). */ threads?: readonly ThreadLike[]; /** Venue ids with someone we know (#82 S10): their rows get the chip. */ weKnow?: Set<string>; /** Campaign pages: each promoter's website, for a group row's site icon. */ promoterSites?: ReadonlyMap<string, string | undefined>; /** Campaign pages: the columns after Name, in order (campaigns.setColumns). */ columns?: readonly CampaignColumn[] }) {
   const hl = (text: string): ReactNode => {
     if (!q.trim()) return text;
     const h = highlight(text, q);
@@ -482,7 +487,7 @@ export function BookingTable({ seg, rows, onFlag, sort = "name", onSort, q = "",
     : seg === "festivals" ? [...(campCol ? ["Campaign"] : []), "Festival", "Edition", "Deadline", ...(compact ? [] : ["Email", "Phone"]), ...(compact || campCol ? [] : ["Pitch"])]
     : seg === "promoters" ? ["Promoter", "Name", "City", "Email", ...(compact ? [] : ["Phone"]), "Pitch"]
     : seg === "contacts" ? ["Name", "Organization", "City", "Email", "Phone"]
-    : ["Name", "Initial email", "Follow-up", "Status", "Next step"]; // a campaign page (#82 S7)
+    : ["Name", ...columns.map(columnLabel)]; // a campaign page (#82 S7): its own columns (Jeff, 2026-11-28)
   const zone = useZone();
   const today = todayStr(zone);
   // Pitch List: a pitch that has gone quiet (goneQuiet: no contact for QUIET_DAYS, no next step due ahead) turns the row yellow.
@@ -591,7 +596,19 @@ export function BookingTable({ seg, rows, onFlag, sort = "name", onSort, q = "",
       status,
     ];
   };
-  const emailTds = (r: ListRow, same = false) => <>{emailParts(r, same)}</>;
+  /** An edition's date with (est.) or (target) when it isn't confirmed. */
+  const sureDate = (d?: { date: string; sure: string }) => d ? <>{fmtDate(d.date)}{d.sure !== "confirmed" && <span className="s" title={d.sure === "target" ? "Our target" : "Estimated"}> {d.sure === "target" ? "(target)" : "(est.)"}</span>}</> : <Dash />;
+  /** A campaign page row's cells, one per chosen column. `same`: a venue whose group row shows the shared email. */
+  const campTds = (r: ListRow, same = false) => {
+    const em = columns.some((k) => k === "initial" || k === "followUp" || k === "status") ? emailParts(r, same) : null;
+    return <>{columns.map((k) => k === "initial" ? em![0] : k === "followUp" ? em![1] : k === "status" ? em![2]
+      : k === "nextStep" ? <Fragment key={k}>{nextStep(r)}</Fragment>
+      : k === "appOpens" ? <td key={k} className="nw" data-testid={`app-opens-${r.id}`}>{sureDate(r.appOpens)}</td>
+      : k === "applyBy" ? <td key={k} className="nw" data-testid={`apply-by-${r.id}`}>{sureDate(r.deadline)}</td>
+      : k === "dates" ? <td key={k} className="nw" data-testid={`fest-dates-${r.id}`}>{r.startDate ? `${fmtDate(r.startDate)}${r.endDate && r.endDate !== r.startDate ? `–${fmtDate(r.endDate)}` : ""}` : <Dash />}</td>
+      : k === "email" ? <td key={k}>{r.email ? <a className="em" href={`mailto:${r.email}`}>{hl(r.email)}</a> : <Dash />}</td>
+      : <td key={k} className="nw">{r.phone ? <a className="ph" href={`tel:${r.phone}`}>{fmtPhone(r.phone)}</a> : <Dash />}</td>)}</>;
+  };
 
   const rowEl = (r: ListRow, child = false, same = false) => (
           <tr key={`${r.kind}:${r.id}`} data-testid={`row-${r.kind}-${r.id}`} data-quiet={quiet(r) ? "1" : undefined} data-child={child ? "1" : undefined}>
@@ -603,7 +620,7 @@ export function BookingTable({ seg, rows, onFlag, sort = "name", onSort, q = "",
               <td className="name">{link(r.festival!, r.kind === "festival" ? `festival-full-${r.id}` : `festival-name-${r.id}`)}{r.city && <span className="sub" data-testid={`festival-city-${r.id}`}>{r.city}</span>}</td>
               <td className="nw">{r.edition ? <>{nameLink(r, r.edition, `edition-full-${r.id}`)}{status(r)}</> : <Link href={`/booking/festivals/${r.id}?addEdition=1`} className="nm" data-testid={`add-edition-${r.id}`}>+ New year</Link>}
                 {r.startDate && <span className="sub" data-testid={`dates-${r.id}`}>{fmtDate(r.startDate)}{r.endDate && r.endDate !== r.startDate ? `–${fmtDate(r.endDate)}` : ""}</span>}</td>
-              <td className="nw" data-testid={`deadline-${r.id}`}>{r.deadline ? <>{fmtDate(r.deadline.date)}{r.deadline.sure !== "confirmed" && <span className="s" title={r.deadline.sure === "target" ? "Our target" : "Estimated"}> {r.deadline.sure === "target" ? "(target)" : "(est.)"}</span>}</> : <Dash />}</td>
+              <td className="nw" data-testid={`deadline-${r.id}`}>{sureDate(r.deadline)}</td>
             </>) : seg === "promoters" ? (<>
               <td>{nameLink(r, r.to, `promoter-full-${r.id}`, "Promoter page")}{status(r)}</td>
               <td>{r.person ?? <Dash />}</td>
@@ -613,12 +630,11 @@ export function BookingTable({ seg, rows, onFlag, sort = "name", onSort, q = "",
             </>) : (<>
               {nameCell(r, child)}
             </>)}
-            {seg === "pitches" ? emailTds(r, same) : <>
+            {seg === "pitches" ? campTds(r, same) : <>
               {seg !== "festivals" && city(r)}
               {reach(r)}
               {seg !== "contacts" && !(compact && seg === "festivals") && !campCol && pitchCell(r)}
             </>}
-            {seg === "pitches" && nextStep(r)}
           </tr>
   );
   /** The one thread every venue in a group shares as its initial email, if they all do (#82 S8b). */
@@ -658,12 +674,15 @@ export function BookingTable({ seg, rows, onFlag, sort = "name", onSort, q = "",
           </span>
           <span className="sub">{g.children.length} {g.children.length === 1 ? "venue" : "venues"}{cities ? ` · ${cities}` : ""}{own ? " · and the promoter's own pitch" : ""}</span>
         </td>
-        {shared ? emailParts(shared).slice(0, 2)
-          : own ? emailParts(own).slice(0, 2)
-          : <><td className="nw">{oneEmail && childIds.length > 1 && <Link href={oneEmail} className="font-semibold" data-testid={`group-write-${g.promoter.id}`}>Write one email</Link>}</td><td /></>}
-        {/* The group's roll-up sits in Status like any row's status, as plain text (Jeff, 2026-11-12). */}
-        <td className="nw" data-testid={`group-roll-${g.promoter.id}`}>{statusCounts(all).map(({ status: st, n }) => `${n} ${STATUS_LABEL[st]}`).join(", ")}</td>
-        {own ? nextStep(own) : <td className="ns"><Dash /></td>}
+        {columns.map((k) => {
+          const em = shared ? emailParts(shared) : own ? emailParts(own) : null;
+          if (k === "initial") return em ? em[0] : <td key={k} className="nw">{oneEmail && childIds.length > 1 && <Link href={oneEmail} className="font-semibold" data-testid={`group-write-${g.promoter.id}`}>Write one email</Link>}</td>;
+          if (k === "followUp") return em ? em[1] : <td key={k} />;
+          // The group's roll-up sits in Status like any row's status, as plain text (Jeff, 2026-11-12).
+          if (k === "status") return <td key={k} className="nw" data-testid={`group-roll-${g.promoter.id}`}>{statusCounts(all).map(({ status: st, n }) => `${n} ${STATUS_LABEL[st]}`).join(", ")}</td>;
+          if (k === "nextStep") return own ? <Fragment key={k}>{nextStep(own)}</Fragment> : <td key={k} className="ns"><Dash /></td>;
+          return <td key={k} />;
+        })}
       </tr>
     );
   };

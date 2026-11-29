@@ -3,6 +3,7 @@ import { defineCommand } from "./types";
 import { run, type Doc, type Writer } from "../db";
 import { AppError } from "../errors";
 import type { Ctx } from "../ctx";
+import { campaignColumn } from "@/schema/campaigns";
 
 // Booking campaigns (#82): a campaign is a tag on pitches, like a tour (pitches.campaignId). Every pitch is in one campaign;
 // "Ongoing" is the virtual default, computed in memory: active pitches with no campaignId or whose campaign is closed.
@@ -59,6 +60,19 @@ export const campaignsRename = defineCommand({
   }),
 });
 
+export const campaignsSetColumns = defineCommand({
+  name: "campaigns.setColumns", roles: [...ROLES],
+  description: "Choose a booking campaign's table columns, in order, after Name (always first): appOpens (Applications open), applyBy (Apply by), dates (Festival dates), initial (Initial email), followUp (Follow-up), status (Status), nextStep (Next step), email (Email), phone (Phone). Pass the whole list; the default is initial, followUp, status, nextStep. The date columns are festival editions' (venues show a dash).",
+  input: z.strictObject({ id: id1, columns: z.array(campaignColumn) }),
+  run: (ctx, i) => run(ctx, async (w) => {
+    const c = await requireCampaign(w, i.id, await artistIdOf(w));
+    const columns = [...new Set(i.columns)];
+    if (JSON.stringify(c.columns ?? null) === JSON.stringify(columns)) return { id: i.id, changed: false };
+    await w.update("campaigns", i.id, { columns });
+    return { id: i.id, changed: true };
+  }),
+});
+
 /** close / reopen: status only. Pitches keep their campaignId either way. */
 const setStatus = (status: "active" | "closed") => (ctx: Ctx, i: { id: string }) => run(ctx, async (w) => {
   const c = await requireCampaign(w, i.id, await artistIdOf(w));
@@ -99,4 +113,4 @@ export const pitchesSetCampaign = defineCommand({
   }),
 });
 
-export const campaignCommands = [campaignsCreate, campaignsRename, campaignsClose, campaignsReopen, pitchesSetCampaign];
+export const campaignCommands = [campaignsCreate, campaignsRename, campaignsSetColumns, campaignsClose, campaignsReopen, pitchesSetCampaign];

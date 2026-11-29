@@ -1,7 +1,8 @@
 /** A campaign page's Sort by, Website / Contact info filters and site icons (src/lib/campaignTable.ts). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { faviconUrl, hasMatch, isCampaignSort, siteHref, sortCampaignRows } from "@/lib/campaignTable";
+import { CAMPAIGN_COLUMNS, campaignColumns, faviconUrl, hasMatch, isCampaignSort, moveColumn, siteHref, sortCampaignRows } from "@/lib/campaignTable";
+import { campaignColumn } from "@/schema/campaigns";
 
 const rows = [
   { name: "Cedar", deadline: { date: "2027-03-01" }, appOpens: { date: "2026-12-01" } },
@@ -43,4 +44,13 @@ test("site icon: the website's host, https added when the scheme is missing; not
   assert.equal(faviconUrl(""), null);
   assert.equal(faviconUrl("ask at the bar"), null);
   assert.equal(siteHref(undefined), null);
+});
+
+test("campaign columns: the default, a campaign's own list (unknown keys dropped), moving one", () => {
+  assert.deepEqual(campaignColumns(undefined), ["initial", "followUp", "status", "nextStep"]);
+  assert.deepEqual(campaignColumns({ columns: ["appOpens", "gone", "applyBy"] }), ["appOpens", "applyBy"]);
+  assert.deepEqual(campaignColumns({ columns: [] }), []);
+  assert.deepEqual(moveColumn(["a", "b", "c"] as never, "c" as never, -1), ["a", "c", "b"]);
+  assert.deepEqual(moveColumn(["a", "b"] as never, "a" as never, -1), ["a", "b"], "the first can't go further left");
+  assert.equal(CAMPAIGN_COLUMNS.length, campaignColumn.options.length, "every column has a label");
 });

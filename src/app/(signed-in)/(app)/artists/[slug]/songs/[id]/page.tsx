@@ -233,7 +233,7 @@ function SongView({ song, m }: { song: SongRow; m: ReturnType<typeof useMusic> }
             <div className="sf-row"><dt className="lbl">Length</dt><dd><InlineValue testid="field-length" label="Length" kind="text" placeholder="3:52" value={mine.length ?? fmtLen(song.lengthSec)} canEdit={admin}
               validate={(v) => (v === "" || parseLen(v) !== undefined ? null : "Length looks like 3:52")}
               onSave={(v) => save("length", v, { lengthSec: v === "" ? null : parseLen(v) })} error={as.error} /></dd></div>
-            <div className="sf-row"><dt className="lbl">Written by</dt><dd><WriterChips musicians={m.musicians} writers={song.writers} admin={admin}
+            <div className="sf-row"><dt className="lbl">Written by</dt><dd><WriterChips musicians={m.musicians} writers={song.writers} admin={admin} saving={as.status === "saving"} failed={as.status === "error" || as.status === "conflict"}
               onSave={(writers) => as.patch({ writers: writers.length ? writers : null }, { now: true })} /></dd></div>
             <div className="sf-row" data-testid="last-rehearsed">
               <dt className="lbl">Last rehearsed</dt>

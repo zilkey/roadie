@@ -170,6 +170,7 @@ const SUMMARY: Record<string, (i: Record<string, any>, before?: Before) => strin
   "artists.removeSongField": () => "Delete the song field: every song loses its value",
   "artists.removeShowField": () => "Delete the show field: every show loses its value",
   "campaigns.close": (i) => `Close the campaign${i.label ? ` ${i.label}` : ""}: its active pitches go back to Ongoing (Reopen undoes it)`,
+  "campaigns.setColumns": (i) => `Change the columns on the campaign${i.label ? ` ${i.label}` : ""}`,
   "campaigns.rename": (i) => `Rename the campaign${i.label ? ` ${i.label}` : ""} to ${i.name}`,
   "pitches.setCampaign": (i) => i.campaignId ? `Move ${Array.isArray(i.ids) && i.ids.length > 1 ? `${i.ids.length} pitches` : "the pitch"} to another campaign` : `Move ${Array.isArray(i.ids) && i.ids.length > 1 ? `${i.ids.length} pitches` : "the pitch"} back to Ongoing`,
   "shows.cancel": (i) => `Cancel the show${i.label ? ` ${i.label}` : ""}${i.reason ? ` (${i.reason})` : ""}`,

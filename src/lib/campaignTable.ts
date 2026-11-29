@@ -1,4 +1,5 @@
 /** A campaign page's Sort by and its Website / Contact info filters (Jeff, 2026-11-28). */
+import type { CampaignColumn } from "@/schema/campaigns";
 
 export const CAMPAIGN_SORTS = [
   ["name", "Name"],
@@ -56,4 +57,31 @@ function siteHost(website: string | undefined): string | null {
   } catch {
     return null;
   }
+}
+
+/** A campaign page's column choices, after Name (Jeff, 2026-11-28): set per campaign with ⋮ → Columns (campaigns.setColumns). */
+export const CAMPAIGN_COLUMNS: readonly (readonly [CampaignColumn, string])[] = [
+  ["appOpens", "Applications open"],
+  ["applyBy", "Apply by"],
+  ["dates", "Festival dates"],
+  ["initial", "Initial email"],
+  ["followUp", "Follow-up"],
+  ["status", "Status"],
+  ["nextStep", "Next step"],
+  ["email", "Email"],
+  ["phone", "Phone"],
+];
+export const DEFAULT_CAMPAIGN_COLUMNS: readonly CampaignColumn[] = ["initial", "followUp", "status", "nextStep"];
+export const columnLabel = (k: CampaignColumn) => CAMPAIGN_COLUMNS.find(([c]) => c === k)?.[1] ?? k;
+/** A campaign's columns: its own list, or the default. Unknown keys are dropped. */
+export const campaignColumns = (c?: { columns?: readonly string[] } | null): CampaignColumn[] =>
+  (c?.columns ?? DEFAULT_CAMPAIGN_COLUMNS).filter((k): k is CampaignColumn => CAMPAIGN_COLUMNS.some(([x]) => x === k));
+
+/** Move one column up (-1) or down (+1) in the list. */
+export function moveColumn(cols: readonly CampaignColumn[], k: CampaignColumn, by: -1 | 1): CampaignColumn[] {
+  const i = cols.indexOf(k), j = i + by;
+  if (i < 0 || j < 0 || j >= cols.length) return [...cols];
+  const out = [...cols];
+  [out[i], out[j]] = [out[j], out[i]];
+  return out;
 }

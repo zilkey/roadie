@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { bandMembers } from "@/lib/parts";
 import { joinNames, resolveWriters, songWriters, writerNames } from "@/lib/writers";
 import type { SongWriter } from "@/schema/songs";
@@ -11,16 +11,26 @@ interface Member { id: string; name: string; active?: boolean; archivedAt?: unkn
  * add: pick a band member from its list or type anyone's name (a band member's name links them). Each change saves the
  * whole list at once (onSave). Members get plain text.
  */
-export function WriterChips({ musicians, writers, admin, onSave }: { musicians: readonly Member[]; writers: unknown; admin: boolean; onSave(writers: SongWriter[]): void }) {
-  // A change shows at once; once the saved song catches up, the song's writers show again.
+export function WriterChips({ musicians, writers, admin, onSave, saving = false, failed = false }: { musicians: readonly Member[]; writers: unknown; admin: boolean; onSave(writers: SongWriter[]): void; /** The autosave is sending (status "saving"), and whether its last save failed. */ saving?: boolean; failed?: boolean }) {
+  // A change shows at once and stays until the saved song has caught up with it. An older save landing in between (two quick
+  // changes) must not put the older list back: a ✕ right then would save a list without the newest writer. A song that
+  // changes after saving has finished is at least that new, so it takes over even if the server adjusted the list; a failed
+  // save puts the song's list back.
   const [mine, setMine] = useState<SongWriter[] | null>(null);
-  useEffect(() => setMine(null), [writers]);
+  const saved = JSON.stringify(songWriters(writers));
+  const settled = useRef(false);
+  useEffect(() => { settled.current = !saving; if (!saving && failed) setMine(null); }, [saving, failed]);
+  useEffect(() => { setMine((m) => (m && (settled.current || JSON.stringify(m) === saved) ? null : m)); }, [saved]);
   const list = mine ?? songWriters(writers);
   const [text, setText] = useState("");
 
   if (!admin) return <span data-testid="field-writers">{joinNames(writerNames(list, musicians)) || "—"}</span>;
 
-  const save = (next: SongWriter[]) => { setMine(next); onSave(next); };
+  const save = (next: SongWriter[]) => {
+    setMine(next);
+    settled.current = false;
+    onSave(next);
+  };
   const add = () => {
     const name = text.trim();
     setText("");

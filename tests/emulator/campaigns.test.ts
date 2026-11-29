@@ -36,14 +36,26 @@ beforeEach(async () => {
 });
 
 test("roles and Roadie: admin only, not MCP; Roadie has them, and closing asks first", () => {
-  for (const n of ["campaigns.create", "campaigns.rename", "campaigns.close", "campaigns.reopen", "pitches.setCampaign"]) {
+  for (const n of ["campaigns.create", "campaigns.rename", "campaigns.setColumns", "campaigns.close", "campaigns.reopen", "pitches.setCampaign"]) {
     assert.deepEqual(registry[n].roles, ["admin"], n);
     assert.ok(!isExcluded(n), n);
     assert.equal(groupOf(n), "campaigns", n);
   }
   assert.ok(needsConfirm("campaigns.close", { id: "c1" }));
+  assert.ok(!needsConfirm("campaigns.setColumns", { id: "c1", columns: ["applyBy"] }));
   assert.ok(!needsConfirm("campaigns.create", { name: "Spring" }));
   assert.ok(!needsConfirm("pitches.setCampaign", { ids: ["a", "b"], campaignId: "c1" }));
+});
+
+test("setColumns: the whole list in order, duplicates dropped, unknown keys refused, another band's campaign not found", async () => {
+  const c = await cmd("campaigns.create", { name: "Fall Festivals" });
+  assert.equal((await db.get(SYS, "campaigns", c.id))!.columns, undefined, "a new campaign keeps the default columns");
+  assert.equal((await cmd("campaigns.setColumns", { id: c.id, columns: ["appOpens", "applyBy", "initial", "applyBy", "status"] })).changed, true);
+  assert.deepEqual((await db.get(SYS, "campaigns", c.id))!.columns, ["appOpens", "applyBy", "initial", "status"]);
+  assert.equal((await cmd("campaigns.setColumns", { id: c.id, columns: ["appOpens", "applyBy", "initial", "status"] })).changed, false);
+  assert.equal((await cmd("campaigns.setColumns", { id: c.id, columns: [] })).changed, true, "Name alone is allowed");
+  assert.throws(() => registry["campaigns.setColumns"].input.parse({ id: c.id, columns: ["budget"] }));
+  await fails(cmd("campaigns.setColumns", { id: c.id, columns: ["phone"] }, octx), 404);
 });
 
 test("create, rename, close, reopen: names unique per band; close only sets status", async () => {
