@@ -83,8 +83,8 @@ function ContactPage() {
 
   return (
     <DetailPage testid="contact-page" back={<BackLink mode="back" href="/contacts" label="All contacts" />} title={c.name} meta={c.title}
-      more={<span className="flex items-center gap-2">
-        <WeKnowToggle kind="contact" id={id} on={!!c.weKnow} />
+      more={<span className="flex flex-wrap items-center gap-2">
+        <WeKnowToggle kind="contact" id={id} on={!!c.weKnow} knownBy={c.knownBy} />
         <a className="btn ghost sm" href={personSearchUrl(c.name, c.title)} target="_blank" rel="noreferrer" data-testid="contact-google">Google ↗</a>
         <Menu label="More actions" testid="contact" trigger={<span className="px-2 text-sm font-semibold">More ▾</span>} items={[{ key: "archive", label: "Archive contact", danger: true, onSelect: archive }]} />
       </span>}>

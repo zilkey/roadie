@@ -12,7 +12,7 @@ import { hrefFor, useBooking } from "@/components/booking/common";
 import { knownActIds, promoterNetwork, venueNetwork, venuesWeKnow, type NetworkLink, type NetworkPerson, type PromoterNetwork, type NetworkAct, type Named, type PlayedShow, type TraceData, type TraceVenue, type VenueNetwork } from "@/lib/whoWeKnow";
 import { fmtEventYear } from "@/lib/venueEvents";
 import { dateInZone } from "@/lib/timezone";
-import type { ActNote, VenueEvent } from "@/schema";
+import type { ActNote, Musician, VenueEvent } from "@/schema";
 
 /** What the trace needs beyond useBooking: this band's act notes and the calendar shows of the acts we can reach. Admins only. */
 export function useWeKnowData(b: ReturnType<typeof useBooking>, skip = false) {
@@ -35,10 +35,22 @@ export function WeKnowChip({ id }: { id: string }) {
   return <span className="chip g" title="Someone we know works here, books it, or played here" data-testid={`we-know-chip-${id}`}>We know someone</span>;
 }
 
-/** The "We know them" toggle on a contact's or an act's page. */
-export function WeKnowToggle({ kind, id, on }: { kind: "contact" | "act"; id: string; on: boolean }) {
+/** The band's current members (musicians, not archived), A–Z: who can know someone. */
+export function useBandMembers(): Named[] {
+  const ms = useCollection<Musician>("musicians");
+  return useMemo(() => (ms.rows ?? []).filter((m) => !m.archivedAt).map((m) => ({ id: m.id, name: m.name })).sort((a, b) => a.name.localeCompare(b.name)), [ms.rows]);
+}
+
+/**
+ * The "We know them" toggle on a contact's or an act's page, and once it's on, which band members know them (knownBy): a chip per
+ * member, pressed for the ones who do. Naming someone marks them known; unmarking clears the names (the server keeps the two in step).
+ */
+export function WeKnowToggle({ kind, id, on, knownBy = [] }: { kind: "contact" | "act"; id: string; on: boolean; knownBy?: readonly string[] }) {
   const { call, busy, error } = useCommand();
+  const members = useBandMembers();
   const command = kind === "contact" ? "contacts.update" : "acts.update";
+  const who = new Set(knownBy);
+  const flip = (m: string) => call(command, { id, patch: { knownBy: who.has(m) ? [...who].filter((x) => x !== m) : [...who, m] } });
   return (
     <>
       <button type="button" className={on ? "btn soft" : "btn"} aria-pressed={on} data-on={on ? "1" : "0"} disabled={busy}
@@ -46,6 +58,18 @@ export function WeKnowToggle({ kind, id, on }: { kind: "contact" | "act"; id: st
         onClick={() => void call(command, { id, patch: { weKnow: !on } })} data-testid="we-know">
         {on ? "✓ We know them" : "We know them"}
       </button>
+      {on && members.length > 0 && (
+        <span className="flex flex-wrap items-center gap-1" role="group" aria-label="Who knows them" data-testid="known-by">
+          <span className="s">Who:</span>
+          {members.map((m) => (
+            <button key={m.id} type="button" className={`chip ${who.has(m.id) ? "a" : "w"}`} aria-pressed={who.has(m.id)} disabled={busy}
+              title={who.has(m.id) ? `${m.name} knows them. Click to take ${m.name} off.` : `${m.name} knows them`}
+              onClick={() => void flip(m.id)} data-testid={`known-by-${m.id}`}>
+              {m.name.split(" ")[0]}
+            </button>
+          ))}
+        </span>
+      )}
       <ErrorBox error={error} />
     </>
   );

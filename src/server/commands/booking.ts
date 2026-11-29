@@ -10,7 +10,7 @@ import { isActive, sortedDates } from "@/lib/booking";
 import { htmlToText, sanitizeHtml } from "@/lib/email-html";
 import { archiveNote, artistIdOf, requireContact, ensureNote, hasPrivate, isPrivateField, noteOf, privateOf, refusePrivate, setContactRoles, sharedOf, writeNote } from "../venues";
 import { CONTACT_ROLES } from "@/lib/venues";
-import { bandNoteOf, bandNotesBy, createNoted, setVenuePromoters, updateNoted, withBandNote, writeBandNote } from "../bandNotes";
+import { bandNoteOf, bandNotesBy, createNoted, setVenuePromoters, updateNoted, withBandNote, withKnownBy, writeBandNote } from "../bandNotes";
 import { ensureVenueTypes, requireVenueType } from "../venueTypes";
 import { requireActiveCampaign } from "./campaigns";
 import { attachContact, detachContact, parentKind } from "../contactLinks";
@@ -293,7 +293,7 @@ export const contactsCreate = defineCommand({
   name: "contacts.create", roles: [...ROLES], input: ContactIn.extend({ attachTo: z.strictObject({ kind: parentKind, id: z.string().min(1) }).optional() }),
   description: "Add a person to this band's contacts. Same email (or name when no email) merges into the band's existing contact. attachTo links them to a venue, promoter or festival. Contacts and their notes are this band's own (other bands never see them).",
   run: (ctx, { attachTo, ...input }) => run(ctx, async (w) => {
-    const r = await createNoted(w, "contacts", input);
+    const r = await createNoted(w, "contacts", await withKnownBy(w, input));
     if (attachTo) await attachContact(w, attachTo.kind, attachTo.id, r.id);
     return r;
   }),
@@ -301,8 +301,9 @@ export const contactsCreate = defineCommand({
 export const contactsUpdate = defineCommand({
   name: "contacts.update", roles: [...ROLES], input: patchInput(ContactIn),
   description: "Edit a contact. emails/phones replace the lists (first email is primary; emails lowercased, phones stored E.164): read first. Use contacts.attach/detach for links. notes is this band's private notes (replaces the text: read first to add). " +
-    "weKnow: true when someone in the band knows this person (\"we know Kate\", \"Sam's a friend\"), false to unmark; only when the person says so.",
-  run: (ctx, { id, patch }) => run(ctx, async (w) => { await requireContact(w, id); return updateNoted(ctx, w, "contacts", id, patch as Record<string, unknown>); }),
+    "weKnow: true when someone in the band knows this person (\"we know Kate\", \"Sam's a friend\"), false to unmark (also clears knownBy); only when the person says so. " +
+    "knownBy: the band members who know them, as musician ids (\"Ingrid knows Kate\"); replaces the list, and naming someone sets weKnow.",
+  run: (ctx, { id, patch }) => run(ctx, async (w) => { await requireContact(w, id); return updateNoted(ctx, w, "contacts", id, await withKnownBy(w, patch as Record<string, unknown>)); }),
 });
 export const contactsRemove = defineCommand({
   name: "contacts.remove", roles: ["admin"], input: idInput, description: "Archive a contact and unlink them from places.",

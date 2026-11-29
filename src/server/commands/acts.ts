@@ -10,7 +10,7 @@ import { patchInput } from "./util";
 import { db, run } from "../db";
 import { AppError } from "../errors";
 import type { Ctx } from "../ctx";
-import { bandNotesBy, createNoted, updateNoted, withBandNote } from "../bandNotes";
+import { bandNotesBy, createNoted, updateNoted, withBandNote, withKnownBy } from "../bandNotes";
 import { ActInput, ACT_RELATIONSHIPS, RELATIONSHIP_LABEL, type ActRelationship } from "@/schema";
 import { actListed, actStats, type ActFilter, type EvLike, type VenueLike } from "@/lib/acts";
 import { dateInZone } from "@/lib/timezone";
@@ -82,15 +82,16 @@ export const actsFind = defineCommand({
 export const actsCreate = defineCommand({
   name: "acts.create", roles: [...ROLES], input: ActIn,
   description: "Add an act by hand. Same name merges into the existing one. shortlist (Watch), relationship (openFor|cobill|tourWith|notFit), note and contactIds are this band's (other bands never see them); everything else is shared with every band.",
-  run: (ctx, input) => run(ctx, (w) => createNoted(w, "acts", input)),
+  run: (ctx, input) => run(ctx, async (w) => createNoted(w, "acts", await withKnownBy(w, input))),
 });
 
 export const actsUpdate = defineCommand({
   name: "acts.update", roles: [...ROLES], input: patchInput(ActIn),
   description: "Edit an act: its shared facts (name, description, genres, hometown, lineup solo|band, links, imageUrl), or this band's shortlist (Watch), relationship (openFor|cobill|tourWith|notFit), note and contactIds. " +
-    "weKnow: true when the band knows this act (\"we know those guys\", \"friends of ours\"), false to unmark; it is not a shortlist or a relationship. " +
+    "weKnow: true when the band knows this act (\"we know those guys\", \"friends of ours\"), false to unmark (also clears knownBy); it is not a shortlist or a relationship. " +
+    "knownBy: the band members who know the act, as musician ids (\"Jeff knows them\"); replaces the list, and naming someone sets weKnow. " +
     "note replaces the text: read first to add. contactIds replaces the list; link people with contacts.attach (kind acts)." + SHARED_EDIT_NOTE,
-  run: (ctx, { id, patch }) => run(ctx, (w) => updateNoted(ctx, w, "acts", id, patch as Record<string, unknown>)),
+  run: (ctx, { id, patch }) => run(ctx, async (w) => updateNoted(ctx, w, "acts", id, await withKnownBy(w, patch as Record<string, unknown>))),
 });
 
 export const actsShortlist = defineCommand({

@@ -30,6 +30,7 @@ export const ROUTES = {
   promoter: { title: "Promoter", path: "/booking/promoters/:id", params: ["id"] },
   bookingCalendars: { title: "Venue calendars", path: "/booking/calendars" },
   bookingActs: { title: "Acts", path: "/booking/acts" },
+  bookingNetwork: { title: "Network", path: "/booking/network" },
   act: { title: "Act", path: "/booking/acts/:id", params: ["id"] },
   festival: { title: "Festival", path: "/booking/festivals/:id", params: ["id"] },
   edition: { title: "Festival year", path: "/booking/editions/:id", params: ["id"] },

@@ -1081,6 +1081,7 @@ dialog.tp-sheet::backdrop { background: var(--backdrop); }
 .net-link.works { stroke: var(--pitched); }
 .net-link.played { stroke: var(--empty-border); stroke-dasharray: 5 4; }
 .net-link.venue { stroke: var(--border); stroke-width: 3; }
+.net-link.knows { stroke: var(--muted); stroke-width: 1.5; }
 .net-link.dim, .net-node.dim { opacity: .2; }
 .net-node { position: absolute; display: flex; flex-direction: column; justify-content: center; min-width: 0; padding: 4px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); transition: opacity .15s; }
 .net-node .nm { font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1090,12 +1091,16 @@ dialog.tp-sheet::backdrop { background: var(--backdrop); }
 .net-node.act { border-style: dashed; }
 .net-node.venue { background: var(--empty); }
 .net-node.promoter { background: var(--accent-soft); border-color: var(--accent); }
+.net-node.member { background: var(--ink); border-color: var(--ink); }
+.net-node.member .nm, .net-node.member .sub { color: var(--surface); }
+.net-node.festival { background: var(--empty); border-color: var(--accent); border-style: dashed; }
 .net-key { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 10px; }
 .net-key span { display: inline-flex; align-items: center; gap: 6px; }
 .net-key i { display: inline-block; width: 22px; height: 0; border-top: 2px solid; }
 .net-key i.booked { border-color: var(--accent); border-top-width: 3px; }
 .net-key i.works { border-color: var(--pitched); }
 .net-key i.played { border-color: var(--empty-border); border-top-style: dashed; }
+.net-key i.knows { border-color: var(--muted); }
 
 /* People: a Band Member's instrument chips */
 .instr-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }

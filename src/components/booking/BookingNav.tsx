@@ -44,7 +44,7 @@ export const useBookingSearch = () => useContext(SearchContext);
  */
 const TrailContext = createContext<{ trail: string[]; setTrail(t: string[]): void }>({ trail: [], setTrail: () => {} });
 
-type Key = "campaigns" | "pitches" | "venues" | "festivals" | "promoters" | "contacts" | "calendars" | "acts" | "templates" | `campaign-${string}`;
+type Key = "campaigns" | "pitches" | "venues" | "festivals" | "promoters" | "contacts" | "calendars" | "acts" | "network" | "templates" | `campaign-${string}`;
 interface Item { key: Key; href: string; label: string; /** Paths under /booking that light this item up besides its own (record pages that belong to it). */ also?: string[]; /** Drawn under All campaigns, with tree lines (desktop). */ kid?: boolean; exact?: boolean }
 /**
  * Campaigns (#82) replace the Pitch List: All campaigns, Ongoing (key "pitches", where every pitch with no campaign is), then
@@ -64,6 +64,7 @@ const GROUPS: { head: string; items: Item[] }[] = [
   { head: "Discover", items: [
     { key: "calendars", href: ROUTES.bookingCalendars.path, label: ROUTES.bookingCalendars.title },
     { key: "acts", href: ROUTES.bookingActs.path, label: ROUTES.bookingActs.title },
+    { key: "network", href: ROUTES.bookingNetwork.path, label: ROUTES.bookingNetwork.title },
   ] },
   { head: "Set up", items: [{ key: "templates", href: ROUTES.bookingTemplates.path, label: ROUTES.bookingTemplates.title }] },
 ];

@@ -45,3 +45,29 @@ test("acts.update weKnow sets the flag on the band's actNote, next to the shortl
   assert.ok(!n?.weKnow);
   assert.equal(n?.shortlist, true);
 });
+
+test("knownBy: who in the band knows a contact; naming someone marks them known, unmarking clears the names, and only band members count", async () => {
+  const ingrid = await cmd("musicians.create", { name: "Ingrid", instruments: ["vocals"] });
+  const jeff = await cmd("musicians.create", { name: "Jeff", instruments: ["bass"] });
+  const c = await cmd("contacts.create", { name: "Kate Booker", knownBy: [ingrid.id] });
+  let n = await db.get(SYS, "contactNotes", noteId(c.id));
+  assert.deepEqual(n?.knownBy, [ingrid.id]);
+  assert.equal(n?.weKnow, true);
+  await cmd("contacts.update", { id: c.id, patch: { knownBy: [ingrid.id, jeff.id, jeff.id] } });
+  assert.deepEqual((await db.get(SYS, "contactNotes", noteId(c.id)))?.knownBy, [ingrid.id, jeff.id]);
+  await assert.rejects(cmd("contacts.update", { id: c.id, patch: { knownBy: ["nobody"] } }), (e: { code?: string }) => e.code === "invalid_input");
+  await cmd("contacts.update", { id: c.id, patch: { weKnow: false } });
+  n = await db.get(SYS, "contactNotes", noteId(c.id));
+  assert.ok(!n?.weKnow);
+  assert.ok(!n?.knownBy?.length);
+  assert.equal((await db.get(SYS, "contacts", c.id))?.knownBy, undefined);
+});
+
+test("knownBy on an act sits on its actNote next to weKnow", async () => {
+  const jeff = await cmd("musicians.create", { name: "Jeff", instruments: ["bass"] });
+  const a = await cmd("acts.create", { name: "Wheelwright" });
+  await cmd("acts.update", { id: a.id, patch: { knownBy: [jeff.id] } });
+  const n = await db.get(SYS, "actNotes", noteId(a.id));
+  assert.deepEqual(n?.knownBy, [jeff.id]);
+  assert.equal(n?.weKnow, true);
+});

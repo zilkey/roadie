@@ -120,3 +120,21 @@ export async function bandNotesBy(ctx: Ctx, kind: NotedKind): Promise<Map<string
   const rows = await db.list(ctx, coll);
   return new Map(rows.map((n) => [n[key] as string, n]));
 }
+
+/**
+ * Who in the band knows a contact or an act (knownBy, musician ids; Booking → Network). Every id must be one of this band's
+ * musicians. Naming someone also sets weKnow; unmarking weKnow (false) clears knownBy, so the two never disagree.
+ */
+export async function withKnownBy<T extends Record<string, unknown>>(w: Writer, input: T): Promise<T> {
+  const ids = input.knownBy as string[] | null | undefined;
+  if (Array.isArray(ids)) {
+    const uniq = [...new Set(ids)];
+    for (const id of uniq) {
+      const m = await w.get("musicians", id);
+      if (!m || m.deletedAt) throw new AppError("invalid_input", `knownBy: ${id} is not one of the band's members (musician ids)`, 400, [{ path: "knownBy", message: `${id} is not a band member` }]);
+    }
+    return { ...input, knownBy: uniq, ...(uniq.length && input.weKnow === undefined ? { weKnow: true } : {}) };
+  }
+  if (input.weKnow === false) return { ...input, knownBy: [] };
+  return input;
+}

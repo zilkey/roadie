@@ -14,10 +14,13 @@ export const BAND_NOTES = {
   editions: { coll: "editionNotes", key: "editionId", fields: ["notes", "payNotes"], lists: [], flags: [] },
   /** `venueIds`: the venues this promoter books, as this band knows it (the other side of venueNotes.promoterIds). */
   promoters: { coll: "promoterNotes", key: "promoterId", fields: ["notes", "howToPitch"], lists: ["venueIds", "contactIds"], flags: [] },
-  /** `weKnow`: someone in the band knows this person (networking, #82 S10: the venue page's Network tab). */
-  contacts: { coll: "contactNotes", key: "contactId", fields: ["notes"], lists: [], flags: ["weKnow"] },
-  /** Acts (#77): `relationship` is openFor | cobill | tourWith | notFit (src/schema/acts.ts); `contactIds`, the act's people as this band's contacts; `weKnow`, we know the band. */
-  acts: { coll: "actNotes", key: "actId", fields: ["note", "relationship"], lists: ["contactIds"], flags: ["shortlist", "weKnow"] },
+  /**
+   * `weKnow`: someone in the band knows this person (networking, #82 S10: the venue page's Network tab). `knownBy`: which band members
+   * (musician ids) know them, for Booking → Network; naming someone also sets weKnow.
+   */
+  contacts: { coll: "contactNotes", key: "contactId", fields: ["notes"], lists: ["knownBy"], flags: ["weKnow"] },
+  /** Acts (#77): `relationship` is openFor | cobill | tourWith | notFit (src/schema/acts.ts); `contactIds`, the act's people as this band's contacts; `weKnow`, we know the band; `knownBy`, the band members (musician ids) who know it. */
+  acts: { coll: "actNotes", key: "actId", fields: ["note", "relationship"], lists: ["contactIds", "knownBy"], flags: ["shortlist", "weKnow"] },
 } as const;
 export type NotedKind = keyof typeof BAND_NOTES;
 export const isNotedKind = (k: string): k is NotedKind => k in BAND_NOTES;
@@ -27,9 +30,10 @@ const text = z.string().optional();
 export const FestivalNote = entity({ artistId: id, festivalId: id, notes: text, contactIds: z.array(id).optional() });
 export const EditionNote = entity({ artistId: id, editionId: id, notes: text, payNotes: text });
 export const PromoterNote = entity({ artistId: id, promoterId: id, notes: text, howToPitch: text, venueIds: z.array(id).optional(), contactIds: z.array(id).optional() });
-export const ContactNote = entity({ artistId: id, contactId: id, notes: text, weKnow: z.boolean().optional() });
+export const ContactNote = entity({ artistId: id, contactId: id, notes: text, weKnow: z.boolean().optional(), knownBy: z.array(id).optional() });
 export const ActNote = entity({
   artistId: id, actId: id, shortlist: z.boolean().optional(), weKnow: z.boolean().optional(), relationship: z.enum(["openFor", "cobill", "tourWith", "notFit"]).optional(), note: text, contactIds: z.array(id).optional(),
+  knownBy: z.array(id).optional(),
 });
 export const FestivalNoteInput = FestivalNote.omit(serverMask);
 export const EditionNoteInput = EditionNote.omit(serverMask);
