@@ -10,10 +10,13 @@ import { followUpFor, STATUS_LABEL, todayStr } from "@/lib/booking";
 import { homeOf, liveCampaigns, ONGOING, sortCampaigns, statusCounts } from "@/lib/campaigns";
 import { fmtInstant } from "@/lib/timezone";
 import { ROUTES } from "@/lib/routes";
+import { CampaignViewToggle, useCampaignView } from "@/components/booking/CampaignViewToggle";
+import { CampaignsSheet } from "@/components/booking/CampaignsSheet";
 
 /**
  * All campaigns (#82): Ongoing and every active campaign with how its pitches stand, then the closed ones with how they went.
- * "New campaign" (only here) asks for a name and opens the new, empty campaign.
+ * "New campaign" (only here) asks for a name and opens the new, empty campaign. The List / Spreadsheet toggle is the campaign pages'
+ * (one saved choice for all three); Spreadsheet is CampaignsSheet, one row per campaign (docs/designs/campaign-sheet section 9).
  */
 export function CampaignsIndex() { return <AdminOnly><Campaigns /></AdminOnly>; }
 
@@ -22,6 +25,7 @@ const Dash = () => <span className="dash">—</span>;
 function Campaigns() {
   const b = useBooking();
   const [adding, setAdding] = useState(false);
+  const cv = useCampaignView();
   const live = useMemo(() => liveCampaigns(b.campaigns), [b.campaigns]);
   const { active, closed } = useMemo(() => sortCampaigns(live.values()), [live]);
   // Each pitch counts once, toward its home: its campaign while that is active, else Ongoing. A closed campaign lists its history.
@@ -47,8 +51,11 @@ function Campaigns() {
     <div className="grid gap-5" data-testid="campaigns-page">
       <PageTitle back={<Crumbs items={[{ label: ROUTES.bookingCampaigns.title }]} />} title={ROUTES.bookingCampaigns.title}
         sub={b.loading ? undefined : `${b.pitches.length} ${b.pitches.length === 1 ? "pitch" : "pitches"} in ${active.length + 1} ${active.length ? "campaigns" : "campaign"}. Every pitch is in exactly one.`}
-        actions={<button type="button" className="btn acc" onClick={() => setAdding(true)} data-testid="campaign-new">+ New campaign</button>} />
-      {b.loading ? <span className="s">Loading…</span> : <>
+        actions={<>
+          <button type="button" className="btn acc" onClick={() => setAdding(true)} data-testid="campaign-new">+ New campaign</button>
+          <CampaignViewToggle view={cv.view} onChange={cv.set} />
+        </>} />
+      {b.loading || !cv.loaded ? <span className="s">Loading…</span> : cv.view === "sheet" ? <CampaignsSheet b={b} /> : <>
         <div className="book-tw">
           <table className="book-table" data-testid="campaigns-active">
             <thead><tr><th>Campaign</th><th>Pitches</th><th>Where they stand</th><th>Follow-ups due</th><th>Last contact</th></tr></thead>

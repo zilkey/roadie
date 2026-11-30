@@ -1,6 +1,6 @@
 # Campaign sheet: campaign pages as a spreadsheet
 
-Status: design, not built. Boards: the "Campaign sheet" design canvas (8 artboards). Where this doc and a board disagree, this
+Status: built (chunks 1–3 shipped 2026-11-29). Boards: the "Campaign sheet" design canvas (8 artboards). Where this doc and a board disagree, this
 doc wins.
 
 Jeff's answers (2026-11-29):

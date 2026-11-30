@@ -20,6 +20,8 @@ export interface GridColumn<R> {
   text(r: R): string;
   render?(r: R): ReactNode;
   edit?: EditorSpec & { value(r: R): string | string[] };
+  /** A row whose cell in this column can't be typed into although the column can (Ongoing's name). */
+  readOnly?(r: R): boolean;
   /** Delete / Backspace clears it (Status can't be cleared). */
   clearable?: boolean;
   link?(r: R): SheetLink | null;
@@ -140,7 +142,7 @@ export function Sheet<R>(p: Props<R>) {
     const r = rows.get(s.cell.row), c = byKey.get(s.cell.col);
     if (!r || !c) return;
     if (!char && p.cellState?.(s.cell.row, s.cell.col) === "failed" && p.onRetry) { p.onRetry(r, c.key); return; }
-    if (!c.edit) {
+    if (!c.edit || c.readOnly?.(r)) {
       // Nothing to type into: Enter moves down; either way the cell bar says where this is changed.
       if (!char) dispatch({ type: "move", move: "down" });
       setTimeout(() => setNotice(cellKey(s.cell!.row, s.cell!.col)), 0);
@@ -188,7 +190,7 @@ export function Sheet<R>(p: Props<R>) {
     switch (it.type) {
       case "startEdit": startEdit(it.char); return;
       case "follow": if (r && c) follow(r, c, it.newTab); return;
-      case "clear": if (r && c?.edit) { if (c.clearable === false) { setNotice(cellKey(s.cell!.row, c.key)); return; } p.onCommit(r, c.key, c.edit.kind === "dates" ? [] : c.edit.kind === "date" ? null : ""); } return;
+      case "clear": if (r && c?.edit && !c.readOnly?.(r)) { if (c.clearable === false) { setNotice(cellKey(s.cell!.row, c.key)); return; } p.onCommit(r, c.key, c.edit.kind === "dates" ? [] : c.edit.kind === "date" ? null : ""); } return;
       case "copy": copy(); return;
       case "undo": p.onUndo?.(); return;
       default: dispatch(it);
@@ -225,7 +227,7 @@ export function Sheet<R>(p: Props<R>) {
           <span className="sheet-bar-where">{cur.col.label} · {p.rowName(cur.row)}</span>
           <span className="sheet-bar-value">{cur.col.text(cur.row) || <span className="s">Blank</span>}{cur.col.detail?.(cur.row) ? <span className="s"> · {cur.col.detail(cur.row)}</span> : null}</span>
           {p.cellNote?.(g.cell!.row, g.cell!.col) ?? (noteFor ? <span className="sheet-bar-note">{cur.col.edit ? "" : "Not changed here. "}<a href={noteFor.href} onClick={(e) => { e.preventDefault(); p.onNavigate(noteFor.href, e.metaKey || e.ctrlKey); }}>{noteFor.label}</a></span>
-            : cur.col.edit ? <span className="sheet-bar-hint s">Enter edits</span> : cur.col.link?.(cur.row) ? <span className="sheet-bar-hint s">⌘Enter opens it</span> : null)}
+            : cur.col.edit && !cur.col.readOnly?.(cur.row) ? <span className="sheet-bar-hint s">Enter edits</span> : cur.col.link?.(cur.row) ? <span className="sheet-bar-hint s">⌘Enter opens it</span> : null)}
         </>) : <span className="s">Click a cell, or Tab into the sheet; the arrows move, Enter edits.</span>}
       </div>
       <div className="sheet-scroll">
@@ -318,7 +320,7 @@ function SheetRowImpl<R>({ id, r, idx, cols, uid, barId, rowName, quiet, mark, h
         return (
           <td key={c.key} ref={(el) => setEl(c.key, el)} role="gridcell" id={i === 0 ? `${uid}-n-${id}` : undefined}
             className={[i === 0 ? "frz" : "", on ? "on" : "", st ? `st-${st}` : ""].filter(Boolean).join(" ") || undefined}
-            tabIndex={on || k === first ? 0 : -1} aria-readonly={!c.edit} aria-labelledby={`${uid}-n-${id} ${uid}-h-${c.key}`} aria-describedby={on ? barId : undefined}
+            tabIndex={on || k === first ? 0 : -1} aria-readonly={!c.edit || !!c.readOnly?.(r)} aria-labelledby={`${uid}-n-${id} ${uid}-h-${c.key}`} aria-describedby={on ? barId : undefined}
             onClick={(e) => onCellClick(e, id, c.key)} onFocus={(e) => { if (e.target === e.currentTarget) onCellFocus(c.key); }} onDoubleClick={() => onDouble(c.key)} data-testid={`cell-${id}-${c.key}`}>
             {l && body !== "" ? ("href" in l
               ? <a href={l.href} tabIndex={-1} target={l.external ? "_blank" : undefined} rel={l.external ? "noreferrer" : undefined} onClick={(e) => { if (!l.external) onLink(c, e); }}>{body}</a>
