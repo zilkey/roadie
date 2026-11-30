@@ -1,8 +1,8 @@
 /**
  * Dump every collection (sub-collections included) to <out>/<YYYY-MM-DD>/<collection>.json.
  *   tsx scripts/backup.ts [--out backups] [--date 2026-10-23]
- * Against the emulator when FIRESTORE_EMULATOR_HOST is set; otherwise real Firestore using
- * GOOGLE_APPLICATION_CREDENTIALS and GCLOUD_PROJECT (see docs/BACKUP.md).
+ * Against the emulator when FIRESTORE_EMULATOR_HOST is set; otherwise real Firestore, GCLOUD_PROJECT (default roadie-prod-iab),
+ * as the roadie-prod-iab service account found by scripts/prod-key.ts (never this machine's gcloud login; see docs/BACKUP.md).
  * A backup of real Firestore also deletes the folders in <out> older than BACKUP_KEEP_DAYS: a dump holds people who
  * have since deleted their account, and the privacy page promises backups let go of them within 30 days.
  */
@@ -11,6 +11,7 @@ import path from "node:path";
 import { firestore } from "@/server/admin";
 import { dumpAll } from "@/server/backup";
 import { BACKUP_KEEP_DAYS, pruneBackups } from "./backup-prune";
+import { useProdKey } from "./prod-key";
 
 const arg = (name: string, d: string) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : d; };
 
@@ -38,6 +39,7 @@ function progress() {
 }
 
 if (process.argv[1]?.endsWith("backup.ts")) {
+  useProdKey({ defaultProject: true });
   const out = arg("out", "backups");
   backup(out, arg("date", new Date().toISOString().slice(0, 10)), progress()).then(
     ({ dir, counts }) => {

@@ -9,6 +9,7 @@
  * Refuses to touch a database that already has data unless --overwrite. Against real Firestore (no emulator host) it also needs --yes.
  * Auth accounts are not part of a backup: people sign in again with Google and /api/session re-sets their per-artist roles (claims) from the users doc.
  */
+import { useProdKey } from "./prod-key";
 import fs from "node:fs";
 import path from "node:path";
 import { firestore } from "@/server/admin";
@@ -24,6 +25,7 @@ export function loadBackup(dir: string): Dump {
 }
 
 async function main() {
+  useProdKey();
   const dir = process.argv[2];
   const flag = (n: string) => process.argv.includes(`--${n}`);
   if (!dir || dir.startsWith("--")) throw new Error("Usage: tsx scripts/restore.ts <backup folder> [--artist <id>] [--overwrite] [--yes] [--dry-run]");

@@ -29,6 +29,7 @@
  *   - old-id statSnapshots (`{source}_{date}`) are copied, with their History, to `{artistId}_{source}_{date}` and the old ones
  *     deleted.
  */
+import { useProdKey } from "./prod-key";
 import fs from "node:fs";
 import { FieldValue, type DocumentReference, type DocumentSnapshot, type Firestore, type QueryDocumentSnapshot, type WriteBatch } from "firebase-admin/firestore";
 import { firestore } from "@/server/admin";
@@ -354,6 +355,7 @@ export function formatReport(r: Report): string {
 }
 
 async function main() {
+  useProdKey();
   const argv = process.argv.slice(2);
   const arg = (n: string) => { const i = argv.indexOf(`--${n}`); return i >= 0 ? argv[i + 1] : undefined; };
   const apply = argv.includes("--apply");

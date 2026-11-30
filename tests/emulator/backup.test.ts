@@ -12,6 +12,7 @@ import { backup } from "../../scripts/backup";
 import { loadBackup } from "../../scripts/restore";
 import { at, fileOf, resetEmulators, venue, TEST_ARTIST, SYS } from "./helpers";
 import { splitPath } from "@/schema/owners";
+import { loadAssets, saveAsset } from "@/server/sites/store";
 import type { Dump } from "@/server/backup";
 
 /** A dump's rows of one kind, wherever this run's layout stores them (top level, or under artists/{id} once nested: phase 10). */
@@ -59,6 +60,22 @@ test("backup then restore round-trips every collection, subcollections, history 
     assert.equal(histRows(await dumpAll(firestore())).length, histRows(before).length, "history subcollections are put back");
     const doc = (await db.get(SYS, "venues", v.id))!;
     assert.equal(typeof doc.createdAt.toMillis, "function", "timestamps are real timestamps again");
+  } finally { fs.rmSync(out, { recursive: true, force: true }); }
+});
+
+test("site images (Firestore bytes) survive a backup to disk and a restore", async () => {
+  const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 255, 128, 7]);
+  const sha = await saveAsset(TEST_ARTIST, png, "image/png", "logo.png", "tester", "seed-run");
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), "bk-"));
+  try {
+    const { dir } = await backup(out, "2026-11-29");
+    await resetEmulators();
+    const loaded = loadBackup(dir);
+    assert.deepEqual(validateDump(loaded), []);
+    await restoreDump(firestore(), loaded);
+    const back = (await loadAssets(TEST_ARTIST, [sha])).get(sha)!;
+    assert.deepEqual(back.bytes, png);
+    assert.equal(back.type, "image/png");
   } finally { fs.rmSync(out, { recursive: true, force: true }); }
 });
 

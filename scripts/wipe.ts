@@ -31,6 +31,7 @@
  * It takes everything, owner@example.com included: a surviving users/{uid} doc would point at an artist id that no
  * longer exists, which looks like a broken sign-in rather than a leftover. The seed script puts back what should be there.
  */
+import { useProdKey } from "./prod-key";
 import { type Firestore } from "firebase-admin/firestore";
 import { adminAuth, firestore } from "@/server/admin";
 import { NOT_BACKED_UP, walkDocs } from "@/server/backup";
@@ -103,6 +104,7 @@ export async function wipe(fs: Firestore, opts: { dryRun?: boolean; outRoot?: st
 }
 
 async function main() {
+  useProdKey();
   const flag = (n: string) => process.argv.includes(`--${n}`);
   const arg = (n: string) => process.argv.find((a) => a.startsWith(`--${n}=`))?.slice(`--${n}=`.length);
   const emulator = process.env.FIRESTORE_EMULATOR_HOST;

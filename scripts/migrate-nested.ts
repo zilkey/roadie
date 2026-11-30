@@ -24,6 +24,7 @@
  * Read-only stays ON after --apply: flip with `platform-config.ts nested on`, then `platform-config.ts read-only off`.
  * Against the emulator set FIRESTORE_EMULATOR_HOST; against prod GCLOUD_PROJECT and GOOGLE_APPLICATION_CREDENTIALS.
  */
+import { useProdKey } from "./prod-key";
 import type { DocumentData, Firestore, QueryDocumentSnapshot } from "firebase-admin/firestore";
 import { FieldValue } from "firebase-admin/firestore";
 import { firestore } from "@/server/admin";
@@ -205,6 +206,7 @@ export function formatNestReport(r: NestReport): string {
 }
 
 async function main() {
+  useProdKey();
   const argv = process.argv.slice(2);
   const apply = argv.includes("--apply"), verifyOnly = argv.includes("--verify");
   const direction: Direction = argv.includes("--reverse") ? "flatten" : "nest";

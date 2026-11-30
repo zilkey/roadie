@@ -14,6 +14,7 @@
  *      its users. Only with DRIVE_ACCESS_TOKEN set (an OAuth token that can read that folder); otherwise it says so.
  * Writes nothing anywhere.
  */
+import { useProdKey } from "./prod-key";
 import { GoogleAuth } from "google-auth-library";
 import type { Timestamp } from "firebase-admin/firestore";
 import { adminAuth, firestore } from "@/server/admin";
@@ -30,6 +31,7 @@ async function all(collection: string): Promise<Row[]> {
 }
 
 async function main() {
+  useProdKey();
   const project = process.env.GCLOUD_PROJECT;
   if (!project) throw new Error("Set GCLOUD_PROJECT (e.g. roadie-prod-iab)");
   if (process.env.FIRESTORE_EMULATOR_HOST) console.error("(FIRESTORE_EMULATOR_HOST is set: reading the emulator)");

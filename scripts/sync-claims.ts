@@ -6,6 +6,7 @@
  * Against the emulators, set FIRESTORE_EMULATOR_HOST and FIREBASE_AUTH_EMULATOR_HOST; against prod, GCLOUD_PROJECT and
  * GOOGLE_APPLICATION_CREDENTIALS. A users doc with no sign-in account (an invite never used) is skipped.
  */
+import { useProdKey } from "./prod-key";
 import { isDeepStrictEqual } from "node:util";
 import { adminAuth, firestore } from "@/server/admin";
 import { claimsBytes, claimsFor, CLAIMS_MAX_BYTES, syncClaims } from "@/server/session";
@@ -31,6 +32,7 @@ export async function syncAllClaims(opts: { apply: boolean; log?: (s: string) =>
 }
 
 async function main() {
+  useProdKey();
   const apply = process.argv.includes("--apply");
   const emulator = process.env.FIRESTORE_EMULATOR_HOST;
   const project = process.env.GCLOUD_PROJECT;

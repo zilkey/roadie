@@ -14,11 +14,13 @@ Restore **never** targets real Firestore from this skill. `npm run restore` refu
 
 ## 1. Back up prod
 
-Needs Application Default Credentials. If the backup fails with `invalid_rapt` or a credential error, ask the developer to
-run `gcloud auth application-default login` and stop; do not lift tokens from the Firebase CLI's config.
+Runs as the `roadie-prod-iab` service account, found by `scripts/prod-key.ts` on its own (`GOOGLE_CREDENTIALS_JSON`, else
+`GOOGLE_APPLICATION_CREDENTIALS`, else `.secrets/roadie-prod-iab-firebase-adminsdk-*.json`; in a worktree, copy `.secrets`
+from the main checkout with `cp -R`, never a symlink). It never uses this machine's gcloud login, so don't run
+`gcloud auth application-default login`. With no emulator host, the project defaults to `roadie-prod-iab`.
 
 ```sh
-GCLOUD_PROJECT=roadie-prod-iab npm run backup -- --out backups
+npm run backup -- --out backups
 ```
 
 Writes `backups/YYYY-MM-DD/<collection>.json` plus `_manifest.json` (UTC date; a second run the same day

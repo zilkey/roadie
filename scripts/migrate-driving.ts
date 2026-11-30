@@ -10,6 +10,7 @@
  * moves as it is. The users doc is written through db.ts (one history entry, undoable), then the old doc is deleted.
  * A person who already has users.driving keeps it (their old doc is only deleted), so running it again changes nothing.
  */
+import { useProdKey } from "./prod-key";
 import { db } from "@/server/db";
 import { firestore } from "@/server/admin";
 import { newRunId, systemCtx } from "@/server/ctx";
@@ -52,6 +53,7 @@ export async function migrateDriving(opts: { apply: boolean; log?: (s: string) =
 }
 
 async function main() {
+  useProdKey();
   const apply = process.argv.includes("--apply");
   const r = await migrateDriving({ apply, log: (s) => console.log(s) });
   console.log(`${apply ? "Moved" : "Would move"} ${r.moved.length}; already moved ${r.kept.length}; skipped ${r.skipped.length}.${apply && r.moved.length ? ` runId ${r.runId}` : ""}`);

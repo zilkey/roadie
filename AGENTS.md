@@ -69,7 +69,7 @@ once (never another account), then carry on. New roles take a minute or two to a
 
 ## Cloud sessions: prod access is in the environment
 
-Claude Code cloud sessions on the "Roadie" environment have `GOOGLE_CREDENTIALS_JSON`: the `roadie-prod-iab` service account's key (JSON). `gcloud auth list` shows no account and `GOOGLE_APPLICATION_CREDENTIALS` is unset; that does **not** mean there's no prod access. To run a script against prod (a migration, a backup), write the variable to a file outside the repo without printing it, and point the script at it:
+Claude Code cloud sessions on the "Roadie" environment have `GOOGLE_CREDENTIALS_JSON`: the `roadie-prod-iab` service account's key (JSON). `gcloud auth list` shows no account and `GOOGLE_APPLICATION_CREDENTIALS` is unset; that does **not** mean there's no prod access. The repo's prod scripts (backup, migrations, `rollouts`, `deploy:firestore`) read it themselves through `scripts/prod-key.ts`. For anything else that needs a key file, write the variable to a file outside the repo without printing it, and point the command at it:
 
 ```sh
 printf '%s' "$GOOGLE_CREDENTIALS_JSON" > "$TMPDIR/gcp.json" && chmod 600 "$TMPDIR/gcp.json"

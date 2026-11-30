@@ -1,7 +1,7 @@
 # Backup and restore
 
 ## What a backup is
-`npm run backup -- --out backups` (or `tsx scripts/backup.ts`) writes `backups/YYYY-MM-DD/<collection>.json` (today's UTC date; `--date 2026-10-23` names it yourself), one file per top-level collection, with every document including sub-collections (`pitches/{id}/activity`, `comments`) and soft-deleted ones, plus `_manifest.json` with counts. Once artist data is nested (tenancy phase 10, `platform/config.nestedPaths`), every artist record is a sub-collection row of `artists.json` (`artists/{id}/shows/{showId}`); restore validates each as the record it is. A backup from either layout restores as it was: after restoring a top-level one onto a nested setup, run `scripts/migrate-nested.ts --apply` (and a nested one onto a top-level setup, `--reverse --apply`). A backup from before phase 7 carries `users.musicianId`; restore moves it onto the person's membership in memory. Each row is `{path, data}`; Firestore timestamps are `{"__ts": {seconds, nanoseconds}}`. Auth accounts are not included (people sign in with Google again and `/api/session` re-sets the role from the `users` document).
+`npm run backup -- --out backups` (or `tsx scripts/backup.ts`) writes `backups/YYYY-MM-DD/<collection>.json` (today's UTC date; `--date 2026-10-23` names it yourself), one file per top-level collection, with every document including sub-collections (`pitches/{id}/activity`, `comments`) and soft-deleted ones, plus `_manifest.json` with counts. Once artist data is nested (tenancy phase 10, `platform/config.nestedPaths`), every artist record is a sub-collection row of `artists.json` (`artists/{id}/shows/{showId}`); restore validates each as the record it is. A backup from either layout restores as it was: after restoring a top-level one onto a nested setup, run `scripts/migrate-nested.ts --apply` (and a nested one onto a top-level setup, `--reverse --apply`). A backup from before phase 7 carries `users.musicianId`; restore moves it onto the person's membership in memory. Each row is `{path, data}`; Values JSON can't hold are one-key tagged objects: timestamps `{"__ts": {seconds, nanoseconds}}`, bytes (site images) `{"__bytes": "<base64>"}`, geopoints `{"__geo": {latitude, longitude}}` and references `{"__ref": "<path>"}` (`encode` / `decode` in `src/server/backup.ts`; before 2026-11-29 bytes were written as an index map and those backups' `siteAssets` don't restore). Against real Firestore the backup runs as the `roadie-prod-iab` service account, found by `scripts/prod-key.ts` (`GOOGLE_CREDENTIALS_JSON`, else `GOOGLE_APPLICATION_CREDENTIALS`, else `.secrets/roadie-prod-iab-firebase-adminsdk-*.json`), with `GCLOUD_PROJECT` defaulting to `roadie-prod-iab`; so do the other prod scripts (`useProdKey()`), given `GCLOUD_PROJECT=roadie-prod-iab`. Auth accounts are not included (people sign in with Google again and `/api/session` re-sets the role from the `users` document).
 
 ## Nightly backups: Firestore's own
 Production is backed up by Firestore itself (managed backups), not by a job of ours. Two schedules on the `(default)`
@@ -49,7 +49,7 @@ To run the app locally on production data, use the `local-backup` skill (`.claud
 ```
 npm run wipe -- --dry-run                                   # emulator: what would go, deletes nothing
 npm run wipe -- --yes                                       # emulator: deletes
-GCLOUD_PROJECT=roadie-prod-iab GOOGLE_APPLICATION_CREDENTIALS=./key.json \
+GCLOUD_PROJECT=roadie-prod-iab \
   tsx scripts/wipe.ts --yes --project=roadie-prod-iab       # real Firestore
 ```
 `scripts/wipe.ts` empties a project: every Firestore document (sub-collections included) and every Auth user.
@@ -95,7 +95,7 @@ Every script that writes (`wipe`, `restore`) takes the same three flags:
 In restore the check comes after validation and after a `--dry-run` has already returned:
 `!process.env.FIRESTORE_EMULATOR_HOST && !flag("yes")`.
 Where an npm script hardcodes the emulator host (`seed`, `wipe`), **it can never hit production**; a production run
-needs `GOOGLE_APPLICATION_CREDENTIALS=./key.json` and `--yes`.
+needs `GCLOUD_PROJECT=roadie-prod-iab` (the key is found by `scripts/prod-key.ts`) and `--yes`.
 
 ## One-time importers and migrations (done)
 The importers (booking, show-income, song-list, setlist-songs, rehearsal-history, setlists, gas, demos), the real-band seed,

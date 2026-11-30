@@ -30,3 +30,20 @@ export function keyFile(): { file: string; done(): void } {
   if (!found.length) throw new Error("No key: set GOOGLE_CREDENTIALS_JSON, or put the service account key in .secrets/roadie-prod-iab-firebase-adminsdk-*.json.");
   return { file: path.resolve(dir, found[0]), done: () => {} };
 }
+
+export const PROD_PROJECT = "roadie-prod-iab";
+
+/**
+ * For a script that talks to prod through firebase-admin or google-auth (Application Default Credentials): point
+ * GOOGLE_APPLICATION_CREDENTIALS at the key from keyFile(), so the script never falls back to this machine's gcloud login.
+ * Applies only when no emulator host is set and GCLOUD_PROJECT is roadie-prod-iab; `defaultProject` also sets GCLOUD_PROJECT
+ * to it when unset (for read-only scripts like the backup). Elsewhere it does nothing. Call it before the first Firestore call.
+ */
+export function useProdKey(opts: { defaultProject?: boolean } = {}): void {
+  if (process.env.FIRESTORE_EMULATOR_HOST) return;
+  if (opts.defaultProject && !process.env.GCLOUD_PROJECT) process.env.GCLOUD_PROJECT = PROD_PROJECT;
+  if (process.env.GCLOUD_PROJECT !== PROD_PROJECT) return;
+  const key = keyFile();
+  process.env.GOOGLE_APPLICATION_CREDENTIALS = key.file;
+  process.once("exit", key.done);
+}

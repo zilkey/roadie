@@ -14,6 +14,7 @@
  * in from Drive. A post whose photo is gone is reported and skipped. Posts that already have a driveFolderId are skipped,
  * so running it again changes nothing.
  */
+import { useProdKey } from "./prod-key";
 import { db } from "@/server/db";
 import { importCtx, newRunId, systemCtx, type Ctx } from "@/server/ctx";
 import { driveClient, IntegrationError, type DriveFile, type DriveService } from "@/server/integrations";
@@ -125,6 +126,7 @@ export async function migratePosts49(opts: { apply: boolean; log?: (s: string) =
 }
 
 async function main() {
+  useProdKey();
   const apply = process.argv.includes("--apply");
   const emulator = process.env.FIRESTORE_EMULATOR_HOST;
   const project = process.env.GCLOUD_PROJECT;

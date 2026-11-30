@@ -11,6 +11,7 @@
  * created on the top level after the copy (a write that reached the old layout) is kept, with its sub-collections, and listed. Kinds that stay top level (mcpTokens, shortcutTokens, invites,
  * assistantThreads), shared, person and server data are never touched.
  */
+import { useProdKey } from "./prod-key";
 import type { DocumentData, Firestore, QueryDocumentSnapshot } from "firebase-admin/firestore";
 import { firestore } from "@/server/admin";
 import { walkDocs } from "@/server/backup";
@@ -63,6 +64,7 @@ export async function deleteFlatCopies({ apply, fs = firestore() }: { apply: boo
 }
 
 async function main() {
+  useProdKey();
   const apply = process.argv.includes("--apply");
   const project = process.env.GCLOUD_PROJECT, emulator = process.env.FIRESTORE_EMULATOR_HOST;
   if (!project && !emulator) throw new Error("No target: set GCLOUD_PROJECT (real Firestore) or FIRESTORE_EMULATOR_HOST (emulator). Refusing to guess.");

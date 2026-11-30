@@ -10,6 +10,7 @@
  * someone deleted on the calendar is reported, not put back.
  * Against the emulator, set FIRESTORE_EMULATOR_HOST; against prod, GCLOUD_PROJECT and GOOGLE_APPLICATION_CREDENTIALS.
  */
+import { useProdKey } from "./prod-key";
 import { db } from "@/server/db";
 import { artistCtx, type Ctx } from "@/server/ctx";
 import { calendarHashNow, calendarSend } from "@/server/calendarSync";
@@ -52,6 +53,7 @@ export async function resyncCalendar({ artist, uid, apply, now = new Date() }: {
 }
 
 async function main() {
+  useProdKey();
   const argv = process.argv.slice(2);
   const arg = (n: string) => { const i = argv.indexOf(`--${n}`); return i >= 0 ? argv[i + 1] : undefined; };
   const apply = argv.includes("--apply");

@@ -21,6 +21,7 @@
  *
  * Writes nothing to Firestore.
  */
+import { useProdKey } from "./prod-key";
 import { layout } from "@/server/layout";
 import { inLayout, movesUnderArtist, physicalPath, splitPath } from "@/schema/owners";
 import fs from "node:fs";
@@ -64,6 +65,7 @@ function idsIn(v: unknown, out = new Set<string>()): Set<string> {
 }
 
 async function main() {
+  useProdKey();
   const named = arg("artist");
   if (!named) throw new Error("--artist <id or slug> is required");
   const project = process.env.GCLOUD_PROJECT;

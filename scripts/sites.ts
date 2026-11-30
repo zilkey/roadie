@@ -11,6 +11,7 @@
  * Without SITES_HOSTING_PROJECT the in-memory fake Hosting answers (nothing is published). The folder holds index.html, other
  * pages, partials/header.html, partials/footer.html, style.css, site.json and img/… (see the site.write command's help).
  */
+import { useProdKey } from "./prod-key";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import sharp from "sharp";
@@ -46,6 +47,7 @@ function walk(dir: string): string[] {
 }
 
 async function main() {
+  useProdKey();
   const artist = await db.get(importCtx(artistId!), "artists", artistId!);
   if (!artist) throw new Error(`No artist ${artistId}`);
   const api = hostingClient();

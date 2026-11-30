@@ -16,6 +16,7 @@
  *
  * Refuses to run without GCLOUD_PROJECT (so it can't silently hit the demo project).
  */
+import { useProdKey } from "./prod-key";
 import { FieldValue } from "firebase-admin/firestore";
 import { firestore } from "@/server/admin";
 import { PLATFORM_ARTISTS, membersOf, setArtistFlags } from "@/server/platform";
@@ -53,6 +54,7 @@ async function resync(artistId: string) {
 }
 
 async function main() {
+  useProdKey();
   if (!process.env.GCLOUD_PROJECT) throw new Error("Set GCLOUD_PROJECT (e.g. roadie-prod-iab)");
   const args = process.argv.slice(2);
   const old = args.find((a) => a.startsWith("--sign-up="))?.slice("--sign-up=".length);

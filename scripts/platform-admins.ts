@@ -13,6 +13,7 @@
  *
  * Refuses to run without GCLOUD_PROJECT, so it can't silently write the demo project.
  */
+import { useProdKey } from "./prod-key";
 import type { Timestamp } from "firebase-admin/firestore";
 import { firestore } from "@/server/admin";
 import { PLATFORM_ADMINS_DOC, PLATFORM_USERS, addPlatformAdmins, approveEditor, membersOf } from "@/server/platform";
@@ -23,6 +24,7 @@ const values = (flag: string) => args.flatMap((a, i) => (a === flag && args[i + 
 const dry = args.includes("--dry-run");
 
 async function main() {
+  useProdKey();
   if (!process.env.GCLOUD_PROJECT) throw new Error("Set GCLOUD_PROJECT (e.g. roadie-prod-iab)");
   const fs = firestore();
   const users = (await fs.collection("users").get()).docs.map((d) => ({ id: d.id, ...(d.data() as { email: string; name: string; artists?: Membership[]; deletedAt?: unknown }) }));

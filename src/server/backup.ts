@@ -1,13 +1,14 @@
 /**
  * Backup and restore of the whole database as JSON. Used by scripts/backup.ts and scripts/restore.ts.
  * One file per top-level collection; sub-collection documents (pitches/{id}/activity ...) are in their parent's file,
- * each row carrying its full `path`. Firestore timestamps are written as {"__ts": {seconds, nanoseconds}}.
+ * each row carrying its full `path`. Values JSON can't hold are tagged objects: timestamps {"__ts": {seconds, nanoseconds}},
+ * bytes (site images) {"__bytes": "<base64>"}, geopoints {"__geo": {latitude, longitude}}, references {"__ref": "<path>"}.
  *
  * Restore is the one deliberate exception to "one door for writes": it writes documents exactly as they were
  * (ids, timestamps, runIds, history) so it does not go through db.ts, but every document with a schema is validated first.
  * What has none by design (SERVER_KEPT below) is restored as it was; a collection nobody listed is refused.
  */
-import { Timestamp, type Firestore } from "firebase-admin/firestore";
+import { DocumentReference, GeoPoint, Timestamp, type Firestore } from "firebase-admin/firestore";
 import { z } from "zod";
 import { collections, commonShape, computedFields, kindOf } from "@/schema";
 import { PARENTS, ownerOf, splitPath } from "@/schema/owners";
@@ -20,19 +21,33 @@ export type Dump = Record<string, BackupRow[]>;
 export function encode(v: unknown): unknown {
   if (v instanceof Timestamp) return { __ts: { seconds: v.seconds, nanoseconds: v.nanoseconds } };
   if (v instanceof Date) return encode(Timestamp.fromDate(v));
+  // Before the object case: a Uint8Array's entries are its indexes, so bytes came back as {"0": 137, "1": 80, ...} and failed to restore.
+  if (v instanceof Uint8Array) return { __bytes: Buffer.from(v.buffer, v.byteOffset, v.byteLength).toString("base64") };
+  if (v instanceof GeoPoint) return { __geo: { latitude: v.latitude, longitude: v.longitude } };
+  if (v instanceof DocumentReference) return { __ref: v.path };
   if (Array.isArray(v)) return v.map(encode);
   if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, encode(x)]));
   return v;
 }
-export function decode(v: unknown): unknown {
-  if (Array.isArray(v)) return v.map(decode);
+
+/** The tag of a one-key {"__ts" | "__bytes" | "__geo" | "__ref": ...} object, or undefined. */
+function tagOf(o: Record<string, unknown>): string | undefined {
+  const keys = Object.keys(o);
+  return keys.length === 1 && ["__ts", "__bytes", "__geo", "__ref"].includes(keys[0]) ? keys[0] : undefined;
+}
+
+/** encode's inverse. A reference needs the database it points into (`db`); without one (validation) it stays its path. */
+export function decode(v: unknown, db?: Firestore): unknown {
+  if (Array.isArray(v)) return v.map((x) => decode(x, db));
   if (v && typeof v === "object") {
     const o = v as Record<string, unknown>;
-    if ("__ts" in o && Object.keys(o).length === 1) {
-      const t = o.__ts as { seconds: number; nanoseconds: number };
-      return new Timestamp(t.seconds, t.nanoseconds);
+    switch (tagOf(o)) {
+      case "__ts": { const t = o.__ts as { seconds: number; nanoseconds: number }; return new Timestamp(t.seconds, t.nanoseconds); }
+      case "__bytes": return Buffer.from(o.__bytes as string, "base64");
+      case "__geo": { const g = o.__geo as { latitude: number; longitude: number }; return new GeoPoint(g.latitude, g.longitude); }
+      case "__ref": return db ? db.doc(o.__ref as string) : o.__ref;
     }
-    return Object.fromEntries(Object.entries(o).map(([k, x]) => [k, decode(x)]));
+    return Object.fromEntries(Object.entries(o).map(([k, x]) => [k, decode(x, db)]));
   }
   return v;
 }
@@ -253,7 +268,7 @@ export function zoneDump(dump: Dump): number {
 export async function restoreDump(fs: Firestore, dump: Dump): Promise<number> {
   let n = 0, batch = fs.batch(), pending = 0;
   for (const row of Object.values(dump).flat()) {
-    batch.set(fs.doc(row.path), decode(row.data) as Record<string, unknown>);
+    batch.set(fs.doc(row.path), decode(row.data, fs) as Record<string, unknown>);
     n++;
     if (++pending === 400) { await batch.commit(); batch = fs.batch(); pending = 0; }
   }

@@ -6,6 +6,7 @@
  * Against the emulator, set FIRESTORE_EMULATOR_HOST; against prod, GCLOUD_PROJECT and GOOGLE_APPLICATION_CREDENTIALS. It refuses to
  * guess a target. Safe to run again: an artist that has a zone is never touched, so a second dry run reports 0.
  */
+import { useProdKey } from "./prod-key";
 import { db } from "@/server/db";
 import { importCtx, systemCtx } from "@/server/ctx";
 import { isTimeZone } from "@/schema";
@@ -23,6 +24,7 @@ export async function migrateTimeZones({ apply, zone = DEFAULT_TIME_ZONE }: { ap
 }
 
 async function main() {
+  useProdKey();
   const argv = process.argv.slice(2);
   const apply = argv.includes("--apply");
   const at = argv.indexOf("--zone");

@@ -9,6 +9,7 @@
  * (Auth user + users/{uid} doc + {artists: {artistId: "admin"}} claims). Already a member: it just makes sure of the
  * admin role. Safe to run twice. Refuses to run without GCLOUD_PROJECT (so it can't silently hit the demo project).
  */
+import { useProdKey } from "./prod-key";
 import { registry } from "@/server/commands/registry";
 import { importCtx, personCtx, systemCtx } from "@/server/ctx";
 import { createArtistFor } from "@/server/commands/people";
@@ -19,6 +20,7 @@ import { isTimeZone, roleIn, type Membership } from "@/schema";
 import { DEFAULT_TIME_ZONE } from "@/lib/timezone";
 
 async function main() {
+  useProdKey();
   const args = process.argv.slice(2);
   const zone = args.find((a) => a.startsWith("--time-zone="))?.slice("--time-zone=".length) ?? DEFAULT_TIME_ZONE;
   if (!isTimeZone(zone)) throw new Error(`Not a time zone: ${zone} (use an IANA name like America/Chicago)`);

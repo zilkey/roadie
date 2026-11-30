@@ -10,6 +10,7 @@
  * nobody's Activity or Undo shows it. Against the emulator set FIRESTORE_EMULATOR_HOST; against prod GCLOUD_PROJECT and
  * GOOGLE_APPLICATION_CREDENTIALS. Safe to run again: a second dry run reports 0.
  */
+import { useProdKey } from "./prod-key";
 import { FieldValue } from "firebase-admin/firestore";
 import { firestore } from "@/server/admin";
 import type { Membership } from "@/schema/users";
@@ -53,6 +54,7 @@ export async function dropUserMusicianId({ apply, undo = false }: { apply: boole
 }
 
 async function main() {
+  useProdKey();
   const argv = process.argv.slice(2);
   const apply = argv.includes("--apply"), undo = argv.includes("--undo");
   const project = process.env.GCLOUD_PROJECT, emulator = process.env.FIRESTORE_EMULATOR_HOST;
