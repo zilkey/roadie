@@ -38,6 +38,7 @@ export const EXCLUDED: readonly string[] = [
   // the website (docs/designs/sites): Roadie edits the draft; a person publishes, promotes, rolls back and changes the settings
   "site.publish", "site.promote", "site.rollback", "site.reconcile", "site.settings.update", "site.preview",
   "dayOf.",           // hiding a row of the day-of banner (#66): the banner's own ×, personal to whoever taps it
+  "prefs.setCampaignView", // the campaign pages' List / Spreadsheet toggle: personal UI state, a person's click only
 ];
 /** Under an excluded prefix but fine: adding a Band Member (a name on a roster) grants no sign-in or access, unlike the rest of users.*. */
 const ALLOWED_DESPITE_PREFIX: readonly string[] = ["users.addToBand"];

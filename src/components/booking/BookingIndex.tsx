@@ -19,7 +19,7 @@ import { CheckFilter } from "@/components/booking/CheckFilter";
 import { FESTIVAL_SORTS, editionYears, type FestivalSort } from "@/lib/festivalPage";
 import { useFestivalYear } from "@/components/booking/useFestivalYear";
 import { useFestivalPage } from "@/components/booking/useFestivalPage";
-import { goneQuiet, STATUSES, STATUS_LABEL, isActive, buildSearchItems, fmtDate, highlight, pitchCellText, searchItems, todayStr, type Status } from "@/lib/booking";
+import { weekOut, goneQuiet, STATUSES, STATUS_LABEL, isActive, buildSearchItems, fmtDate, highlight, pitchCellText, searchItems, todayStr, type Status } from "@/lib/booking";
 import { fmtInstant } from "@/lib/timezone";
 import type { Show } from "@/schema";
 import { AddToTourDialog } from "@/components/booking/AddToTourDialog";
@@ -39,13 +39,13 @@ import { emailCells, type ThreadLike } from "@/lib/emailCells";
 import { queueHref, type QueueItem } from "@/lib/emailQueue";
 import { FollowUpDialog } from "@/components/booking/FollowUpDialog";
 
-/** A new next step's date when only its words are given: a week out. */
-const weekOut = (zone: string) => { const d = new Date(todayStr(zone) + "T12:00:00"); d.setDate(d.getDate() + 7); return d.toISOString().slice(0, 10); };
 import type { EmailThread } from "@/schema";
 import type { Campaign } from "@/schema";
 import type { CampaignColumn } from "@/schema/campaigns";
 import { CampaignColumnsDialog } from "@/components/booking/CampaignColumns";
 import { WeKnowChip, useVenuesWeKnow } from "@/components/booking/WhoWeKnow";
+import { CampaignViewToggle, useCampaignView } from "@/components/booking/CampaignViewToggle";
+import { CampaignSheet } from "@/components/booking/CampaignSheet";
 
 /** The booking index. Each section has its own route (/booking, /booking/pitches, /booking/venues, …) so it can be linked to; the Booking sub-nav (BookingNav) switches between them. */
 export function BookingIndex({ seg, campaign }: { seg: Tab; /** seg "pitches": a campaign's page, by id, or ONGOING. */ campaign?: CampaignKey }) {
@@ -61,7 +61,10 @@ type Add = null | "venue" | "promoter" | "festival" | "act";
 function Booking({ seg, campaign }: { seg: Tab; campaign?: CampaignKey }) {
   const router = useRouter();
   const b = useBooking();
-  const weKnow = useVenuesWeKnow(b, seg !== "venues");
+  // A campaign page is the List (today's table) or the Spreadsheet, each person's own choice (docs/designs/campaign-sheet).
+  const cv = useCampaignView();
+  const sheetView = seg === "pitches" && cv.view === "sheet";
+  const weKnow = useVenuesWeKnow(b, seg !== "venues" && !sheetView);
   const { call, error } = useCommand();
   // A campaign page (#82) is the pitch table narrowed to that campaign's pitches before each place picks its one (M9).
   const live = useMemo(() => liveCampaigns(b.campaigns), [b.campaigns]);
@@ -267,6 +270,7 @@ function Booking({ seg, campaign }: { seg: Tab; campaign?: CampaignKey }) {
           // Pitches emailed outside Roadie (by hand, from Gmail): find what was sent and link it.
           { key: "find", testid: "find-sent-emails", label: "Find sent emails", onSelect: () => router.push(`${ROUTES.emailFind.path}?campaign=${encodeURIComponent(campaign)}`) },
         ]} />}
+        {campaign && <CampaignViewToggle view={cv.view} onChange={cv.set} />}
         {camp && <Menu label="Campaign actions" testid="campaign-more" triggerClass="btn" trigger={<span className="px-1 text-lg font-bold leading-none" aria-hidden>⋮</span>} items={[
           { key: "rename", testid: "campaign-rename", label: "Rename", onSelect: () => setRenaming((n) => n + 1) },
           { key: "columns", testid: "campaign-columns", label: "Columns", onSelect: () => setColumnsOpen(true) },
@@ -277,7 +281,7 @@ function Booking({ seg, campaign }: { seg: Tab; campaign?: CampaignKey }) {
       </>} />
       <ErrorBox error={error} />
 
-      {seg === "pitches" && !q.trim() && (
+      {seg === "pitches" && !q.trim() && !sheetView && cv.loaded && (
         <div className="pitch-filter flex flex-wrap items-center gap-2" data-testid="pitch-filter">
           <span className="s font-semibold whitespace-nowrap">Filter by</span>
           <select className="select w-auto" value={status} onChange={(e) => setStatus(e.target.value as Status | "" | "all")} aria-label="Filter pitches by status" data-testid="pitch-status-filter">
@@ -335,7 +339,9 @@ function Booking({ seg, campaign }: { seg: Tab; campaign?: CampaignKey }) {
           <FlagCampaignSelect />
         </div>
       )}
-      {q.trim() ? <SearchBuckets q={q} ours={ours} onFlag={(t) => void flag(t)} onLeave={() => setQ("")} /> : seg === "calendars" ? <VenueCalendars /> : seg === "acts" ? <ActsTab /> : <>
+      {q.trim() ? <SearchBuckets q={q} ours={ours} onFlag={(t) => void flag(t)} onLeave={() => setQ("")} /> : seg === "calendars" ? <VenueCalendars /> : seg === "acts" ? <ActsTab />
+        : seg === "pitches" && !cv.loaded ? <span className="s">Loading…</span>
+        : sheetView && campaign ? <CampaignSheet b={b} campaign={campaign} camp={camp} live={live} threads={threads} weKnow={weKnow} columnsOpen={columnsOpen} onColumns={setColumnsOpen} /> : <>
       <div className="grid min-w-0 gap-3" data-testid={seg === "pitches" ? "pitch-list" : "booking-list"}>
         {seg === "festivals" && <ErrorBox error={page.error} />}
         {listLoading && <span className="s">Loading…</span>}
@@ -365,7 +371,7 @@ function Booking({ seg, campaign }: { seg: Tab; campaign?: CampaignKey }) {
       <MoveToCampaignDialog open={moveOpen} onClose={() => setMoveOpen(false)} pitchIds={chosen.map((p) => p.id)} from={campaign}
         onDone={(m) => { setNote(m); setPicked([]); }} />
       <PitchModal target={target} onClose={() => setTarget(null)} />
-      {camp && <CampaignColumnsDialog open={columnsOpen} onClose={() => setColumnsOpen(false)} campaign={camp} />}
+      {camp && !sheetView && <CampaignColumnsDialog open={columnsOpen} onClose={() => setColumnsOpen(false)} campaign={camp} />}
       {form}
     </div>
   );

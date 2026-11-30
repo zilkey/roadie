@@ -140,3 +140,13 @@ export async function festivalYear(uid: string, artistId: string): Promise<numbe
 export async function setFestivalYear(uid: string, artistId: string, year: number | null): Promise<void> {
   await ref(uid).set({ uid, festivalYear: { [artistId]: year } }, { merge: true });
 }
+
+/** Booking campaign pages' view (docs/designs/campaign-sheet): the List (today's table, the default) or the Spreadsheet. */
+export type CampaignView = "list" | "sheet";
+export async function campaignView(uid: string, artistId: string): Promise<CampaignView> {
+  return (await ref(uid).get()).data()?.campaignView?.[artistId] === "sheet" ? "sheet" : "list";
+}
+
+export async function setCampaignView(uid: string, artistId: string, view: CampaignView): Promise<void> {
+  await ref(uid).set({ uid, campaignView: { [artistId]: view } }, { merge: true });
+}

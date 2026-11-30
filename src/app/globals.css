@@ -1113,3 +1113,82 @@ dialog.tp-sheet::backdrop { background: var(--backdrop); }
 .instr-chips [data-drag="above"]::before, .instr-chips [data-drag="below"]::after { top: 0; bottom: 0; width: 3px; height: auto; }
 .instr-chips [data-drag="above"]::before { left: -5px; right: auto; }
 .instr-chips [data-drag="below"]::after { right: -5px; left: auto; }
+
+/* Campaign sheet (docs/designs/campaign-sheet): a spreadsheet grid on the app's tokens, so dark mode follows. One scroll box both
+   ways, the header row, the row numbers and Name frozen; 34px rows; the highlighted cell has the blue frame. */
+.seg-icons { display: inline-flex; border: 1px solid var(--input-border); border-radius: 10px; overflow: hidden; background: var(--surface); }
+.seg-icons button { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: var(--ctl-h); border: 0; background: transparent; color: var(--muted); cursor: pointer; }
+.seg-icons button + button { border-left: 1px solid var(--input-border); }
+.seg-icons button.on { background: var(--accent-soft); color: var(--accent-soft-text); }
+.sheet-wrap { min-width: 0; display: grid; gap: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+.sheet-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 38px; padding: 6px 12px; border-bottom: 1px solid var(--border); font-size: 0.875rem; color: var(--ink); background: var(--empty); }
+.sheet-bar-where { font-weight: 700; color: var(--muted); font-size: 0.8125rem; }
+.sheet-bar-value { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.sheet-bar-note { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.sheet-bar-note.bad { color: var(--danger); font-weight: 600; }
+.sheet-bar-note .btn { min-height: 28px; padding: 0 10px; font-size: 0.8125rem; }
+.sheet-scroll { overflow: auto; max-height: calc(100dvh - 250px); min-height: 200px; scroll-padding: 34px 0 0 284px; }
+table.sheet { border-collapse: separate; border-spacing: 0; table-layout: fixed; width: max-content; font-size: 0.875rem; color: var(--ink); }
+table.sheet th, table.sheet td { height: 34px; padding: 0 8px; border-right: 1px solid var(--divider); border-bottom: 1px solid var(--divider); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; vertical-align: middle; background: var(--surface); }
+table.sheet thead th { position: sticky; top: 0; z-index: 2; background: var(--empty); font-size: 0.8125rem; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--border); overflow: visible; }
+table.sheet .gut { position: sticky; left: 0; z-index: 1; width: 44px; padding: 0; text-align: center; background: var(--empty); color: var(--muted); font-weight: 500; font-size: 0.75rem; }
+table.sheet thead .gut { z-index: 3; }
+table.sheet .frz { position: sticky; left: 44px; z-index: 1; border-right: 1px solid var(--border); font-weight: 600; }
+table.sheet thead .frz { z-index: 3; }
+.sheet-th { display: flex; align-items: center; gap: 2px; }
+.sheet-th-sort { flex: 1; min-width: 0; text-align: left; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; padding: 0; overflow: hidden; text-overflow: ellipsis; }
+.sheet-th-menu { border: 0; background: transparent; color: var(--muted); cursor: pointer; width: 22px; height: 26px; border-radius: 6px; padding: 0; }
+.sheet-th-menu:hover, .sheet-th-sort:hover { color: var(--ink); }
+.sheet-menu { position: absolute; z-index: 20; top: 100%; left: 0; min-width: 220px; max-height: 360px; overflow-y: auto; display: grid; padding: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 24px var(--shadow); font-weight: 500; color: var(--ink); white-space: normal; }
+.sheet-menu > button { text-align: left; border: 0; background: transparent; color: var(--ink); font: inherit; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+.sheet-menu > button:hover:not(:disabled) { background: var(--page); }
+.sheet-menu > button:disabled { opacity: .4; cursor: default; }
+.sheet-menu-values { display: grid; gap: 2px; padding: 6px 0; margin: 4px 0; border-top: 1px solid var(--divider); border-bottom: 1px solid var(--divider); }
+.sheet-menu-values > button { text-align: left; border: 0; background: transparent; color: var(--accent-text); font: inherit; font-weight: 600; padding: 4px 8px; cursor: pointer; }
+.sheet-menu-value { display: flex; align-items: center; gap: 8px; padding: 3px 8px; cursor: pointer; }
+.sheet-menu-value span:nth-child(2) { flex: 1; }
+.sheet-rownum { position: relative; width: 100%; height: 100%; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.sheet-mark { position: absolute; left: 0; top: 0; bottom: 0; width: 4px; }
+.sheet-mark.quiet { background: #e3c13b; }
+.sheet-mark.moved { background: var(--accent); }
+.sheet-mark.hidden { background: var(--muted); }
+table.sheet tr.picked td, table.sheet tr.picked .gut { background: var(--accent-soft); }
+table.sheet tr[data-mark="hidden"] td { color: var(--muted); }
+table.sheet td.on { outline: 2px solid var(--accent); outline-offset: -2px; position: relative; z-index: 1; }
+table.sheet td.frz.on { z-index: 2; }
+table.sheet td:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
+table.sheet td.st-saved, table.sheet td.st-failed, table.sheet td.st-conflict, table.sheet td.st-saving { background-repeat: no-repeat; background-position: top right; background-size: 8px 8px; }
+table.sheet td.st-saved { background-image: linear-gradient(225deg, var(--success-dot) 50%, transparent 50%); }
+table.sheet td.st-failed, table.sheet td.st-conflict { background-image: linear-gradient(225deg, var(--danger) 50%, transparent 50%); }
+table.sheet td.st-saving { background-image: linear-gradient(225deg, var(--muted) 50%, transparent 50%); }
+table.sheet td a, .sheet-link { color: var(--accent-text); text-decoration: none; cursor: pointer; }
+table.sheet td a:hover, .sheet-link:hover { text-decoration: underline; }
+table.sheet td.frz a { color: var(--ink); }
+.sheet-ico { display: inline-block; width: 16px; height: 16px; margin-right: 6px; vertical-align: -3px; border-radius: 3px; }
+table.sheet td .chip { vertical-align: 1px; }
+table.sheet tr.band td { position: sticky; left: 0; height: 36px; background: var(--page); border-bottom: 1px solid var(--border); padding: 0; overflow: visible; }
+.band-in { position: sticky; left: 0; display: inline-flex; padding: 0 10px; }
+.band-row { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; font-size: 0.875rem; }
+.band-row .nm { font-weight: 700; color: var(--ink); border: 0; background: transparent; padding: 0; font: inherit; font-weight: 700; cursor: pointer; }
+.band-fold { border: 0; background: transparent; color: var(--muted); cursor: pointer; width: 22px; padding: 0; font-size: 0.875rem; }
+.sheet-editor { position: fixed; z-index: 60; display: grid; gap: 8px; max-width: min(420px, 96vw); padding: 10px; background: var(--surface); border: 2px solid var(--accent); border-radius: 10px; box-shadow: 0 10px 30px var(--shadow); color: var(--ink); }
+.sheet-editor .input { min-height: 36px; }
+.sheet-editor-head { display: none; font-size: 0.8125rem; color: var(--muted); }
+.sheet-picks { list-style: none; margin: 0; padding: 0; max-height: 240px; overflow-y: auto; display: grid; }
+.sheet-picks li { padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+.sheet-picks li.on { background: var(--accent-soft); color: var(--accent-soft-text); font-weight: 600; }
+.sheet-quick { display: flex; flex-wrap: wrap; gap: 4px; }
+.sheet-quick > button, .sheet-pick-date { border: 1px solid var(--input-border); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 3px 10px; font-size: 0.8125rem; cursor: pointer; }
+.sheet-pick-date { position: relative; overflow: hidden; }
+.sheet-pick-date input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.sheet-editor-bad { margin: 0; color: var(--danger); font-size: 0.8125rem; font-weight: 600; }
+.sheet-editor-walk { display: none; }
+@media (max-width: 767px) {
+  table.sheet col:nth-child(2) { width: 140px !important; }
+  .sheet-scroll { max-height: calc(100dvh - 200px); scroll-padding: 34px 0 0 184px; }
+  .sheet-editor { left: 0 !important; right: 0; top: auto !important; bottom: 0; min-width: 0 !important; max-width: none; border-radius: 16px 16px 0 0; border-width: 1px; padding: 14px 16px calc(14px + env(safe-area-inset-bottom)); }
+  .sheet-editor-head { display: block; }
+  .sheet-editor-walk { display: flex; gap: 8px; justify-content: flex-end; }
+  .sheet-editor-walk button { min-height: 40px; padding: 0 14px; border: 1px solid var(--input-border); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; font-weight: 600; }
+  .sheet-editor-walk button.acc { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+}

@@ -4,7 +4,7 @@ import { PrintOptions } from "@/schema/print";
 import { AppError } from "../errors";
 import { db } from "../db";
 import { roleIn } from "@/schema";
-import { calendarTours, setCalendarTours, festivalYear, setFestivalYear, setTheme, setlistTransitions, setSetlistTransitions, dismissDayOf, dismissSetup, hiddenSections, printPrefs, setupDismissed, sectionOrder, setSectionHidden, setSectionOrder, setPrintPrefs } from "../prefs";
+import { campaignView, setCampaignView, calendarTours, setCalendarTours, festivalYear, setFestivalYear, setTheme, setlistTransitions, setSetlistTransitions, dismissDayOf, dismissSetup, hiddenSections, printPrefs, setupDismissed, sectionOrder, setSectionHidden, setSectionOrder, setPrintPrefs } from "../prefs";
 import type { Ctx } from "../ctx";
 import { defineCommand } from "./types";
 import { zoneOf } from "../zone";
@@ -114,4 +114,10 @@ export const festivalsYear = defineCommand({
   async run(ctx) { return { year: await festivalYear(ctx.uid, artistOf(ctx)) }; },
 });
 
-export const prefsCommands = [festivalsSetYear, festivalsYear, themeSet, dayOfDismiss, calendarSetTours, calendarToursOn, artistsSetupStatus, artistsDismissSetup, sectionsSetHidden, sectionsHidden, sectionsSetOrder, sectionsOrder, setlistsPrintPrefs, setlistsSetPrintPrefs, setlistsSetShowTransitions, setlistsShowTransitions];
+export const prefsSetCampaignView = defineCommand({
+  name: "prefs.setCampaignView", roles: ["admin"], input: z.strictObject({ view: z.enum(["list", "sheet"]) }),
+  description: "Show the caller's Booking campaign pages as the List (the campaign table, the default) or the Spreadsheet. Personal: nobody else's pages change.",
+  async run(ctx, i) { await setCampaignView(ctx.uid, artistOf(ctx), i.view); return { view: await campaignView(ctx.uid, artistOf(ctx)) }; },
+});
+
+export const prefsCommands = [prefsSetCampaignView, festivalsSetYear, festivalsYear, themeSet, dayOfDismiss, calendarSetTours, calendarToursOn, artistsSetupStatus, artistsDismissSetup, sectionsSetHidden, sectionsHidden, sectionsSetOrder, sectionsOrder, setlistsPrintPrefs, setlistsSetPrintPrefs, setlistsSetShowTransitions, setlistsShowTransitions];

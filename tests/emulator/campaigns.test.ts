@@ -58,6 +58,38 @@ test("setColumns: the whole list in order, duplicates dropped, unknown keys refu
   await fails(cmd("campaigns.setColumns", { id: c.id, columns: ["phone"] }, octx), 404);
 });
 
+test("setColumns view: the sheet has its own list; the list's columns are untouched, and no view means the list", async () => {
+  const c = await cmd("campaigns.create", { name: "Brewery Run" });
+  await cmd("campaigns.setColumns", { id: c.id, columns: ["status", "applyBy"] });
+  assert.equal((await cmd("campaigns.setColumns", { id: c.id, view: "sheet", columns: ["due", "promoter", "status", "due"] })).changed, true);
+  let doc = (await db.get(SYS, "campaigns", c.id))!;
+  assert.deepEqual(doc.sheetColumns, ["due", "promoter", "status"]);
+  assert.deepEqual(doc.columns, ["status", "applyBy"], "a sheet save leaves the list's columns alone");
+  assert.equal((await cmd("campaigns.setColumns", { id: c.id, view: "sheet", columns: ["due", "promoter", "status"] })).changed, false);
+  await cmd("campaigns.setColumns", { id: c.id, view: "list", columns: ["phone"] });
+  doc = (await db.get(SYS, "campaigns", c.id))!;
+  assert.deepEqual([doc.columns, doc.sheetColumns], [["phone"], ["due", "promoter", "status"]]);
+  // Each view takes only its own keys.
+  await fails(cmd("campaigns.setColumns", { id: c.id, columns: ["promoter"] }), 400);
+  await fails(cmd("campaigns.setColumns", { id: c.id, view: "list", columns: ["weKnow"] }), 400);
+  assert.throws(() => registry["campaigns.setColumns"].input.parse({ id: c.id, view: "sheet", columns: ["nope"] }));
+  assert.throws(() => registry["campaigns.setColumns"].input.parse({ id: c.id, view: "grid", columns: [] }));
+});
+
+test("prefs.setCampaignView: per person and per band, List until picked, and not Roadie's", async () => {
+  const { campaignView } = await import("@/server/prefs");
+  assert.equal(await campaignView(ctx.uid, TEST_ARTIST), "list");
+  assert.deepEqual(await cmd("prefs.setCampaignView", { view: "sheet" }), { view: "sheet" });
+  assert.equal(await campaignView(ctx.uid, TEST_ARTIST), "sheet");
+  assert.equal(await campaignView(ctx.uid, OTHER), "list", "another band of the same person keeps its own");
+  assert.equal(await campaignView(octx.uid, OTHER), "list", "nobody else's changes");
+  await cmd("prefs.setCampaignView", { view: "list" });
+  assert.equal(await campaignView(ctx.uid, TEST_ARTIST), "list");
+  assert.throws(() => registry["prefs.setCampaignView"].input.parse({ view: "grid" }));
+  assert.deepEqual(registry["prefs.setCampaignView"].roles, ["admin"]);
+  assert.ok(isExcluded("prefs.setCampaignView"));
+});
+
 test("create, rename, close, reopen: names unique per band; close only sets status", async () => {
   const c = await cmd("campaigns.create", { name: " Spring 2027 " });
   let doc = (await db.get(SYS, "campaigns", c.id))!;

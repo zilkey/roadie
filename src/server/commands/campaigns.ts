@@ -3,7 +3,7 @@ import { defineCommand } from "./types";
 import { run, type Doc, type Writer } from "../db";
 import { AppError } from "../errors";
 import type { Ctx } from "../ctx";
-import { campaignColumn } from "@/schema/campaigns";
+import { campaignColumn, sheetColumn } from "@/schema/campaigns";
 
 // Booking campaigns (#82): a campaign is a tag on pitches, like a tour (pitches.campaignId). Every pitch is in one campaign;
 // "Ongoing" is the virtual default, computed in memory: active pitches with no campaignId or whose campaign is closed.
@@ -11,6 +11,8 @@ import { campaignColumn } from "@/schema/campaigns";
 // Admins only, and not MCP. Roadie has them (its "campaigns" tool group); campaigns.close asks first (assistant/policy.ts ALWAYS_CONFIRM).
 
 const ROLES = ["admin"] as const;
+/** Every column key of either view, one enum (Gemini refuses a union of two in a tool schema); setColumns checks the view's own. */
+const anyColumn = z.enum([...new Set([...campaignColumn.options, ...sheetColumn.options])] as [string, ...string[]]);
 const id1 = z.string().min(1);
 const name = z.string().trim().min(1);
 
@@ -62,13 +64,18 @@ export const campaignsRename = defineCommand({
 
 export const campaignsSetColumns = defineCommand({
   name: "campaigns.setColumns", roles: [...ROLES],
-  description: "Choose a booking campaign's table columns, in order, after Name (always first): appOpens (Applications open), applyBy (Apply by), dates (Festival dates), initial (Initial email), followUp (Follow-up), status (Status), nextStep (Next step), email (Email), phone (Phone). Pass the whole list; the default is initial, followUp, status, nextStep. The date columns are festival editions' (venues show a dash).",
-  input: z.strictObject({ id: id1, columns: z.array(campaignColumn) }),
+  description: "Choose a booking campaign's columns, in order, after Name (always first). view: \"list\" (the default: the campaign table) or \"sheet\" (the Spreadsheet view); each has its own list, and setting one leaves the other alone. Pass the whole list. List columns: appOpens (Applications open), applyBy (Apply by), dates (Festival dates), initial (Initial email), followUp (Follow-up), status (Status), nextStep (Next step), email (Email), phone (Phone); its default is initial, followUp, status, nextStep. Sheet columns: type, city, state, venueType, promoter, website, status, lineup, nextStep, due (the next step's date), pitchDates (Possible dates), notes, initial, subject, followUp, reply, lastContact, appOpens, applyBy, dates, email, phone, weKnow; its default is status, lineup, nextStep, due, initial, subject, followUp, reply, city, email. The festival date columns are festival years' (venues show a dash).",
+  input: z.strictObject({ id: id1, columns: z.array(anyColumn), view: z.enum(["list", "sheet"]).default("list") }),
   run: (ctx, i) => run(ctx, async (w) => {
     const c = await requireCampaign(w, i.id, await artistIdOf(w));
+    const sheet = i.view === "sheet";
+    const allowed = (sheet ? sheetColumn : campaignColumn).options as readonly string[];
+    const wrong = i.columns.filter((k) => !allowed.includes(k));
+    if (wrong.length) throw new AppError("invalid_input", `Not a ${sheet ? "sheet" : "list"} column: ${wrong.join(", ")}`, 400);
+    const field = sheet ? "sheetColumns" : "columns";
     const columns = [...new Set(i.columns)];
-    if (JSON.stringify(c.columns ?? null) === JSON.stringify(columns)) return { id: i.id, changed: false };
-    await w.update("campaigns", i.id, { columns });
+    if (JSON.stringify(c[field] ?? null) === JSON.stringify(columns)) return { id: i.id, changed: false };
+    await w.update("campaigns", i.id, { [field]: columns });
     return { id: i.id, changed: true };
   }),
 });

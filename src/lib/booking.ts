@@ -126,6 +126,8 @@ export function upcomingDeadlines<T extends EditionDates>(editions: T[], today: 
   return editions.filter((e) => { const d = e.appDeadline?.date; return !!d && d >= today && d <= last; })
     .sort((a, b) => a.appDeadline!.date.localeCompare(b.appDeadline!.date));
 }
+/** A new next step's date when only its words are given: a week out (in `zone`, the artist's). */
+export const weekOut = (zone: string) => { const d = new Date(todayStr(zone) + "T12:00:00"); d.setDate(d.getDate() + 7); return d.toISOString().slice(0, 10); };
 export const fmtDate = (s?: string) => {
   if (!s) return "";
   const d = new Date(s + "T00:00:00");
