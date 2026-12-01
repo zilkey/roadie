@@ -13,6 +13,12 @@ export const rehearsalLocation = z.strictObject({
 });
 export type RehearsalLocation = z.infer<typeof rehearsalLocation>;
 
+/** One agenda entry: a song of the rehearsal's, or a line of text ("Warm up", "Talk about the Dec 12 show"). */
+export const agendaEntry = z.union([
+  z.strictObject({ songId: id }),
+  z.strictObject({ id: z.string().min(1).max(40), text: z.string().trim().min(1).max(500) }),
+]);
+
 export const Rehearsal = entity({
   /** The artist this record belongs to (tenancy phase 2: optional until the prod backfill). */
   artistId: id,
@@ -27,6 +33,11 @@ export const Rehearsal = entity({
   fromSetlistId: id.optional(),
   personnel: z.array(id),
   songs: z.array(z.strictObject({ songId: id, title: z.string(), note: z.string().optional() })),
+  /**
+   * The agenda: songs (by songId, from `songs`) and text items in any order. Set only while it has a text item; without one
+   * the songs' order is the agenda. Songs it doesn't place come at the end (src/lib/rehearsalAgenda.ts).
+   */
+  agenda: z.array(agendaEntry).optional(),
   notes: z.string().optional(),
   /** The event on the band calendar, set only when an admin sends it (rehearsals.calendar). */
   calendarEventId: z.string().optional(),

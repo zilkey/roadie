@@ -394,6 +394,37 @@ test("rehearsals: import songs from a setlist template (append and replace, brea
   assert.equal(((await db.get(SYS, "rehearsals", id)) as any).location, undefined);
 });
 
+test("rehearsals: an agenda mixes text items and songs; songs follow its order, and song-only edits keep the items' places", async () => {
+  const a = (await cmd("songs.create", { title: "Glass Coast", status: "active" })).id;
+  const b = (await cmd("songs.create", { title: "Ruby Hill", status: "active" })).id;
+  const c = (await cmd("songs.create", { title: "Weathervane", status: "active" })).id;
+  const { id } = await cmd("rehearsals.create", { date: "2026-10-18", songs: [{ songId: a }, { songId: b, note: "slow" }] });
+  const get = async () => (await db.get(SYS, "rehearsals", id)) as any;
+  assert.equal((await get()).agenda, undefined);
+
+  // An agenda with items: songs take its order, notes stay.
+  await cmd("rehearsals.update", { id, patch: { agenda: [{ id: "t1", text: "Warm up" }, { songId: b }, { id: "t2", text: "Talk about Dec 12" }, { songId: a }] } });
+  let r = await get();
+  assert.deepEqual(r.songs.map((s: any) => [s.title, s.note]), [["Ruby Hill", "slow"], ["Glass Coast", undefined]]);
+  assert.deepEqual(r.agenda, [{ id: "t1", text: "Warm up" }, { songId: b }, { id: "t2", text: "Talk about Dec 12" }, { songId: a }]);
+
+  // Roadie changes only the songs: the items stay put, new songs go at the end.
+  await cmd("rehearsals.update", { id, patch: { songs: [{ songId: a }, { songId: b }, { songId: c }] } });
+  r = await get();
+  assert.deepEqual(r.agenda, [{ id: "t1", text: "Warm up" }, { songId: a }, { id: "t2", text: "Talk about Dec 12" }, { songId: b }, { songId: c }]);
+
+  // Merging a song into another keeps the agenda in step.
+  await cmd("songs.merge", { keepId: a, mergeIds: [c] });
+  assert.deepEqual((await get()).agenda, [{ id: "t1", text: "Warm up" }, { songId: a }, { id: "t2", text: "Talk about Dec 12" }, { songId: b }]);
+
+  // No text items left: the agenda clears and the songs' order is the order. A blank item is refused.
+  await cmd("rehearsals.update", { id, patch: { agenda: [{ songId: b }, { songId: a }] } });
+  r = await get();
+  assert.equal(r.agenda, undefined);
+  assert.deepEqual(r.songs.map((s: any) => s.songId), [b, a]);
+  await assert.rejects(cmd("rehearsals.update", { id, patch: { agenda: [{ id: "t3", text: "  " }] } }));
+});
+
 test("rehearsals: log with songs and notes, attach a recording, last rehearsed, rename sync", async () => {
   const a = (await cmd("songs.create", { title: "Glass Coast", status: "active" })).id;
   const b = (await cmd("songs.create", { title: "Ruby Hill", status: "active" })).id;

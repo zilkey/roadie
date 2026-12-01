@@ -14,7 +14,8 @@ import { driveIdFromUrl, guessKey, guessKind, hasTransition, isAttachable, isGoo
 import { canonical, cleanPlays, removedInstruments, type PartMusician } from "@/lib/parts";
 import { showName, type ShowPlaceLike } from "@/lib/shows";
 import { resolveWriters, writerNames } from "@/lib/writers";
-import { SongInput, SongPart, type SongWriter, dateStr, timeStr, rehearsalLocation } from "@/schema";
+import { SongInput, SongPart, type SongWriter, dateStr, timeStr, rehearsalLocation, agendaEntry } from "@/schema";
+import { agendaRows, entriesOf, reslot, storedAgenda, type AgendaEntry } from "@/lib/rehearsalAgenda";
 import { artistFor, defaultProjectIdFor, requireOpenProject } from "./projects";
 
 const kindEnum = z.enum(["chart", "demo", "rehearsal", "recording", "reference", "lyrics", "stems", "other"]);
@@ -539,10 +540,24 @@ async function resolveSongs(w: Writer, songs: z.infer<typeof RehSong>[]) {
   }
   return out;
 }
+type RehSongDoc = Awaited<ReturnType<typeof resolveSongs>>[number];
+/**
+ * The songs and agenda to store. With an agenda, the songs take its order (songs it doesn't place go at the end); with only
+ * songs, an existing agenda's text items keep their places (reslot). The agenda is cleared when it has no text item.
+ */
+function placeAgenda(songs: RehSongDoc[], agenda: AgendaEntry[] | undefined, current: AgendaEntry[] | undefined) {
+  if (!agenda) return { songs, agenda: current ? storedAgenda(reslot(current, songs.map((s) => s.songId))) : undefined };
+  const rows = agendaRows(songs, agenda);
+  const byId = new Map(songs.map((s) => [s.songId, s]));
+  return { songs: rows.flatMap((r) => (r.kind === "song" ? [byId.get(r.songId)!] : [])), agenda: storedAgenda(entriesOf(rows)) };
+}
+const AGENDA_HELP = "agenda (optional) is the rehearsal's running order: {songId} for a song of its songs, {id, text} for a text item " +
+  "(\"Warm up\", \"Talk about the Dec 12 show\"; id: any short unique string, keep an existing item's id). Send it to add, edit, remove or move text items, or to put songs between them; " +
+  "songs it leaves out go at the end. Without it, changing songs keeps the existing text items where they are.";
 const RehFields = {
   date: dateStr, location: rehearsalLocation.optional(), venueId: z.string().min(1).optional(),
   startTime: timeStr.optional(), endTime: timeStr.optional(), personnel: z.array(z.string().min(1)).default([]),
-  songs: z.array(RehSong).default([]), notes: z.string().optional(),
+  songs: z.array(RehSong).default([]), agenda: z.array(agendaEntry).optional(), notes: z.string().optional(),
 };
 /** A location saved from the address autocomplete: always has coordinates (unlike an old name-only one). */
 const LocationIn = z.strictObject({ name: z.string().optional(), address: z.string().min(1), lat: z.number(), lng: z.number() });
@@ -550,13 +565,14 @@ const LocationIn = z.strictObject({ name: z.string().optional(), address: z.stri
 export const rehearsalsCreate = defineCommand({
   name: "rehearsals.create",
   roles: ["admin", "mcp"],
-  description: "Create a rehearsal: date, place, who's coming, the songs (with notes), projectId (the project its money goes on; an open one from context.now projects, default the default project). Recordings attach through files.attach with rehearsalId.",
+  description: "Create a rehearsal: date, place, who's coming, the songs (with notes), projectId (the project its money goes on; an open one from context.now projects, default the default project). Recordings attach through files.attach with rehearsalId. " + AGENDA_HELP,
   input: z.strictObject({ ...RehFields, projectId: z.string().min(1).optional(), files: z.array(AttachFile).default([]) }),
-  async run(ctx, { songs, files, projectId: pid, ...r }) {
+  async run(ctx, { songs, agenda, files, projectId: pid, ...r }) {
     const docs = await buildFileDocs(ctx, files, {}, "rehearsal");
     return run(ctx, async (w) => {
       const projectId = pid ? (await requireOpenProject(w, pid)).id : await defaultProjectIdFor(w, (await artistFor(w)).id);
-      const { id } = await w.create("rehearsals", { ...r, ...(projectId ? { projectId } : {}), songs: await resolveSongs(w, songs) });
+      const placed = placeAgenda(await resolveSongs(w, songs), agenda, undefined);
+      const { id } = await w.create("rehearsals", { ...r, ...(projectId ? { projectId } : {}), songs: placed.songs, ...(placed.agenda ? { agenda: placed.agenda } : {}) });
       const res = await writeFiles(w, docs.map((d) => ({ ...d, rehearsalId: id })));
       return { id, fileIds: res.ids };
     });
@@ -565,14 +581,14 @@ export const rehearsalsCreate = defineCommand({
 export const rehearsalsUpdate = defineCommand({
   name: "rehearsals.update",
   roles: ["admin", "mcp"],
-  description: "Edit a rehearsal (date, start/end time, location, personnel, songs run, notes, projectId). Changing projectId (an open project) moves the rehearsal's expenses and payouts to that project too.",
+  description: "Edit a rehearsal (date, start/end time, location, personnel, songs run, notes, projectId). Changing projectId (an open project) moves the rehearsal's expenses and payouts to that project too. " + AGENDA_HELP,
   input: z.strictObject({ id: z.string().min(1), patch: z.strictObject({
     date: dateStr.optional(), location: rehearsalLocation.nullable().optional(), venueId: z.string().min(1).nullable().optional(),
     startTime: timeStr.nullable().optional(), endTime: timeStr.nullable().optional(), personnel: z.array(z.string().min(1)).optional(),
-    songs: z.array(RehSong).optional(), notes: z.string().nullable().optional(), projectId: z.string().min(1).optional(),
+    songs: z.array(RehSong).optional(), agenda: z.array(agendaEntry).optional(), notes: z.string().nullable().optional(), projectId: z.string().min(1).optional(),
   }) }),
   run: (ctx, { id, patch }) => run(ctx, async (w) => {
-    const { songs, ...rest } = patch;
+    const { songs, agenda, ...rest } = patch;
     if (patch.projectId) {
       await requireOpenProject(w, patch.projectId);
       // The rehearsal and its money never disagree about the project.
@@ -582,7 +598,11 @@ export const rehearsalsUpdate = defineCommand({
         }
       }
     }
-    return w.update("rehearsals", id, { ...rest, ...(songs ? { songs: await resolveSongs(w, songs) } : {}) });
+    if (!songs && !agenda) return w.update("rehearsals", id, rest);
+    const cur = await w.get("rehearsals", id);
+    if (!cur || cur.deletedAt) throw new AppError("not_found", "Rehearsal not found", 404);
+    const placed = placeAgenda(songs ? await resolveSongs(w, songs) : (cur.songs ?? []) as RehSongDoc[], agenda, cur.agenda as AgendaEntry[] | undefined);
+    return w.update("rehearsals", id, { ...rest, songs: placed.songs, ...(placed.agenda !== undefined ? { agenda: placed.agenda } : {}) });
   }),
 });
 export const rehearsalsSetLocation = defineCommand({

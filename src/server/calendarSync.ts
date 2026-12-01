@@ -13,6 +13,7 @@ import type { CalEventInput } from "./integrations/calendar";
 import { fmtDuration } from "@/lib/duration";
 import { addDays, fmtTime, isOff, showAddress, showCity, showName, type ShowPlaceLike } from "@/lib/shows";
 import { showZone, zoneOf } from "./zone";
+import { agendaRows, type AgendaEntry } from "@/lib/rehearsalAgenda";
 
 export type CalendarKind = "shows" | "rehearsals";
 export interface Invitee { name: string; email: string }
@@ -83,8 +84,14 @@ function showEvent(show: Doc, artist: Doc | null, zone: string): Omit<CalEventIn
 /** A rehearsal's event, on the artist's clock (`zone`). */
 function rehearsalEvent(r: Doc, artist: Doc | null, zone: string): Omit<CalEventInput, "attendees"> {
   const loc = r.location as { name?: string; address?: string } | undefined;
-  const songs = (r.songs as { title: string; note?: string }[]).map((s) => `- ${s.title}${s.note ? ` (${s.note})` : ""}`);
-  const description = [r.notes as string | undefined, songs.length ? `Songs:\n${songs.join("\n")}` : undefined].filter(Boolean).join("\n\n");
+  const songs = r.songs as { songId: string; title: string; note?: string }[];
+  const agenda = r.agenda as AgendaEntry[] | undefined;
+  const lines = agendaRows(songs, agenda).map((x) => {
+    if (x.kind === "text") return `- ${x.text}`;
+    const s = songs.find((y) => y.songId === x.songId)!;
+    return `- ${s.title}${s.note ? ` (${s.note})` : ""}`;
+  });
+  const description = [r.notes as string | undefined, lines.length ? `${agenda?.length ? "Agenda" : "Songs"}:\n${lines.join("\n")}` : undefined].filter(Boolean).join("\n\n");
   return {
     title: `${artist?.name ? `${artist.name} rehearsal` : "Rehearsal"}${loc?.name ? ` at ${loc.name}` : ""}`, ...rehearsalTimes(r as unknown as Parameters<typeof rehearsalTimes>[0]),
     timeZone: zone, location: [loc?.name, loc?.address].filter((x, i, a) => x && a.indexOf(x) === i).join(", "), description,

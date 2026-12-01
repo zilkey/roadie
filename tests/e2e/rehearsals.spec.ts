@@ -205,6 +205,43 @@ test("an admin reorders a rehearsal's songs by dragging, and the order sticks", 
   await close();
 });
 
+/** The agenda mixes text items with songs: an admin adds an item, drags it between songs, edits it; a member reads it. Removes it after. */
+test("an admin adds an agenda item and drags it between the songs", async ({ browser }) => {
+  const item = `Warm up ${Date.now()}`;
+  const { page, close } = await as(browser, "rudy");
+  await openRehearsal(page, "Oct 29");
+  const rows = page.getByTestId("rehearsal-songs").locator(":scope > li");
+  const texts = () => rows.evaluateAll((els) => els.map((e) => (e.querySelector("[data-testid=reh-song-open], [data-testid=reh-item-text]")?.textContent ?? "").trim()));
+  await page.getByTestId("reh-item-input").fill(item);
+  await page.getByTestId("reh-item-add").click();
+  await expect.poll(texts).toEqual(["Kerosene", "Gold Hour", item]);
+  await expect(page.getByTestId("save-status")).toHaveText("Saved");
+
+  await page.getByTestId(`reh-item-row-${item}`).getByTestId("reh-item-grip").dragTo(page.getByTestId("reh-song-row-Gold Hour"));
+  await expect.poll(texts).toEqual(["Kerosene", item, "Gold Hour"]);
+  await expect(page.getByTestId("save-status")).toHaveText("Saved");
+  await page.reload();
+  await expect.poll(texts).toEqual(["Kerosene", item, "Gold Hour"]);
+
+  await page.getByTestId(`reh-item-row-${item}`).getByTestId("reh-item-text").click();
+  await page.getByTestId("reh-item-text-input").fill(`${item} and tune`);
+  await page.getByTestId("reh-item-text-input").press("Enter");
+  await expect(page.getByTestId(`reh-item-row-${item} and tune`)).toBeVisible();
+  await expect(page.getByTestId("save-status")).toHaveText("Saved");
+
+  const hugo = await as(browser, "hugo");
+  await openRehearsal(hugo.page, "Oct 29");
+  await expect(hugo.page.getByTestId(`reh-item-row-${item} and tune`)).toBeVisible();
+  await expect(hugo.page.getByTestId("reh-item-grip")).toHaveCount(0);
+  await expect(hugo.page.getByTestId("reh-item-remove")).toHaveCount(0);
+  await hugo.close();
+
+  await page.getByTestId(`reh-item-row-${item} and tune`).getByTestId("reh-item-remove").click();
+  await expect.poll(texts).toEqual(["Kerosene", "Gold Hour"]);
+  await expect(page.getByTestId("save-status")).toHaveText("Saved");
+  await close();
+});
+
 /** A song's note edits in place on the rehearsal for an admin (a member reads it); a typed trailing space stays while typing. */
 test("an admin edits a rehearsal song's note in place, and a member reads it", async ({ browser }) => {
   const note = `Tighten the bridge ${Date.now()}`;

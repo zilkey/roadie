@@ -3,6 +3,7 @@ import { defineCommand } from "./types";
 import { run, type Doc, type Writer } from "../db";
 import { AppError } from "../errors";
 import { liveTracks, renumber, tracksPath } from "./releases";
+import { agendaRows, entriesOf, isText, type AgendaEntry } from "@/lib/rehearsalAgenda";
 import { combineWriters, songWriters } from "@/lib/writers";
 
 /** Two notes joined, nothing doubled. */
@@ -122,7 +123,10 @@ export const songsMerge = defineCommand({
         const note = joinText(next[at].note, e.note, "; ");
         next[at] = { songId: keepId, title: final.title as string, ...(note ? { note } : {}) };
       }
-      await w.update("rehearsals", r.id, { songs: next });
+      // The agenda's text items keep their places: merged songs take the kept song's id (repeats drop in agendaRows), then reslot.
+      const agenda = r.agenda as AgendaEntry[] | undefined;
+      const placed = agenda ? entriesOf(agendaRows(next, agenda.map((e) => (isText(e) || !gone.has(e.songId) ? e : { songId: keepId })))) : undefined;
+      await w.update("rehearsals", r.id, { songs: next, ...(placed ? { agenda: placed } : {}) });
       moved.rehearsals++;
     }
 

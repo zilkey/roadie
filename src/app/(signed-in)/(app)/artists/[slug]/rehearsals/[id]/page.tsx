@@ -32,6 +32,7 @@ import { InlineValue } from "@/components/InlineValue";
 import { CalendarSend } from "@/components/CalendarSend";
 import { useDragReorder } from "@/lib/drag-reorder";
 import { move } from "@/lib/music";
+import { agendaRows, entriesOf, newItemId, type AgendaEntry } from "@/lib/rehearsalAgenda";
 
 export default function RehearsalPage() { return <Suspense><Page /></Suspense>; }
 
@@ -51,13 +52,16 @@ type Music = ReturnType<typeof useMusic>;
 type Row = Rehearsal & { id: string };
 
 /** Editable fields of an existing rehearsal (location is saved on its own, through rehearsals.setLocation). */
-interface RehForm { date: string; startTime: string; endTime: string; notes: string; personnel: string[]; ran: Record<string, string> }
+interface RehForm { date: string; startTime: string; endTime: string; notes: string; personnel: string[]; ran: Record<string, string>; agenda: AgendaEntry[] }
 
 const formOf = (r: Rehearsal): RehForm => ({
   date: r.date, startTime: r.startTime ?? "", endTime: r.endTime ?? "", notes: r.notes ?? "", personnel: r.personnel,
   ran: Object.fromEntries(r.songs.map((s) => [s.songId, s.note ?? ""])),
+  agenda: entriesOf(agendaRows(r.songs, r.agenda)),
 });
 const songList = (ran: Record<string, string>) => Object.entries(ran).map(([songId, note]) => ({ songId, ...(note.trim() ? { note: note.trim() } : {}) }));
+/** The rehearsal's songs in agenda order, with their notes. */
+const songsIn = (f: RehForm) => f.agenda.flatMap((e) => ("songId" in e ? [{ songId: e.songId, ...(f.ran[e.songId]?.trim() ? { note: f.ran[e.songId].trim() } : {}) }] : []));
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Fields only the next form state changed, as a rehearsals.update patch (null clears). */
@@ -68,7 +72,7 @@ function rehPatch(a: RehForm, b: RehForm): Record<string, unknown> {
   if (b.endTime !== a.endTime) p.endTime = b.endTime || null;
   if (b.notes !== a.notes) p.notes = b.notes.trim() || null;
   if (!sameJson(a.personnel, b.personnel)) p.personnel = b.personnel;
-  if (!sameJson(a.ran, b.ran)) p.songs = songList(b.ran);
+  if (!sameJson(a.ran, b.ran) || !sameJson(a.agenda, b.agenda)) { p.songs = songsIn(b); p.agenda = b.agenda; }
   return p;
 }
 
@@ -160,14 +164,14 @@ type CardKey = "when";
 
 /**
  * One column of cards, like the booking detail pages, with Info and Money tabs like a show. Info: When & where, Band members,
- * Songs, Notes, Recordings; Money: admins get the Money out card (MoneyOutCard, the same modals as the Money page, starting on this
+ * Agenda, Notes, Recordings; Money: admins get the Money out card (MoneyOutCard, the same modals as the Money page, starting on this
  * rehearsal), members the expenses card and a "+ Add an expense" link to the member expense page. When & where shows the rehearsal's
  * project (its projectId, else the default project); admins click it to pick another open project, which moves the rehearsal's money
  * (rehearsals.update). The location field lists places from earlier rehearsals before address suggestions
  * (RehearsalLocationField; a new address gets a Name). Everything autosaves; When & where's pencil opens it and Done closes it; Notes
- * edits in place (tap the text, leave it, saved). Songs has no
- * Edit: admins add from the search box, drag a row by its grip to reorder, remove with ×, and tap a song's note to edit it in place
- * (rehearsals.update, the whole list). A song's title opens its song page, whose Back returns here (?rehearsal=).
+ * edits in place (tap the text, leave it, saved). Agenda has no Edit: songs and text items ("Warm up") in any order. Admins add songs
+ * from the search box and items from the line under it, drag any row by its grip to put it anywhere, remove with ×, and tap a
+ * song's note or an item's text to edit it in place (rehearsals.update with songs and agenda; clearing an item's text removes it). A song's title opens its song page, whose Back returns here (?rehearsal=).
  */
 function ExistingRehearsal({ id, m, admin }: { id: string; m: Music; admin: boolean }) {
   const router = useRouter();
@@ -196,18 +200,30 @@ function ExistingRehearsal({ id, m, admin }: { id: string; m: Music; admin: bool
   const activeMusicians = m.musicians.filter((x) => x.active);
   const fullBand = activeMusicians.length > 0 && activeMusicians.every((x) => form.personnel.includes(x.id));
   const toggleMember = (mid: string) => change({ ...form, personnel: form.personnel.includes(mid) ? form.personnel.filter((i) => i !== mid) : [...form.personnel, mid] });
-  const addSong = (sid: string) => { change({ ...form, ran: { ...form.ran, [sid]: "" } }); flush(); };
-  const removeSong = (sid: string) => { const { [sid]: _gone, ...rest } = form.ran; change({ ...form, ran: rest }); flush(); };
+  const addSong = (sid: string) => { change({ ...form, ran: { ...form.ran, [sid]: "" }, agenda: [...form.agenda, { songId: sid }] }); flush(); };
+  const removeSong = (sid: string) => {
+    const { [sid]: _gone, ...rest } = form.ran;
+    change({ ...form, ran: rest, agenda: form.agenda.filter((e) => !("songId" in e && e.songId === sid)) }); flush();
+  };
+  const [itemText, setItemText] = useState("");
+  const addItem = (e: React.FormEvent) => {
+    e.preventDefault();
+    const text = itemText.trim();
+    if (!text) return;
+    change({ ...form, agenda: [...form.agenda, { id: newItemId(), text }] }); flush(); setItemText("");
+  };
+  const removeItem = (iid: string) => { change({ ...form, agenda: form.agenda.filter((e) => "songId" in e || e.id !== iid) }); flush(); };
   const timeLine = form.startTime && form.endTime ? `${fmtTime(form.startTime)} – ${fmtTime(form.endTime)}` : form.startTime ? fmtTime(form.startTime) : "";
-  const ranIds = Object.keys(form.ran);
-  /** Moves a song in the list (the order of `ran`'s keys is the rehearsal's song order) and saves it at once. */
-  const reorderSongs = (from: number, to: number) => {
-    const ids = move(ranIds, from, to);
-    if (ids === ranIds) return;
-    change({ ...form, ran: Object.fromEntries(ids.map((sid) => [sid, form.ran[sid]])) });
+  const ranIds = form.agenda.flatMap((e) => ("songId" in e ? [e.songId] : []));
+  /** Moves a song or text item on the agenda and saves it at once. */
+  const reorderAgenda = (from: number, to: number) => {
+    const next = move(form.agenda, from, to);
+    if (next === form.agenda) return;
+    change({ ...form, agenda: next });
     flush();
   };
-  const songDrag = useDragReorder(reorderSongs);
+  const songDrag = useDragReorder(reorderAgenda);
+  let songNo = 0;
 
   const projects = useCollection<Project>("projects");
   const openProjects = (projects.rows ?? []).filter((p) => p.status !== "closed" || p.id === existing.projectId);
@@ -295,16 +311,44 @@ function ExistingRehearsal({ id, m, admin }: { id: string; m: Music; admin: bool
           </ul>
         </DetailCard>
 
-        <DetailCard private title={<>Songs <span className="d-muted font-medium">· {ranIds.length}</span></>} testid="reh-songs-card"
+        <DetailCard private title={<>Agenda <span className="d-muted font-medium">· {ranIds.length} song{ranIds.length === 1 ? "" : "s"}</span></>} testid="reh-songs-card"
           headerExtra={admin ? <ImportSetlistDialog rehearsalId={existing.id} songCount={existing.songs.length} /> : undefined}>
           {admin && <SongSearch songs={m.songs} exclude={ranIds} onAdd={addSong} testid="reh-song-search" />}
-          {ranIds.length === 0 ? <div className="d-muted">No songs yet.{admin ? " Import a setlist or add songs above." : ""}</div> : (
+          {admin && (
+            <form className="flex gap-2" onSubmit={addItem}>
+              <input className="input flex-1" value={itemText} onChange={(e) => setItemText(e.target.value)} maxLength={500}
+                placeholder="Add an item: warm up, talk about the next show…" aria-label="New agenda item" data-testid="reh-item-input" />
+              <button className="btn ghost" disabled={!itemText.trim()} data-testid="reh-item-add">Add</button>
+            </form>
+          )}
+          {form.agenda.length === 0 ? <div className="d-muted">Nothing on the agenda yet.{admin ? " Import a setlist, or add songs and items above." : ""}</div> : (
             <ol className="m-0 grid list-none p-0" data-testid="rehearsal-songs">
-              {ranIds.map((sid, i) => (
-                <li key={sid} className="d-row !flex-nowrap" data-testid={`reh-song-row-${titleOf(m, sid, existing.songs)}`} {...(admin ? songDrag.row(i) : {})}>
+              {form.agenda.map((e, i) => {
+                if (!("songId" in e)) return (
+                  <li key={`t:${e.id}`} className="d-row !flex-nowrap" data-testid={`reh-item-row-${e.text}`} {...(admin ? songDrag.row(i) : {})}>
+                    {admin && <span {...songDrag.handle(i)} className="flex min-h-[44px] shrink-0 cursor-grab select-none items-center px-1 d-muted" aria-hidden title="Drag to reorder" data-testid="reh-item-grip">⋮⋮</span>}
+                    <span className="flex min-h-[44px] min-w-0 flex-1 items-center gap-3">
+                      <span className="w-5 shrink-0 text-sm d-muted" aria-hidden>•</span>
+                      {admin ? (
+                        <InlineValue testid="reh-item-text" label="Agenda item" kind="text" value={e.text} canEdit className="min-w-0 italic"
+                          onSave={async (next) => {
+                            const text = next.trim();
+                            if (!text) { removeItem(e.id); return true; }
+                            change({ ...form, agenda: form.agenda.map((x) => ("songId" in x || x.id !== e.id ? x : { ...x, text })) }); await as.flush(); return true;
+                          }} />
+                      ) : <span className="min-w-0 whitespace-pre-wrap italic" data-testid="reh-item-text">{e.text}</span>}
+                    </span>
+                    {admin && <button type="button" aria-label={`Remove ${e.text}`} className="min-h-[44px] min-w-[44px] shrink-0 border-0 bg-transparent text-lg s" disabled={busy}
+                      onClick={() => removeItem(e.id)} data-testid="reh-item-remove">×</button>}
+                  </li>
+                );
+                const sid = e.songId;
+                songNo += 1;
+                return (
+                <li key={`s:${sid}`} className="d-row !flex-nowrap" data-testid={`reh-song-row-${titleOf(m, sid, existing.songs)}`} {...(admin ? songDrag.row(i) : {})}>
                   {admin && <span {...songDrag.handle(i)} className="flex min-h-[44px] shrink-0 cursor-grab select-none items-center px-1 d-muted" aria-hidden title="Drag to reorder" data-testid="reh-song-grip">⋮⋮</span>}
                   <span className="flex min-h-[44px] min-w-0 flex-1 items-center gap-3">
-                    <span className="w-5 shrink-0 text-sm d-muted">{i + 1}</span>
+                    <span className="w-5 shrink-0 text-sm d-muted">{songNo}</span>
                     <span className="grid min-w-0 flex-1 justify-items-start">
                       <Link href={`/songs/${sid}?rehearsal=${existing.id}`} className="max-w-full truncate font-semibold" data-testid="reh-song-open">{titleOf(m, sid, existing.songs)}</Link>
                       {admin ? (
@@ -318,7 +362,8 @@ function ExistingRehearsal({ id, m, admin }: { id: string; m: Music; admin: bool
                   {admin && <button type="button" aria-label={`Remove ${titleOf(m, sid, existing.songs)}`} className="min-h-[44px] min-w-[44px] shrink-0 border-0 bg-transparent text-lg s" disabled={busy}
                     onClick={() => removeSong(sid)} data-testid="reh-song-remove">×</button>}
                 </li>
-              ))}
+                );
+              })}
             </ol>
           )}
           {existing.fromSetlistId && (
