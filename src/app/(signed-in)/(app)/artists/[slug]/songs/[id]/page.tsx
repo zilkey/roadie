@@ -2,10 +2,11 @@
 import { Metronome } from "@/components/music/Metronome";
 import { BackLink } from "@/components/BackLink";
 import { fmtInstant } from "@/lib/timezone";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
+import { fmtLong } from "@/lib/shows";
 import Link, { useArtist, useArtistRouter as useRouter, useZone } from "@/lib/artist";
 import { Menu } from "@/components/Menu";
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { SaveStatus } from "@/components/SaveStatus";
 import { InlineValue } from "@/components/InlineValue";
 import { celebrateSong } from "@/components/Celebrate";
@@ -26,7 +27,9 @@ import { trackHref } from "@/components/releases/common";
 import { ChecklistSidebar } from "@/components/shows/checklists/ChecklistSidebar";
 import type { Artist, Release, ReleaseTrack, Song } from "@/schema";
 
-export default function SongPage() {
+export default function SongPage() { return <Suspense><Page /></Suspense>; }
+
+function Page() {
   const { id } = useParams<{ id: string }>();
   const m = useMusic();
   const router = useRouter();
@@ -130,6 +133,8 @@ function FileLine({ file, m, admin }: { file: FileRow; m: ReturnType<typeof useM
 function SongView({ song, m }: { song: SongRow; m: ReturnType<typeof useMusic> }) {
   const admin = useProfile().role === "admin";
   const router = useRouter();
+  const rehId = useSearchParams().get("rehearsal");
+  const fromReh = rehId ? m.rehearsals.find((r) => r.id === rehId) : undefined;
   const { call, error, busy } = useCommand();
   // Existing record = autosave: each field is a patch through songs.update, "Saved" + Undo toast after.
   const as = useAutosave({ command: "songs.update", id: song.id, rev: song.rev, title: song.title });
@@ -175,6 +180,8 @@ function SongView({ song, m }: { song: SongRow; m: ReturnType<typeof useMusic> }
   const last = lastRehearsed(m.rehearsals)[song.id];
   const zone = useZone();
   const today = todayStr(zone);
+  const takeReh = (fromReh?.songs.some((x) => x.songId === song.id) ? fromReh : undefined)
+    ?? m.rehearsals.filter((r) => r.date <= today && r.songs.some((x) => x.songId === song.id)).sort((a, b) => b.date.localeCompare(a.date))[0];
   const checked = files.map((f) => f.checkedAt as unknown as { toMillis?(): number }).filter((c) => c?.toMillis).map((c) => c.toMillis!());
   const lastCheck = checked.length ? fmtInstant(Math.min(...checked), zone) : null;
 
@@ -191,7 +198,10 @@ function SongView({ song, m }: { song: SongRow; m: ReturnType<typeof useMusic> }
   return (
     <div className="sg-page !max-w-none" data-testid="song-page">
       <PageTitle
-        back={<BackLink mode="back" href={song.status === "writing" ? "/songs?seg=writing" : "/songs"} label="All songs" />}
+        back={fromReh
+          // Opened from a rehearsal's song list (?rehearsal=): Back names that rehearsal and goes to it.
+          ? <BackLink href={`/rehearsals/${fromReh.id}`} label={`Rehearsal · ${fmtLong(fromReh.date)}`} />
+          : <BackLink mode="back" href={song.status === "writing" ? "/songs?seg=writing" : "/songs"} label="All songs" />}
         title={song.title}
         pill={<>
           {/* The status reads beside the title for everyone; admins change it from More. */}
@@ -269,9 +279,10 @@ function SongView({ song, m }: { song: SongRow; m: ReturnType<typeof useMusic> }
           {admin && (
             <div className="flex flex-wrap items-start gap-2">
               {/* Upload ▾ Demo or Chart: a demo goes to the Demos folder, a chart to the Charts folder, and a Writing song's
-                  uploads both to the Songwriting folder. The route picks the folder from the kind and the song's status. */}
+                  uploads both to the Songwriting folder. The route picks the folder from the kind and the song's status.
+                  Rehearsal take goes to the rehearsal's recording route (its "{date} Rehearsal" folder) and attaches to both. */}
               <UploadMenu key={song.status === "writing" ? "writing" : "song"} url={`/api/songs/${encodeURIComponent(song.id)}/upload`} testid="song-upload"
-                tooBig="Trim it, or put it in Drive yourself and add it from Drive." choices={uploadChoices(song.status === "writing", artistDoc)} />
+                tooBig="Trim it, or put it in Drive yourself and add it from Drive." choices={[...uploadChoices(song.status === "writing", artistDoc), ...(takeReh ? [takeChoice(song.id, takeReh)] : [])]} />
               <button className="btn outline" onClick={() => { setAdding(!adding); setLinking(false); }} data-testid="add-from-drive">{adding ? "Cancel" : "+ From Drive"}</button>
               <button className="btn outline" onClick={() => { setLinking(!linking); setAdding(false); }} data-testid="add-link">{linking ? "Cancel" : "+ Link"}</button>
             </div>
@@ -332,6 +343,17 @@ const CHART_ACCEPT = [".pdf", ".doc", ".docx", ".odt", ".rtf", ".txt", ".pages",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "image/*"].join(",");
 
 /** Upload ▾'s Demo and Chart, each off until its folder is chosen (a Writing song's both wait on the Songwriting folder). */
+/**
+ * Upload ▾ Rehearsal take: to the rehearsal the page was opened from, else the latest one up to today that ran this song (only
+ * offered when there is one). The recording route makes the rehearsal's folder (and the recordings folder) if needed.
+ */
+function takeChoice(songId: string, r: { id: string; date: string }): UploadChoice {
+  return {
+    key: "take", label: `Rehearsal take · ${fmtLong(r.date)}`, accept: "audio/*,video/*", fields: { songId },
+    url: `/api/rehearsals/${encodeURIComponent(r.id)}/recording`, disabled: false, hint: "", needsFolder: null,
+  };
+}
+
 function uploadChoices(writing: boolean, artist: Partial<Artist> | null | undefined): UploadChoice[] {
   const choice = (key: "demo" | "chart", label: string, accept: string, folder: string, set: boolean): UploadChoice => ({
     key, label, accept, fields: { kind: key }, disabled: !set, hint: `Choose the ${folder} folder on Settings > Google`,

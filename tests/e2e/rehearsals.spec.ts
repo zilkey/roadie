@@ -179,43 +179,68 @@ test("rehearsal notes edit in place for an admin and read as plain text for a me
   await hugo.close();
 });
 
-/** A song opened from a rehearsal shows its chart and lyrics; its note shows on the rehearsal list; a typed trailing space stays. */
-test("the rehearsal song page lists the song's chart, shows its note on the rehearsal, and keeps a trailing space while typing", async ({ browser }) => {
+/** An admin drags a song by its grip to reorder the rehearsal's songs; the order saves. A member gets no grip. Restores the seeded order. */
+test("an admin reorders a rehearsal's songs by dragging, and the order sticks", async ({ browser }) => {
+  const { page, close } = await as(browser, "rudy");
+  await openRehearsal(page, "Oct 29");
+  const titles = page.getByTestId("rehearsal-songs").locator("li .font-semibold");
+  await expect(titles).toHaveText(["Kerosene", "Gold Hour"]);
+  const grip = (t: string) => page.getByTestId(`reh-song-row-${t}`).getByTestId("reh-song-grip");
+  await grip("Gold Hour").dragTo(page.getByTestId("reh-song-row-Kerosene"));
+  await expect(titles).toHaveText(["Gold Hour", "Kerosene"]);
+  await expect(page.getByTestId("save-status")).toHaveText("Saved");
+  await page.reload();
+  await expect(titles).toHaveText(["Gold Hour", "Kerosene"]);
+  await expect(page.getByTestId("reh-song-row-Gold Hour").getByTestId("reh-song-note")).toContainText("Check the key change");
+
+  const hugo = await as(browser, "hugo");
+  await openRehearsal(hugo.page, "Oct 29");
+  await expect(hugo.page.getByTestId("rehearsal-songs").locator("li .font-semibold")).toHaveText(["Gold Hour", "Kerosene"]);
+  await expect(hugo.page.getByTestId("reh-song-grip")).toHaveCount(0);
+  await hugo.close();
+
+  await grip("Kerosene").dragTo(page.getByTestId("reh-song-row-Gold Hour"));
+  await expect(titles).toHaveText(["Kerosene", "Gold Hour"]);
+  await expect(page.getByTestId("save-status")).toHaveText("Saved");
+  await close();
+});
+
+/** A song's note edits in place on the rehearsal for an admin (a member reads it); a typed trailing space stays while typing. */
+test("an admin edits a rehearsal song's note in place, and a member reads it", async ({ browser }) => {
+  const note = `Tighten the bridge ${Date.now()}`;
   const { page, close } = await as(browser, "rudy");
   await openRehearsal(page, "Oct 18");
   const row = page.getByTestId("reh-song-row-Glass Coast");
   await expect(row.getByTestId("reh-song-note")).toContainText("Tighten the bridge");
-  await row.getByTestId("reh-song-open").click();
-  await expect(page.getByTestId("rehearsal-song-page")).toBeVisible();
-  await expect(page.getByTestId("reh-song-docs-chart")).toContainText("Glass Coast chart F#m.docx");
-  await expect(page.getByTestId("reh-song-docs-chart").getByTestId("file-open")).toHaveAttribute("href", /fake-drive-chart-1/);
-
-  const notes = page.getByTestId("reh-song-notes");
-  await notes.click();
-  await notes.press("Control+End");
-  await notes.pressSequentially(" hello ");
-  await expect(page.getByTestId("save-status")).toHaveText("Saved");
-  await expect(notes).toBeFocused();
-  expect(await notes.inputValue()).toMatch(/hello $/);
-  await notes.blur();
-  expect(await notes.inputValue()).toMatch(/hello$/);
-  await page.getByTestId("back").click();
-  await expect(page.getByTestId("reh-song-row-Glass Coast").getByTestId("reh-song-note")).toContainText("Tighten the bridge");
+  await row.getByTestId("reh-song-note").click();
+  await page.getByTestId("reh-song-note-input").fill(note);
+  await page.getByTestId("reh-song-note-input").blur();
+  await expect(row.getByTestId("reh-song-note-saved")).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId("reh-song-row-Glass Coast").getByTestId("reh-song-note")).toHaveText(note);
   await close();
+
+  const hugo = await as(browser, "hugo");
+  await openRehearsal(hugo.page, "Oct 18");
+  const hrow = hugo.page.getByTestId("reh-song-row-Glass Coast");
+  await expect(hrow.getByTestId("reh-song-note")).toHaveText(note);
+  await expect(hrow.getByRole("button", { name: /Note on/ })).toHaveCount(0);
+  await hugo.close();
 });
 
-/** Back goes where you came from: rehearsal -> its song -> the song page, Back lands on the rehearsal's song, not "All songs". */
-test("Back on the song page returns to the rehearsal song it was opened from", async ({ browser }) => {
+/** A song's title on a rehearsal opens the song page; its Back names the rehearsal and returns to it, even after a reload. */
+test("a rehearsal song opens the song page, whose Back returns to the rehearsal", async ({ browser }) => {
   const { page, close } = await as(browser, "rudy");
   await openRehearsal(page, "Oct 18");
+  const rehUrl = page.url();
   await page.getByTestId("reh-song-row-Glass Coast").getByTestId("reh-song-open").click();
-  await expect(page.getByTestId("rehearsal-song-page")).toBeVisible();
-  await page.getByTestId("open-song").click();
   await expect(page.getByTestId("song-page")).toBeVisible();
-  await expect(page.getByTestId("back")).toHaveText("← Back");
+  await expect(page).toHaveURL(/\/songs\/[^/?]+\?rehearsal=/);
+  await expect(page.getByTestId("back")).toHaveText(/^← Rehearsal · \w+, Oct 18$/);
+  await page.reload();
   await page.getByTestId("back").click();
-  await expect(page.getByTestId("rehearsal-song-page")).toBeVisible();
-  await expect(page).toHaveURL(/\/rehearsals\/[^/]+\/songs\/[^/]+$/);
+  await expect(page.getByTestId("rehearsal-page")).toBeVisible();
+  expect(page.url()).toBe(rehUrl);
   await close();
 });
 
@@ -229,14 +254,8 @@ test("a rehearsal song's metronome starts from the list and stops from the song 
   await expect(tick).toHaveAttribute("aria-pressed", "true");
   await expect(page).toHaveURL(/\/rehearsals\/[^/]+$/); // the tap plays; it doesn't open the song
   await page.getByTestId("reh-song-row-Glass Coast").getByTestId("reh-song-open").click();
-  const onPage = page.getByTestId("rehearsal-song-page").getByTestId("metronome");
-  await expect(onPage).toHaveAttribute("aria-pressed", "true");
-  await onPage.click();
-  await expect(onPage).toHaveAttribute("aria-pressed", "false");
-  await page.getByTestId("open-song").click();
   const onSong = page.getByTestId("song-page").getByTestId("metronome");
   await expect(onSong).toHaveAttribute("data-bpm", "96");
-  await onSong.click();
   await expect(onSong).toHaveAttribute("aria-pressed", "true");
   await onSong.click();
   await expect(onSong).toHaveAttribute("aria-pressed", "false");

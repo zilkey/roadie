@@ -22,7 +22,7 @@ function useUpload<T>({ url, tooBig, check, onUploaded }: UploadOpts<T>) {
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
 
-  async function upload(file: File, fields: Record<string, string>, reset: () => void) {
+  async function upload(file: File, fields: Record<string, string>, reset: () => void, to = url) {
     setError(null); setDone(null);
     if (file.size > MAX_BYTES) { setError(`${file.name} is over 32 MB. ${tooBig}`); reset(); return; }
     const refused = check?.(file);
@@ -36,7 +36,7 @@ function useUpload<T>({ url, tooBig, check, onUploaded }: UploadOpts<T>) {
     setPct(0);
     // XHR rather than fetch: fetch can't report upload progress, and a recording takes a while on a phone.
     const xhr = new XMLHttpRequest();
-    xhr.open("POST", url);
+    xhr.open("POST", to);
     xhr.setRequestHeader("authorization", `Bearer ${token}`);
     for (const [k, v] of Object.entries(artistHeaders())) xhr.setRequestHeader(k, v);
     xhr.upload.onprogress = (e) => { if (e.lengthComputable) setPct(Math.round((e.loaded / e.total) * 100)); };
@@ -82,6 +82,8 @@ export function Upload<T = unknown>({ url, fields = {}, label, accept, testid, d
 
 export interface UploadChoice {
   key: string; label: string; accept: string; fields: Record<string, string>;
+  /** Where this choice uploads, when not the menu's `url` (e.g. a rehearsal take goes to the rehearsal's recording route). */
+  url?: string;
   /** Off until its folder is chosen: `needsFolder` says why under the button, `hint` on the menu item. */
   disabled: boolean; needsFolder: ReactNode; hint: string;
 }
@@ -103,7 +105,7 @@ export function UploadMenu<T = unknown>({ url, choices, testid, tooBig, check, o
         items={choices.map((c) => ({ key: c.key, label: c.label, disabled: c.disabled || busy, hint: c.hint, onSelect: () => inputs.current[c.key]?.click() }))} />
       {choices.map((c) => (
         <input key={c.key} ref={(el) => { inputs.current[c.key] = el; }} type="file" accept={c.accept} className="sr-only" disabled={c.disabled || busy} data-testid={`${testid}-${c.key}-input`}
-          onChange={(e) => { const el = e.target; const f = el.files?.[0]; if (f) void upload(f, c.fields, () => { el.value = ""; }); }} />
+          onChange={(e) => { const el = e.target; const f = el.files?.[0]; if (f) void upload(f, c.fields, () => { el.value = ""; }, c.url ?? url); }} />
       ))}
       {off.map((c) => <span key={c.key} className="s text-sm" data-testid={`${testid}-${c.key}-needs-folder`}>{c.needsFolder}</span>)}
       {done && <span className="s text-sm" role="status" data-testid={`${testid}-done`}>{done}</span>}

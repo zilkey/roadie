@@ -324,17 +324,26 @@ test("create a rehearsal, add songs from the search, attach the recording from D
   await expect(page.getByTestId("rehearsal-files")).toContainText("Rehearsal video Ruby Hill ending.mp4");
   await expect(page.getByTestId("reh-songs-card").getByText("Edit", { exact: true })).toHaveCount(0);
 
-  // a song's chevron opens it at this rehearsal: notes autosave and show on the rehearsal, a recording uploads to Drive
-  await page.getByTestId("reh-song-row-Low Light").getByTestId("reh-song-open").click();
-  await expect(page).toHaveURL(/\/rehearsals\/[^/]+\/songs\/[^/]+$/);
-  await expect(page.getByTestId("reh-song-notes")).toHaveValue("Ending is loose");
-  await page.getByTestId("reh-song-notes").fill("Ending is loose\nTry a ritard into the last chorus");
-  await expect(page.getByTestId("save-status")).toHaveText("Saved");
-  await page.getByTestId("reh-song-upload-input").setInputFiles({ name: "New Recording 4.m4a", mimeType: "audio/mp4", buffer: Buffer.from("not really audio") });
-  await expect(page.getByTestId("reh-song-upload-done")).toContainText("2026-10-20 Rehearsal");
-  await expect(page.getByTestId("reh-song-files")).toContainText("Low Light - 2026-10-20 Rehearsal.m4a");
-  await page.getByTestId("back").click();
+  // a song's note edits in place on the rehearsal; its title opens the song page, whose Back returns to the rehearsal
+  const low = page.getByTestId("reh-song-row-Low Light");
+  await expect(low.getByTestId("reh-song-note")).toHaveText("Ending is loose");
+  await low.getByTestId("reh-song-note").click();
+  await page.getByTestId("reh-song-note-input").fill("Ending is loose\nTry a ritard into the last chorus");
+  await page.getByTestId("reh-song-note-input").blur();
+  await expect(low.getByTestId("reh-song-note-saved")).toBeVisible();
+  await page.reload();
   await expect(page.getByTestId("rehearsal-songs")).toContainText("Try a ritard");
+  await page.getByTestId("reh-song-row-Low Light").getByTestId("reh-song-open").click();
+  await expect(page.getByTestId("song-page")).toBeVisible();
+  await expect(page.getByTestId("back")).toHaveText(/^← Rehearsal · \w+, Oct 20$/);
+  // Upload ▾ Rehearsal take puts a take of this song in the rehearsal's Drive folder and on both the song and the rehearsal
+  await page.getByTestId("song-upload-actions").click();
+  await expect(page.getByTestId("song-upload-menu").getByRole("menuitem", { name: /Rehearsal take · \w+, Oct 20/ })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByTestId("song-upload-take-input").setInputFiles({ name: "New Recording 4.m4a", mimeType: "audio/mp4", buffer: Buffer.from("not really audio") });
+  await expect(page.getByTestId("song-upload-done")).toContainText("2026-10-20 Rehearsal");
+  await page.getByTestId("back").click();
+  await expect(page.getByTestId("rehearsal-page")).toBeVisible();
   await expect(page.getByTestId("rehearsal-files")).toContainText("Low Light - 2026-10-20 Rehearsal.m4a");
 
   // a voice memo shared into the rehearsal's Drive folder by hand shows up under Check Drive folder; attaching it to a song names it like an upload
@@ -385,7 +394,7 @@ test("create a rehearsal, add songs from the search, attach the recording from D
   await page.getByTestId("reh-song-row-Ruby Hill").getByTestId("reh-song-remove").click();
   await expect(page.getByTestId("reh-song-row-Ruby Hill")).toHaveCount(0);
 
-  // "last rehearsed" now reflects it, and the upload is in the song's files
+  // "last rehearsed" now reflects it, and the attached memo is in the song's files
   await page.goto(A("/songs"));
   await page.getByTestId("songs-filter").fill("low light");
   await page.getByTestId("songs-list").getByText("Low Light").first().click();

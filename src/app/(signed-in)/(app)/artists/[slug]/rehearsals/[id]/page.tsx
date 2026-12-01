@@ -30,6 +30,8 @@ import { DetailCard, DetailPage, KV, useSingleEdit } from "@/components/booking/
 import { SongSearch } from "@/components/music/SongSearch";
 import { InlineValue } from "@/components/InlineValue";
 import { CalendarSend } from "@/components/CalendarSend";
+import { useDragReorder } from "@/lib/drag-reorder";
+import { move } from "@/lib/music";
 
 export default function RehearsalPage() { return <Suspense><Page /></Suspense>; }
 
@@ -164,7 +166,8 @@ type CardKey = "when";
  * (rehearsals.update). The location field lists places from earlier rehearsals before address suggestions
  * (RehearsalLocationField; a new address gets a Name). Everything autosaves; When & where's pencil opens it and Done closes it; Notes
  * edits in place (tap the text, leave it, saved). Songs has no
- * Edit: admins add from the search box and remove with ×; each song's chevron opens its notes and recordings for this rehearsal.
+ * Edit: admins add from the search box, drag a row by its grip to reorder, remove with ×, and tap a song's note to edit it in place
+ * (rehearsals.update, the whole list). A song's title opens its song page, whose Back returns here (?rehearsal=).
  */
 function ExistingRehearsal({ id, m, admin }: { id: string; m: Music; admin: boolean }) {
   const router = useRouter();
@@ -197,6 +200,14 @@ function ExistingRehearsal({ id, m, admin }: { id: string; m: Music; admin: bool
   const removeSong = (sid: string) => { const { [sid]: _gone, ...rest } = form.ran; change({ ...form, ran: rest }); flush(); };
   const timeLine = form.startTime && form.endTime ? `${fmtTime(form.startTime)} – ${fmtTime(form.endTime)}` : form.startTime ? fmtTime(form.startTime) : "";
   const ranIds = Object.keys(form.ran);
+  /** Moves a song in the list (the order of `ran`'s keys is the rehearsal's song order) and saves it at once. */
+  const reorderSongs = (from: number, to: number) => {
+    const ids = move(ranIds, from, to);
+    if (ids === ranIds) return;
+    change({ ...form, ran: Object.fromEntries(ids.map((sid) => [sid, form.ran[sid]])) });
+    flush();
+  };
+  const songDrag = useDragReorder(reorderSongs);
 
   const projects = useCollection<Project>("projects");
   const openProjects = (projects.rows ?? []).filter((p) => p.status !== "closed" || p.id === existing.projectId);
@@ -290,15 +301,19 @@ function ExistingRehearsal({ id, m, admin }: { id: string; m: Music; admin: bool
           {ranIds.length === 0 ? <div className="d-muted">No songs yet.{admin ? " Import a setlist or add songs above." : ""}</div> : (
             <ol className="m-0 grid list-none p-0" data-testid="rehearsal-songs">
               {ranIds.map((sid, i) => (
-                <li key={sid} className="d-row !flex-nowrap" data-testid={`reh-song-row-${titleOf(m, sid, existing.songs)}`}>
-                  <Link href={`/rehearsals/${existing.id}/songs/${sid}`} className="flex min-h-[44px] min-w-0 flex-1 items-center gap-3" data-testid="reh-song-open">
+                <li key={sid} className="d-row !flex-nowrap" data-testid={`reh-song-row-${titleOf(m, sid, existing.songs)}`} {...(admin ? songDrag.row(i) : {})}>
+                  {admin && <span {...songDrag.handle(i)} className="flex min-h-[44px] shrink-0 cursor-grab select-none items-center px-1 d-muted" aria-hidden title="Drag to reorder" data-testid="reh-song-grip">⋮⋮</span>}
+                  <span className="flex min-h-[44px] min-w-0 flex-1 items-center gap-3">
                     <span className="w-5 shrink-0 text-sm d-muted">{i + 1}</span>
-                    <span className="grid min-w-0 flex-1">
-                      <span className="truncate font-semibold">{titleOf(m, sid, existing.songs)}</span>
-                      {form.ran[sid] && <span className="whitespace-pre-wrap text-sm d-muted" data-testid="reh-song-note">{form.ran[sid]}</span>}
+                    <span className="grid min-w-0 flex-1 justify-items-start">
+                      <Link href={`/songs/${sid}?rehearsal=${existing.id}`} className="max-w-full truncate font-semibold" data-testid="reh-song-open">{titleOf(m, sid, existing.songs)}</Link>
+                      {admin ? (
+                        <InlineValue testid="reh-song-note" label={`Note on ${titleOf(m, sid, existing.songs)}`} kind="textarea" value={form.ran[sid] ?? ""} canEdit
+                          emptyLabel="Add a note" className="text-sm d-muted"
+                          onSave={async (next) => { change({ ...form, ran: { ...form.ran, [sid]: next } }); await as.flush(); return true; }} />
+                      ) : form.ran[sid] && <span className="whitespace-pre-wrap text-sm d-muted" data-testid="reh-song-note">{form.ran[sid]}</span>}
                     </span>
-                    <span aria-hidden className="shrink-0 text-xl d-muted">›</span>
-                  </Link>
+                  </span>
                   <Metronome id={sid} bpm={m.songs.find((s) => s.id === sid)?.bpm} title={titleOf(m, sid, existing.songs)} />
                   {admin && <button type="button" aria-label={`Remove ${titleOf(m, sid, existing.songs)}`} className="min-h-[44px] min-w-[44px] shrink-0 border-0 bg-transparent text-lg s" disabled={busy}
                     onClick={() => removeSong(sid)} data-testid="reh-song-remove">×</button>}

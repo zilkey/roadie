@@ -81,22 +81,6 @@ test("Full screen shows the lyrics over the whole page, with bigger text that st
   await close();
 });
 
-test("the rehearsal song page shows the lyrics at the bottom too", async ({ browser }) => {
-  const { page, close } = await as(browser, "rudy");
-  await page.goto(A("/rehearsals"));
-  await page.getByTestId("rehearsals-list").getByText("Oct 18").first().click();
-  await page.getByTestId("reh-song-row-Glass Coast").getByTestId("reh-song-open").click();
-  await expect(page.getByTestId("rehearsal-song-page")).toBeVisible();
-  const card = page.getByTestId("doc-card");
-  await expect(card).toHaveCount(1);
-  await expect(card).toContainText("Glass Coast lyrics");
-  await expect(card.getByTestId("doc-text")).toContainText("Oh the glass coast, the glass coast");
-  await expect(page.locator(".d-card").last()).toHaveAttribute("data-testid", "doc-card");
-  // the chart is listed as a link, not read inline
-  await expect(page.getByTestId("reh-song-docs-chart")).toContainText("Glass Coast chart F#m.docx");
-  await close();
-});
-
 test("a doc the band account can't read says so with Share with band and Open in Drive", async ({ browser }) => {
   const { page, close } = await as(browser, "rudy");
   // noAccess hides the file from GET, so take its text from the test hook (an empty body changes nothing).
