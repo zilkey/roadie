@@ -7,8 +7,9 @@ import { CATEGORY_LABEL, defaultProject, formatCents, owesBack, parseDollars, pr
 import { roleIn, type Expense, type Project, type User } from "@/schema";
 import Link, { useArtist } from "@/lib/artist";
 import { EditableCard, UnfinishedPlaceholder, useCardEdit } from "@/components/shows/page/kit";
+import { fileIdOf } from "@/lib/receipts";
+import { ReceiptPhoto } from "@/components/money/ReceiptPhoto";
 
-const fileIdOf = (url: string) => /\/d\/([\w-]+)/.exec(url)?.[1] ?? /[?&]id=([\w-]+)/.exec(url)?.[1] ?? url.replace(/\W+/g, "").slice(-24);
 const shortDate = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
 interface Line { key: string; id?: string; what: string; amount: string; userId: string; payBack: boolean; link: string; showLink: boolean; receipt?: { driveFileId: string; url: string } }
@@ -119,7 +120,10 @@ export function ExpensesCardFor({ target, admin }: { target: ExpenseTarget; admi
                   {l.receipt && !l.showLink ? <a href={l.receipt.url} target="_blank" rel="noreferrer" data-testid="expense-receipt">Receipt ↗</a>
                     : locked ? null
                     : l.showLink ? <input className="input" style={{ maxWidth: 320 }} aria-label="Receipt link" placeholder="Paste a Google Drive link" value={l.link} onChange={(ev) => set(l.key, { link: ev.target.value })} data-testid="expense-link" />
-                    : <button type="button" className="btn outline sm" onClick={() => set(l.key, { showLink: true })} data-testid="expense-attach">Attach receipt</button>}
+                    : <>
+                      <ReceiptPhoto small label="Receipt photo" to={l.what.trim()} testid="expense-photo" onUploaded={(r) => set(l.key, { receipt: { driveFileId: r.driveFileId, url: r.url } })} />
+                      <button type="button" className="btn outline sm" onClick={() => set(l.key, { showLink: true })} data-testid="expense-attach">Attach receipt</button>
+                    </>}
                 </div>
               </div>
             );

@@ -12,6 +12,7 @@ const UPLOAD_ROUTES = [
   "/api/rehearsals/warm/recording",
   "/api/releases/warm/files",
   "/api/shows/warm/posters",
+  "/api/receipts",
   "/api/posts/upload",
   "/api/assistant/transcribe",
   "/api/assistant/read-image",

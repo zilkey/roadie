@@ -17,7 +17,7 @@ interface UploadOpts<T> {
 }
 
 /** Send one file to `url` (multipart: `fields` plus `file`) with progress; the route answers with the Drive folder it landed in. */
-function useUpload<T>({ url, tooBig, check, onUploaded }: UploadOpts<T>) {
+export function useUpload<T>({ url, tooBig, check, onUploaded }: UploadOpts<T>) {
   const [pct, setPct] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);

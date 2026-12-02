@@ -16,10 +16,11 @@ import { defaultProject, dollarsToCents, EXPENSE_LABEL, canFileTo, fileableProje
 import { fmtLong, isOff, showName } from "@/lib/shows";
 import { useTourEntries } from "@/components/tours/money";
 import type { Release, Project, Rehearsal, Show, Tour, User } from "@/schema";
+import { fileIdOf } from "@/lib/receipts";
+import { ReceiptPhoto } from "@/components/money/ReceiptPhoto";
 
 interface Hit { driveFileId: string; name: string; url: string }
 const CATEGORIES = Object.entries(EXPENSE_LABEL) as [string, string][];
-const fileIdOf = (url: string) => /\/d\/([\w-]+)/.exec(url)?.[1] ?? /[?&]id=([\w-]+)/.exec(url)?.[1] ?? url.replace(/\W+/g, "").slice(-24);
 
 /**
  * The member expense page ("Add an expense"): a bandmate logs something they paid for. Admins log money through Money out;
@@ -27,7 +28,7 @@ const fileIdOf = (url: string) => /\/d\/([\w-]+)/.exec(url)?.[1] ?? /[?&]id=([\w
  * show or a drive, else gear). Gas uses the shared gas section with the driver fixed to the signed-in person (From their saved home,
  * or typed with "Save as my home"; To the rehearsal's location or the show's venue) and is always paid back; other
  * categories keep "The band should pay me back". ?rehearsalId fills the Project from the rehearsal (hidden Rehearsal);
- * ?showId (or ?show) fills it from the show and hides the Show and Project pickers. The receipt hides behind "Add receipt".
+ * ?showId (or ?show) fills it from the show and hides the Show and Project pickers. The receipt is a photo (Add a photo uploads it to Receipts in the band folder) or a Drive file behind "or pick one from Drive".
  * ?tourId (with optional ?tourEntryId) tags the expense to a tour: Project starts on the tour's "Money goes to", an "On (optional)"
  * select pins it to a drive, stay or show (or the whole tour), and Save/Cancel/Back return to the tour.
  * A new expense is a draft with an explicit Save button (you can still fix it until it's paid back); Cancel clears it.
@@ -186,7 +187,13 @@ function AddExpense() {
           {hits?.map((h) => (
             <button key={h.driveFileId} type="button" className="btn ghost sm justify-start" onClick={() => { patch({ link: h.url }); setHits(null); }} data-testid={`receipt-hit-${h.driveFileId}`}>{h.name}</button>
           ))}
-        </> : <button type="button" className="btn ghost sm justify-self-start" onClick={() => setShowReceipt(true)} data-testid="expense-add-receipt">Add receipt</button>}
+        </> : <>
+          <span className="lbl">Receipt</span>
+          <span className="flex flex-wrap items-center gap-3">
+            <ReceiptPhoto to={note} testid="expense-receipt-photo" onUploaded={(r) => patch({ link: r.url })} />
+            <button type="button" className="s border-0 bg-transparent p-0 underline" onClick={() => setShowReceipt(true)} data-testid="expense-add-receipt">or pick one from Drive</button>
+          </span>
+        </>}
 
         <label className="flex items-center gap-2"><input type="checkbox" checked={payBack} onChange={(e) => patch({ payBack: e.target.checked })} data-testid="expense-payback" /><span>The band should pay me back</span></label>
         <span className="s">You can edit or remove it on My money until it's been paid back.</span>

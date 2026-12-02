@@ -14,6 +14,8 @@ import type { MoneyDefaults, MoneyOutModalProps } from "./modals";
 import { CategoryField } from "./CategoryField";
 import { GasFields, gasAmount, useGas } from "./GasFields";
 import { TourFields, useTourPick } from "./TourFields";
+import { fileIdOf } from "@/lib/receipts";
+import { ReceiptPhoto } from "@/components/money/ReceiptPhoto";
 
 
 /** The native <dialog> both money modals sit in: closed unless `open`, and the form inside is keyed on each open so it resets. */
@@ -188,7 +190,6 @@ export function ModalFoot({ sentence, saves, error, busy, canSave, onCancel, pre
 type Kind = "expense" | "reimb" | "pay" | "split" | "other";
 const KINDS: [Kind, string][] = [["expense", "A bill or purchase"], ["reimb", "Reimbursable expense"], ["pay", PAYOUT_KIND_LABEL.pay], ["split", PAYOUT_KIND_LABEL.split], ["other", PAYOUT_KIND_LABEL.other]];
 const CATEGORIES = Object.entries(EXPENSE_LABEL) as [string, string][];
-const fileIdOf = (url: string) => /\/d\/([\w-]+)/.exec(url)?.[1] ?? /[?&]id=([\w-]+)/.exec(url)?.[1] ?? url.replace(/\W+/g, "").slice(-24);
 
 /** A person or vendor money goes to, as picked: the stored `to` shape plus a key for the list. */
 export interface WhoOption { key: string; name: string; sub?: string; to: { musicianId: string } | { userId: string } | { contactId: string } | { name: string } }
@@ -317,6 +318,7 @@ function OutForm({ onClose, defaults: given }: { onClose(): void; defaults?: Mon
   const [amountEdited, setAmountEdited] = useState(false);
   const [link, setLink] = useState("");
   const [showLink, setShowLink] = useState(false);
+  const [photo, setPhoto] = useState(""); // the uploaded photo's Drive name, once one is uploaded
   const [method, setMethod] = useState("");
   const zone = useZone();
   const [when, setWhen] = useState(defaults?.drive?.date ?? dateInZone(zone));
@@ -482,14 +484,24 @@ function OutForm({ onClose, defaults: given }: { onClose(): void; defaults?: Mon
             <span>The band owes {payerName || "the payer"} this back</span>
           </label>
         )}
-        {!reimburse && (expense || reimb) && (showLink ? (
-          <label className="grid gap-1">
-            <span className="lbl">Receipt <span className="font-normal">(Drive link)</span></span>
-            <input className="input" placeholder="Paste a Drive link" value={link} onChange={(e) => setLink(e.target.value)} data-testid="mo-receipt" />
-          </label>
-        ) : (
-          <button type="button" className="s justify-self-start border-0 bg-transparent p-0 underline" onClick={() => setShowLink(true)} data-testid="mo-add-receipt">Add receipt</button>
-        ))}
+        {!reimburse && (expense || reimb) && (
+          <div className="grid gap-1" data-testid="mo-receipt-field">
+            <span className="lbl">Receipt</span>
+            {photo ? (
+              <span className="flex flex-wrap items-center gap-3">
+                <a href={link} target="_blank" rel="noreferrer" data-testid="mo-receipt-link">{photo} ↗</a>
+                <button type="button" className="s border-0 bg-transparent p-0 underline" onClick={() => { setLink(""); setPhoto(""); }} data-testid="mo-receipt-remove">Remove</button>
+              </span>
+            ) : showLink ? (
+              <input className="input" placeholder="Paste a Drive link" value={link} onChange={(e) => setLink(e.target.value)} data-testid="mo-receipt" />
+            ) : (
+              <span className="flex flex-wrap items-center gap-3">
+                <ReceiptPhoto date={when || undefined} to={personName} testid="mo-receipt-photo" onUploaded={(r) => { setLink(r.url); setPhoto(r.name); }} />
+                <button type="button" className="s border-0 bg-transparent p-0 underline" onClick={() => setShowLink(true)} data-testid="mo-add-receipt">or paste a Drive link</button>
+              </span>
+            )}
+          </div>
+        )}
       </div>
       <ModalFoot sentence={sentence} saves={saves} error={error} busy={busy} canSave={canSave} onCancel={onClose} prefix="mo" />
     </form>
@@ -690,6 +702,11 @@ function ExpenseEditBody({ x, context, onClose }: { x: Row<Expense>; context?: M
         {!gas && <ProjectShowFields s={s} prefix="mo" context={context} />}
         {!gas && <TrackField t={t} prefix="mo" context={context} />}
         <TourFields t={tp} prefix="mo" />
+        <div className="grid gap-1" data-testid="mo-receipt-field">
+          {x.receipt?.url
+            ? <a href={x.receipt.url} target="_blank" rel="noreferrer" className="justify-self-start" data-testid="mo-receipt-link">Receipt ↗</a>
+            : <ReceiptPhoto date={x.date} to={x.to?.name} testid="mo-receipt-photo" onUploaded={(r) => void save({ receipt: { driveFileId: r.driveFileId, url: r.url } }, "the receipt")} />}
+        </div>
         <EditInput label={<>Receipt <span className="font-normal">(Drive link)</span></>} value={x.receipt?.url ?? ""} testid="mo-receipt" placeholder="Paste a Drive link"
           onCommit={(v) => { const link = v.trim(); if (link) void save({ receipt: { driveFileId: fileIdOf(link), url: link } }, "the receipt"); else void save({ receipt: null }, "the receipt"); return true; }} />
       </fieldset>

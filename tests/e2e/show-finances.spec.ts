@@ -151,3 +151,37 @@ test("Money tab: an admin opens a Money out line, the amount autosaves, Done clo
   await expect(modal.getByTestId("mo-locked")).toContainText("so it can't be changed");
   await expect(modal.getByTestId("mo-amount")).toBeDisabled();
 });
+
+test("Money tab: a receipt is a photo; Add a photo uploads it to Drive, the expense keeps it, and its edit view links it", async ({ page }) => {
+  const WHAT = `Snacks ${Date.now()}`;
+  const VENDOR = `Natural Grocers ${Date.now()}`;
+  await page.goto("/signin");
+  await page.getByTestId("dev-rudy").click();
+  await expect(page).toHaveURL(/\/calendar$/);
+  await page.goto(A("/shows#played"));
+  await page.getByTestId("shows-table-played").getByTestId("shows-row").filter({ hasText: "Creamery Arts Center" }).first().locator("td.date a").click();
+  await page.getByTestId("show-tab-finances").click();
+
+  const out = page.getByTestId("paid-out");
+  await out.getByTestId("money-out-open").click();
+  const modal = page.getByTestId("money-out-modal");
+  await modal.getByTestId("mo-paid").check();
+  await modal.getByTestId("mo-kind").selectOption("expense");
+  await modal.getByTestId("mo-cat").fill("food");
+  await modal.getByTestId("mo-cat-opt-food").click();
+  await modal.getByTestId("mo-who-input").fill(VENDOR);
+  await modal.getByTestId("mo-who-other").click();
+  await modal.getByTestId("mo-amount").fill("23.40");
+  await modal.getByTestId("mo-what").fill(WHAT);
+  await expect(modal.getByTestId("mo-receipt")).toHaveCount(0); // the Drive link box waits behind "or paste a Drive link"
+  await modal.getByTestId("mo-receipt-photo-input").setInputFiles({ name: "IMG_0412.jpg", mimeType: "image/jpeg", buffer: Buffer.from("not really a jpeg") });
+  await expect(modal.getByTestId("mo-receipt-link")).toHaveText(new RegExp(`^\\d{4}-\\d{2}-\\d{2} ${VENDOR}\\.jpg ↗$`));
+  await expect(modal.getByTestId("mo-receipt-link")).toHaveAttribute("href", /^http/);
+  await modal.getByTestId("mo-save").click();
+  await expect(modal).toBeHidden();
+
+  await out.locator('[data-testid^="expense-row-"]').filter({ hasText: WHAT }).click();
+  await expect(modal.getByTestId("money-out-edit")).toBeVisible();
+  await expect(modal.getByTestId("mo-receipt-link")).toHaveAttribute("href", /^http/);
+  await expect(modal.getByTestId("mo-receipt")).toHaveValue(/^http/);
+});
