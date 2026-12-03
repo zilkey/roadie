@@ -19,8 +19,11 @@ const short = (iso: string, zone: string) => new Date(iso).toLocaleDateString("e
  * belong to the place, so they stay when the pitch closes; one taken off this pitch (a bounce) is left out. New email opens the
  * compose page for this pitch. Emails saved as Gmail drafts and not sent yet are listed above the threads, each with Open in Gmail
  * (Schedule send is there); opening the pitch asks Gmail about them once (email.checkDrafts), so one Gmail sent shows as sent.
+ *
+ * An act's page shows the same card with no pitch (acts have none): every thread with the act's team, Search Gmail and New email
+ * for the act itself. Drafts are kept on pitches, so it lists none.
  */
-export function EmailCard({ target, pitchId }: { target: { kind: "venue" | "promoter" | "edition"; id: string }; pitchId: string }) {
+export function EmailCard({ target, pitchId }: { target: { kind: "venue" | "promoter" | "edition" | "act"; id: string }; pitchId?: string }) {
   const { artistId, timeZone: zone } = useArtist();
   const b = useBooking();
   const { call, error, busy } = useCommand();
@@ -33,10 +36,10 @@ export function EmailCard({ target, pitchId }: { target: { kind: "venue" | "prom
     return e ? { kind: "festival" as const, id: e.festivalId } : null;
   }, [target.kind, target.id, b.editions]);
   const { rows } = useCollection<EmailThread>("emailThreads", { where: [["artistId", "==", artistId], ["target.id", "==", place?.id ?? ""]], skip: !place });
-  const threads = useMemo(() => (rows ?? []).filter((t) => t.target.kind === place?.kind && !t.removedPitchIds?.includes(pitchId)).sort((x, y) => y.lastDate.localeCompare(x.lastDate)), [rows, place?.kind, pitchId]);
+  const threads = useMemo(() => (rows ?? []).filter((t) => t.target.kind === place?.kind && !(pitchId && t.removedPitchIds?.includes(pitchId))).sort((x, y) => y.lastDate.localeCompare(x.lastDate)), [rows, place?.kind, pitchId]);
 
   const newest = threads.reduce((m, t) => Math.max(m, checkedAt(t)), 0);
-  const word = place?.kind === "festival" ? "festival" : place?.kind === "promoter" ? "promoter" : "venue";
+  const word = place?.kind === "festival" ? "festival" : place?.kind === "promoter" ? "promoter" : place?.kind === "act" ? "act" : "venue";
 
   async function check(quiet = false) {
     if (!place) return;
@@ -44,12 +47,12 @@ export function EmailCard({ target, pitchId }: { target: { kind: "venue" | "prom
     if (r && !quiet) setResult(r.added ? `${r.added} new repl${r.added === 1 ? "y" : "ies"}` : "No new replies");
   }
 
-  const drafts = b.pitches.find((p) => p.id === pitchId)?.gmailDrafts ?? [];
+  const drafts = (pitchId ? b.pitches.find((p) => p.id === pitchId)?.gmailDrafts : undefined) ?? [];
   // On opening the pitch: any Gmail drafts kept on it, sent since? Once, no polling.
   const draftsChecked = useRef(false);
   const { call: checkDrafts } = useCommand(); // quiet, like the reply check
   useEffect(() => {
-    if (draftsChecked.current || !drafts.length) return;
+    if (draftsChecked.current || !drafts.length || !pitchId) return;
     draftsChecked.current = true;
     void checkDrafts("email.checkDrafts", { pitchIds: [pitchId] });
   }, [drafts.length, pitchId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -65,12 +68,12 @@ export function EmailCard({ target, pitchId }: { target: { kind: "venue" | "prom
   const nameOf = (addr: string) => b.contacts.find((c) => c.emails.includes(addr))?.name ?? addr;
 
   return (
-    <section className="card" data-testid="pitch-email-card">
+    <section className="card" data-testid={pitchId ? "pitch-email-card" : "email-card"}>
       <div className="card-head">
         <h2>Email · {threads.length} thread{threads.length === 1 ? "" : "s"}</h2>
         <div className="flex items-center gap-2">
           <Link href={`/booking/email/search?target=${target.kind}:${target.id}${pitchId ? `&pitch=${pitchId}` : ""}`} className="btn sm" data-testid="search-gmail">Search Gmail</Link>
-          <Link href={`/booking/email/new?target=${target.kind}:${target.id}&pitch=${pitchId}`} className="btn acc" data-testid="email-new">New email</Link>
+          <Link href={`/booking/email/new?target=${target.kind}:${target.id}${pitchId ? `&pitch=${pitchId}` : ""}`} className="btn acc" data-testid="email-new">New email</Link>
         </div>
       </div>
       <ErrorBox error={error} />
@@ -110,7 +113,7 @@ export function EmailCard({ target, pitchId }: { target: { kind: "venue" | "prom
         </div>
       )}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="s">Threads belong to the {word}, so they stay when this pitch closes. New replies show up on their own.</span>
+        <span className="s">{pitchId ? `Threads belong to the ${word}, so they stay when this pitch closes.` : `Every thread with this ${word}'s team is kept here.`} New replies show up on their own.</span>
         <span className="flex items-center gap-2 s">
           <span data-testid="checked">Checked {newest ? agoText(newest) : "never"}</span> ·
           <button type="button" className="btn sm ghost" onClick={() => void check()} disabled={busy || !place} data-testid="check-replies">Check now</button>

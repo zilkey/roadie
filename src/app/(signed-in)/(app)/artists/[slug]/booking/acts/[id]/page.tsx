@@ -5,6 +5,7 @@
  * when Spotify has several of that name, next to what the web found and the show posters); the about fields are click-to-edit once
  * anything is in them. Look up and the Contacts card's "Find their team" look for the act's booking agent, manager and publicist (acts.findTeam).
  * Search Google is always there, and each show in Where they've played links to the venue's event page.
+ * Email (under Contacts) is the pitch page's Email card with no pitch: the Gmail threads with the act's team, Search Gmail and New email.
  */
 import { Crumbs, sectionCrumb } from "@/components/booking/BookingNav";
 import { useParams } from "next/navigation";
@@ -16,6 +17,7 @@ import { useCollection, useDoc } from "@/lib/firestore-hooks";
 import { BackLink, ContactsPanel, hrefFor, useBooking, useNotFound } from "@/components/booking/common";
 import { CardGroup, DetailCard, DetailPage, KV } from "@/components/booking/DetailCards";
 import { AddContactDialog } from "@/components/booking/AddContactDialog";
+import { EmailCard } from "@/components/booking/EmailCard";
 import { InlineValue, PlusButton } from "@/components/InlineValue";
 import { LineupPill } from "@/components/booking/VenueEventBits";
 import { ActThumb, StarIcon } from "@/components/booking/ActsTab";
@@ -162,6 +164,7 @@ function ActPage() {
           )}
         </DetailCard>
         <AddContactDialog kind="acts" parentId={id} parentName={act.name} linkedIds={contactIds} open={addingContact} onClose={() => setAddingContact(false)} onWantOpen={() => setAddingContact(true)} />
+        <EmailCard target={{ kind: "act", id }} />
       </CardGroup>
     </DetailPage>
   );

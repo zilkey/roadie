@@ -11,17 +11,17 @@ import { nameFromAddress } from "@/lib/email-signature";
 import { roleFirst, fmtPhone } from "@/lib/venues";
 import { e164 } from "@/schema/normalize";
 import { gmailDraftLink } from "@/lib/email-compose";
-import type { Row } from "@/lib/firestore-hooks";
-import type { Contact } from "@/schema";
+import { useCollection, useDoc, type Row } from "@/lib/firestore-hooks";
+import type { ActDoc, ActNote, Contact } from "@/schema";
 
-type Kind = "venue" | "promoter" | "festival" | "edition";
-const KINDS: readonly string[] = ["venue", "promoter", "festival", "edition"];
+type Kind = "venue" | "promoter" | "festival" | "edition" | "act";
+const KINDS: readonly string[] = ["venue", "promoter", "festival", "edition", "act"];
 interface ThreadHit {
   threadId: string; subject: string; snippet: string; lastDate: string; lastFrom: string; messageCount: number; participants: string[]; linkedId?: string;
   unsent?: { state: "draft" | "scheduled"; date: string; messageId: string }; tracked?: boolean;
 }
 interface PersonHit { email: string; name: string; title?: string; phone?: string; lastDate: string; count: number; contactId?: string }
-type Place = { kind: Kind; id: string; name: string; word: string; attach: "venues" | "promoters" | "festivals"; placeId: string; href: string };
+type Place = { kind: Kind; id: string; name: string; word: string; attach: "venues" | "promoters" | "festivals" | "acts"; placeId: string; href: string };
 
 const short = (iso: string, zone: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: zone });
 const when = (iso: string, zone: string) => new Date(iso).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: zone });
@@ -38,7 +38,12 @@ function SearchGmail() {
   const b = useBooking();
   const me = useProfile();
   // email.search looks in the booking mailbox when the band has one (accountOf), else in the caller's own Gmail.
-  const mailbox = useArtist().doc?.bookingMail?.email ?? me.email;
+  const { artistId, doc: artist } = useArtist();
+  const mailbox = artist?.bookingMail?.email ?? me.email;
+  // An act isn't in the booking lists: its record is shared, its contacts are on this band's note on it.
+  const actId = kindRaw === "act" ? id : "";
+  const { doc: act, loading: actLoading } = useDoc<ActDoc>("acts", actId, { skip: !actId });
+  const actNotes = useCollection<ActNote>("actNotes", { where: [["artistId", "==", artistId], ["actId", "==", actId]], skip: !actId });
 
   // The place the search is about; an edition's threads and contacts are its festival's.
   const found = useMemo((): { place: Place; contactIds: string[] } | null => {
@@ -54,10 +59,13 @@ function SearchGmail() {
       const rooms = b.venues.filter((v) => v.promoterIds.includes(id)).flatMap((v) => roleFirst(v.contactIds.map((c) => ({ id: c })), v.bookingContactIds).map((c) => c.id));
       return p ? { place: { kind, id, name: p.name, word: "promoter", attach: "promoters", placeId: id, href: hrefFor("promoter", id) }, contactIds: [...new Set([...(p.contactIds ?? []), ...rooms])] } : null;
     }
+    if (kind === "act") {
+      return act ? { place: { kind, id, name: act.name, word: "act", attach: "acts", placeId: id, href: hrefFor("act", id) }, contactIds: actNotes.rows?.[0]?.contactIds ?? [] } : null;
+    }
     const festivalId = kind === "edition" ? b.editions.find((e) => e.id === id)?.festivalId : id;
     const f = b.festivals.find((x) => x.id === festivalId);
     return f ? { place: { kind, id, name: f.name, word: "festival", attach: "festivals", placeId: f.id, href: hrefFor("festival", f.id) }, contactIds: f.contactIds ?? [] } : null;
-  }, [kindRaw, id, b.venues, b.promoters, b.festivals, b.editions]);
+  }, [kindRaw, id, b.venues, b.promoters, b.festivals, b.editions, act, actNotes.rows]);
 
   // One address once: a promoter's rooms often share one booking address.
   const contacts = useMemo(() => {
@@ -68,8 +76,9 @@ function SearchGmail() {
   const domains = useMemo(() => [...new Set(contacts.flatMap((c) => c.emails.map(domainOf)))], [contacts]);
   const sharedDomain = contacts.length > 0 && domains.length === 1 ? domains[0] : "";
 
-  if (b.loading) return null;
-  if (!found) return <div className="card" data-testid="search-no-place"><p className="s">Pick a venue, festival or promoter to search for first. <Link href="/booking" className="underline">Back to Booking</Link></p></div>;
+  // An act's contacts must be in before the search starts: the first search runs once, with the contacts it was given.
+  if (b.loading || (actId && (actLoading || !actNotes.rows))) return null;
+  if (!found) return <div className="card" data-testid="search-no-place"><p className="s">Pick a venue, festival, promoter or act to search for first. <Link href="/booking" className="underline">Back to Booking</Link></p></div>;
   return <Search place={found.place} pitch={pitch} contacts={contacts} sharedDomain={sharedDomain} account={mailbox} />;
 }
 

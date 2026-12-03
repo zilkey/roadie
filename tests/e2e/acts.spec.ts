@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { A } from "./env";
+import { A, GMAIL } from "./env";
 
 // Acts (#77): bands seen on venue calendars. Refreshing Bluebird Room's seeded iCal feed (fixtures/calendars) links its bills to shared
 // acts (src/server/events/acts.ts), so the spec starts there; the later tests open the acts it created.
@@ -430,6 +430,56 @@ test("Pitch them: disabled with nothing to go on, then opens a new email to the 
 
   // Cancel goes back to the act
   await page.getByTestId("email-cancel").click();
+  await expect(page).toHaveURL(actUrl);
+});
+
+test("an act's Email card: Search Gmail links a thread with the act's manager, the card lists it, and the thread leads back to the act", async ({ page, request }) => {
+  const stamp = Date.now();
+  const name = `Threaded Trio ${stamp % 100000}`;
+  const addr = `mara-${stamp}@threaded.example`; // stamped: a retry finds the thread new
+  const subject = `Support slots this spring ${stamp}`;
+  const mail = (await (await request.post(`${GMAIL}/messages/receive`, { data: { from: addr, fromName: "Mara Manager", to: ["rudy@example.com"], subject, body: "We have two openings in April." } })).json()) as { threadId: string };
+
+  await signInAs(page, "rudy");
+  await addAct(page, name);
+  const actUrl = page.url();
+
+  // the card is there with nothing on it; New email and Search Gmail are for the act, with no pitch
+  const card = page.getByTestId("email-card");
+  await expect(card.getByTestId("email-empty")).toBeVisible();
+  await expect(card).toContainText("Every thread with this act's team is kept here.");
+  await expect(card.getByTestId("email-new")).toHaveAttribute("href", /\/booking\/email\/new\?target=act:[^&]+$/);
+
+  // their manager is a contact, so Search Gmail looks for mail from or to her
+  await page.getByTestId("contact-add").click();
+  await page.getByTestId("contact-add-new").check();
+  await page.getByTestId("contact-form-name").fill("Mara Manager");
+  await page.getByTestId("contact-form-emails").fill(addr);
+  await page.getByTestId("contact-add-submit").click();
+  await expect(page.getByTestId("contact-Mara Manager")).toBeVisible();
+
+  await card.getByTestId("search-gmail").click();
+  await expect(page.getByTestId("gmail-search-page")).toBeVisible();
+  await expect(page.getByTestId("gmail-q")).toHaveValue(name);
+  await expect(page.getByTestId("gmail-from-chips")).toContainText("Mara Manager");
+  await expect(page.getByTestId(`gmail-thread-${mail.threadId}`)).toContainText(subject);
+  await page.getByTestId(`gmail-link-${mail.threadId}`).click();
+  await expect(page.getByTestId(`gmail-linked-${mail.threadId}`)).toHaveText("On this act");
+
+  // back on the act, the card lists the thread as a new reply
+  await page.goto(actUrl);
+  await expect(card.getByTestId("email-threads")).toContainText(subject);
+  await expect(card.getByRole("heading")).toHaveText("Email · 1 thread");
+  await expect(card.getByTestId(/^thread-new-/)).toHaveText("New reply");
+  await card.getByTestId("check-replies").click();
+  await expect(card.getByTestId("replies-result")).toHaveText("No new replies");
+
+  // the thread opens, and its trail leads back to the act
+  await card.getByTestId("email-threads").getByRole("link").click();
+  await expect(page.getByTestId("thread-page")).toBeVisible();
+  await expect(page.getByTestId("thread-subject")).toHaveText(subject);
+  await expect(page.getByTestId("thread-messages")).toContainText("We have two openings in April.");
+  await page.getByTestId("crumb-2").click();
   await expect(page).toHaveURL(actUrl);
 });
 
