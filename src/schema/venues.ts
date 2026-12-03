@@ -20,6 +20,10 @@ const sharedShape = {
   sound: sound.optional(),
   website: z.string().optional(),
   instagram: z.string().optional(),
+  /** The room's own phone line (the taproom, the box office), E.164. A person's number goes on their contact. */
+  phone: z.string().regex(/^\+[1-9]\d{6,14}$/, "E.164, e.g. +13035551212").optional(),
+  /** The page where acts ask to play: the venue's booking or music submission form (a link). */
+  submissionForm: z.string().optional(),
   /** IANA time zone of the room (America/Los_Angeles), picked by hand. Missing = the artist's time zone. */
   timeZone: timeZoneName.optional(),
   matchKey: z.string().min(1),

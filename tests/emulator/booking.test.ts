@@ -74,6 +74,16 @@ test("dedupe: venue, promoter, festival and contact creates merge instead of dup
   assert.ok(hist.some((h) => h.op === "merge"));
 });
 
+test("a venue's own phone is stored E.164 and its submission form as typed; both are the shared room", async () => {
+  const v = await cmd("venues.create", venue("Pine Hollow", "Denver", { phone: "(303) 555-0142", submissionForm: "https://pinehollow.example/play" }));
+  let doc = (await db.get(SYS, "venues", v.id))!;
+  assert.deepEqual([doc.phone, doc.submissionForm], ["+13035550142", "https://pinehollow.example/play"]);
+  await cmd("venues.update", { id: v.id, patch: { phone: "720.555.0143" } });
+  doc = (await db.get(SYS, "venues", v.id))!;
+  assert.deepEqual([doc.phone, doc.submissionForm], ["+17205550143", "https://pinehollow.example/play"]);
+  await assert.rejects(cmd("venues.update", { id: v.id, patch: { phone: "ask at the bar" } }), /E\.164/);
+});
+
 test("contacts attach to places, detach, and archive unlinks (a venue's links are the band's private notes)", async () => {
   const v = await cmd("venues.create", venue("Pine Hollow"));
   const c = await cmd("contacts.create", { name: "Rosa", emails: ["h@x.com"], attachTo: { kind: "venues", id: v.id } });

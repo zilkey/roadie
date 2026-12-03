@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useCollection, type Row } from "@/lib/firestore-hooks";
 import { STATUS_LABEL, isActive, sortedDates, datePast, fmtPitchDate, todayStr, type Status } from "@/lib/booking";
 import { useCommand, ErrorBox, PickChip, Select } from "@/components/ui";
-import { CONTACT_ROLES, ROLE_LABEL, rolesOf, withNotes, type NoteFields } from "@/lib/venues";
+import { CONTACT_ROLES, ROLE_LABEL, fmtPhone, rolesOf, withNotes, type NoteFields } from "@/lib/venues";
 import { withBandNote, type BandNoteFields } from "@/lib/bandNotes";
 import { REGION_LABEL } from "@/lib/regions";
 import { SaveStatus } from "@/components/SaveStatus";
@@ -473,17 +473,18 @@ export const roomForm = {
     { key: "soundProvider", label: "Sound", type: "select", half: true, options: o(["", "Not sure"], ["venueProvided", "Venue provides"], ["bandProvided", "Band brings"]) },
     { key: "soundNotes", label: "Sound notes", half: true },
     { key: "website", label: "Website", half: true }, { key: "instagram", label: "Instagram", half: true },
+    { key: "phone", label: "Phone", half: true }, { key: "submissionForm", label: "Submission form (link)", half: true },
     { key: "timeZone", label: "Time zone", type: "select", half: true, options: o(["", "Artist time zone"], ...US_ZONES) },
   ] as Field[],
-  initial: (d: Pick<Venue, "name" | "type" | "region" | "address" | "capacity" | "ages" | "sound" | "website" | "instagram" | "timeZone">): Values => ({
+  initial: (d: Pick<Venue, "name" | "type" | "region" | "address" | "capacity" | "ages" | "sound" | "website" | "instagram" | "phone" | "submissionForm" | "timeZone">): Values => ({
     name: d.name, type: d.type, region: d.region, city: d.address.city, state: d.address.state, street: d.address.street ?? "", zip: d.address.zip ?? "",
     capacity: d.capacity?.toString() ?? "", ages: d.ages ?? "", soundProvider: d.sound?.provider ?? "", soundNotes: d.sound?.notes ?? "",
-    website: d.website ?? "", instagram: d.instagram ?? "", timeZone: d.timeZone ?? "",
+    website: d.website ?? "", instagram: d.instagram ?? "", phone: d.phone ? fmtPhone(d.phone) : "", submissionForm: d.submissionForm ?? "", timeZone: d.timeZone ?? "",
   }),
   build: (v: Values) => ({
     name: v.name, type: v.type, region: v.region, address: { city: v.city, state: v.state, street: opt(v.street ?? ""), zip: opt(v.zip ?? "") },
     capacity: num(v.capacity ?? ""), ages: opt(v.ages ?? ""), sound: v.soundProvider ? { provider: v.soundProvider, notes: opt(v.soundNotes ?? "") } : undefined,
-    website: opt(v.website ?? ""), instagram: opt(v.instagram ?? ""), timeZone: opt(v.timeZone ?? ""),
+    website: opt(v.website ?? ""), instagram: opt(v.instagram ?? ""), phone: opt(v.phone ?? ""), submissionForm: opt(v.submissionForm ?? ""), timeZone: opt(v.timeZone ?? ""),
   }),
 };
 /** This band's private notes on a venue (admins only). They autosave. */

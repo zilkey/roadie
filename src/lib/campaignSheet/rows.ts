@@ -16,10 +16,10 @@ export interface SheetPitch extends CellPitch {
   gmailDrafts?: readonly { draftId: string; scheduled?: boolean; subject: string; threadId: string; account: string; messageId: string; at: string }[];
 }
 export interface SheetBooking<P extends SheetPitch = SheetPitch> {
-  venues: readonly { id: string; name: string; address: Address; type?: string; promoterIds: readonly string[]; contactIds: readonly string[]; website?: string }[];
+  venues: readonly { id: string; name: string; address: Address; type?: string; promoterIds: readonly string[]; contactIds: readonly string[]; bookingContactIds?: readonly string[]; website?: string; phone?: string; submissionForm?: string }[];
   promoters: readonly { id: string; name: string; venueIds: readonly string[]; contactIds: readonly string[]; website?: string }[];
   festivals: readonly { id: string; name: string; address?: Address; contactIds: readonly string[]; website?: string }[];
-  editions: readonly { id: string; festivalId: string; label: string; appOpens?: { date: string; sure: string }; appDeadline?: { date: string; sure: string }; startDate?: string; endDate?: string }[];
+  editions: readonly { id: string; festivalId: string; label: string; appOpens?: { date: string; sure: string }; appDeadline?: { date: string; sure: string }; startDate?: string; endDate?: string; applyUrl?: string }[];
   contacts: readonly { id: string; emails: readonly string[]; phones: readonly string[] }[];
   pitches: readonly P[];
 }
@@ -41,8 +41,12 @@ export interface SheetRow<P extends SheetPitch = SheetPitch> {
   promoter?: { id: string; name: string };
   festival?: { id: string; name: string };
   website?: string;
-  /** The place's first contact's first email and phone. */
-  email?: string; phone?: string;
+  /** The place's first contact's first email. */
+  email?: string;
+  /** A number to call: a venue's booking contact's, else the room's own line, else the first one any of the place's contacts has. */
+  phone?: string;
+  /** Where acts ask to play: a venue's submission form, a festival year's application link. */
+  form?: string;
   /** Any of the place's contacts has an email or a phone. */
   hasContact: boolean;
   appOpens?: { date: string; sure: string }; deadline?: { date: string; sure: string }; startDate?: string; endDate?: string;
@@ -66,9 +70,10 @@ export function sheetRows<P extends SheetPitch>(b: SheetBooking<P>, scope: (p: P
   const festivals = new Map(b.festivals.map((f) => [f.id, f]));
   const editions = new Map(b.editions.map((e) => [e.id, e]));
   const contacts = new Map(b.contacts.map((c) => [c.id, c]));
-  const reach = (ids: readonly string[]) => {
+  const phoneOf = (ids: readonly string[]) => ids.map((id) => contacts.get(id)?.phones[0]).find(Boolean);
+  const reach = (ids: readonly string[], booking: readonly string[] = [], line?: string) => {
     const c = contacts.get(ids[0]);
-    return { email: c?.emails[0], phone: c?.phones[0], hasContact: ids.some((id) => { const x = contacts.get(id); return !!x && (x.emails.length > 0 || x.phones.length > 0); }) };
+    return { email: c?.emails[0], phone: phoneOf(booking.filter((id) => ids.includes(id))) ?? (line?.trim() || undefined) ?? phoneOf(ids), hasContact: ids.some((id) => { const x = contacts.get(id); return !!x && (x.emails.length > 0 || x.phones.length > 0); }) };
   };
   // Threads by the place they're on and by pitch, so each row reads only its own (emailCells filters again; this just narrows).
   const byPlace = new Map<string, ThreadLike[]>();
@@ -87,7 +92,7 @@ export function sheetRows<P extends SheetPitch>(b: SheetBooking<P>, scope: (p: P
       const v = venues.get(p.target.id);
       const pr = v?.promoterIds.map((id) => promoters.get(id)).find(Boolean);
       row = { kind, placeId: p.target.id, name: v?.name ?? p.target.name, type: "Venue", cities: uniq([v?.address?.city]), states: uniq([v?.address?.state]),
-        venueType: v?.type, promoter: pr ? { id: pr.id, name: pr.name } : undefined, website: site(v?.website), ...reach(v?.contactIds ?? []), weKnow: !!opts.weKnow?.has(p.target.id) };
+        venueType: v?.type, promoter: pr ? { id: pr.id, name: pr.name } : undefined, website: site(v?.website), form: site(v?.submissionForm), ...reach(v?.contactIds ?? [], v?.bookingContactIds, v?.phone), weKnow: !!opts.weKnow?.has(p.target.id) };
     } else if (kind === "promoter") {
       const pr = promoters.get(p.target.id);
       const vs = (pr?.venueIds ?? []).map((id) => venues.get(id));
@@ -97,7 +102,7 @@ export function sheetRows<P extends SheetPitch>(b: SheetBooking<P>, scope: (p: P
       const e = editions.get(p.target.id), f = e ? festivals.get(e.festivalId) : undefined;
       if (e) threadPlace = e.festivalId;
       row = { kind, placeId: p.target.id, name: f && e ? `${f.name} ${e.label}` : p.target.name, type: "Festival", cities: uniq([f?.address?.city]), states: uniq([f?.address?.state]),
-        festival: f ? { id: f.id, name: f.name } : undefined, website: site(f?.website), ...reach(f?.contactIds ?? []), weKnow: false,
+        festival: f ? { id: f.id, name: f.name } : undefined, website: site(f?.website), form: site(e?.applyUrl), ...reach(f?.contactIds ?? []), weKnow: false,
         appOpens: e?.appOpens, deadline: e?.appDeadline, startDate: e?.startDate, endDate: e?.endDate };
     }
     const mine = [...new Set([...(byPitch.get(p.id) ?? []), ...(byPlace.get(threadPlace) ?? [])])];

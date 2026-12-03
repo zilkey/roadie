@@ -82,3 +82,16 @@ test("a row object is reused while its pitch, place and threads are unchanged", 
   sheetRows(b, scope(ONGOING), [], today, zone, { cache });
   assert.deepEqual([...cache.keys()], ["p5"]);
 });
+
+test("Phone: a venue's booking contact's, else the room's own line, else any contact's; Submission form: the venue's, a festival year's application link", () => {
+  const rowOf = (venue: Partial<SheetBooking["venues"][number]>, contacts: SheetBooking["contacts"], extra: Partial<SheetBooking> = {}) =>
+    sheetRows({ ...b, venues: [{ ...b.venues[0], ...venue }], contacts, ...extra }, scope("spring"), [], today, zone)[0];
+  const people = [{ id: "c1", emails: ["info@wibby.com"], phones: [] }, { id: "c2", emails: [], phones: ["+13035550102"] }, { id: "c3", emails: [], phones: ["+13035550103"] }];
+  const all = { contactIds: ["c1", "c2", "c3"], phone: "+13035550199", submissionForm: " https://wibby.com/play " };
+  assert.deepEqual([rowOf({ ...all, bookingContactIds: ["c1", "c3"] }, people).phone, rowOf(all, people).phone], ["+13035550103", "+13035550199"], "booking contact first, then the room's line");
+  assert.equal(rowOf({ contactIds: ["c1", "c2", "c3"] }, people).phone, "+13035550102", "no booking phone, no line: the first contact that has one");
+  assert.equal(rowOf({ contactIds: ["c1"], bookingContactIds: ["c2"] }, people).phone, undefined, "a booking role only counts while the person is linked");
+  assert.deepEqual([rowOf(all, people).form, rowOf({}, people).form, rowOf(all, people).email], ["https://wibby.com/play", undefined, "info@wibby.com"]);
+  const fest = sheetRows({ ...b, editions: [{ ...b.editions[0], applyUrl: "rmf.org/apply" }] }, scope("spring"), [], today, zone).find((r) => r.id === "p4")!;
+  assert.deepEqual([fest.form, sheetRows(b, scope("spring"), [], today, zone).find((r) => r.id === "p3")!.form], ["rmf.org/apply", undefined]);
+});

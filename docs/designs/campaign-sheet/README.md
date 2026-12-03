@@ -132,7 +132,8 @@ Ongoing has no campaign record, so it shows the default list and the chooser isn
 | `applyBy` | Apply by | date | no | the edition |
 | `dates` | Festival dates | start date | no | the edition |
 | `email` | Email | the first contact's first email (as today) | no | a new mail |
-| `phone` | Phone | the first contact's first phone | no | |
+| `phone` | Phone | a venue's booking contact's phone, else the room's own line (`venues.phone`), else the first phone any of the place's contacts has | no | a call |
+| `form` | Submission form | where acts ask to play: a venue's `submissionForm`, a festival year's `applyUrl` (host and path) | no | the form |
 | `weKnow` | We know | Yes or blank | no | |
 
 You type only into the pitch's own fields. Shared place facts (Type, City, State, Website, edition dates) need an approved editor

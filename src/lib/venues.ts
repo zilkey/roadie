@@ -33,7 +33,7 @@ export const dayOfContactOf = (c: { id: string; name: string; phones: string[] }
   ({ name: c.name, ...(c.phones[0] ? { phone: fmtPhone(c.phones[0]) } : {}), contactId: c.id });
 
 /** The fields of the shared venue record (what `venues` keeps after the split). */
-export const SHARED_VENUE_FIELDS = ["name", "type", "address", "region", "capacity", "ages", "sound", "website", "instagram", "sources"] as const;
+export const SHARED_VENUE_FIELDS = ["name", "type", "address", "region", "capacity", "ages", "sound", "website", "instagram", "phone", "submissionForm", "sources"] as const;
 export const isPrivateField = (k: string) => ([...VENUE_PRIVATE_FIELDS, ...VENUE_ROLE_FIELDS] as readonly string[]).includes(k);
 
 /** The private fields of a venueNotes doc (none when the band has no notes on the room). */

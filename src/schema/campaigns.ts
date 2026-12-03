@@ -18,7 +18,7 @@ export type CampaignColumn = z.infer<typeof campaignColumn>;
  */
 export const sheetColumn = z.enum([
   "type", "city", "state", "venueType", "promoter", "website", "status", "lineup", "nextStep", "due", "pitchDates", "notes",
-  "initial", "subject", "followUp", "reply", "lastContact", "appOpens", "applyBy", "dates", "email", "phone", "weKnow",
+  "initial", "subject", "followUp", "reply", "lastContact", "appOpens", "applyBy", "dates", "email", "phone", "form", "weKnow",
 ]);
 export type SheetColumn = z.infer<typeof sheetColumn>;
 

@@ -113,6 +113,18 @@ test("one registry entry per sheetColumn key, plus Name", () => {
   assert.deepEqual(Object.values(defs).filter((d) => d.edit).map((d) => d.key).sort(), ["due", "lineup", "nextStep", "notes", "pitchDates", "status"]);
 });
 
+test("Phone and Submission form cells: the number formatted with a call link, the form's host and path with its link", () => {
+  const defs = columnDefs({ configs: [], venueTypes: [], zone: "America/Denver" });
+  const row = (x: object) => ({ id: "p1", kind: "venue", placeId: "v1", ...x }) as never;
+  assert.deepEqual([defs.phone.text(row({ phone: "+13035550199" })), defs.phone.link!(row({ phone: "+13035550199" })), defs.phone.text(row({})), defs.phone.link!(row({}))],
+    ["(303) 555-0199", { href: "tel:+13035550199", external: true }, "", null]);
+  const form = "https://www.lefthandbrewing.com/contact/band-booking/";
+  assert.deepEqual([defs.form.text(row({ form })), defs.form.link!(row({ form })), defs.form.value(row({})), defs.form.link!(row({}))],
+    ["lefthandbrewing.com/contact/band-booking", { href: form, external: true }, null, null]);
+  assert.deepEqual(defs.form.link!(row({ form: "rmf.org/apply" })), { href: "https://rmf.org/apply", external: true }, "https added when the link has no scheme");
+  assert.equal(defs.form.editedOn!(row({}))!.href, "/booking/venues/v1");
+});
+
 test("the view: ?view= wins for the load, else the saved choice, else List", () => {
   assert.equal(pickView(undefined, null), "list");
   assert.equal(pickView("sheet", null), "sheet");

@@ -28,7 +28,7 @@ const arr = <T extends z.ZodType>(s: T) => s.default([] as never);
 // ---------- places and people ----------
 
 // The private fields stay optional (no default []): a member may not send them at all, and "not sent" must be told from "sent empty".
-const VenueIn = VenueInput.extend({ contactIds: VenueInput.shape.contactIds.optional(), promoterIds: VenueInput.shape.promoterIds.optional() });
+const VenueIn = VenueInput.extend({ phone: z.string().transform(e164).pipe(VenueInput.shape.phone.unwrap()).optional(), contactIds: VenueInput.shape.contactIds.optional(), promoterIds: VenueInput.shape.promoterIds.optional() });
 // contactIds on a promoter or festival are this band's (its promoterNotes / festivalNotes): contacts belong to one band.
 const contactIdList = z.array(z.string().min(1));
 const PromoterIn = PromoterInput.extend({ contactIds: arr(contactIdList), venueIds: arr(PromoterInput.shape.venueIds) });
@@ -47,7 +47,7 @@ async function requireVenue(w: Writer, id: string) {
 export const venuesCreate = defineCommand({
   name: "venues.create", roles: [...VENUE_ROLES], input: VenueIn,
   description:
-    "Add a venue. type is a key from the venue type list (records.list venueTypes; add one with venueTypes.add). A venue with the same name and city merges into the existing one ({id, merged: true}); adding a room this band archived brings it back. Name, address, type, region, capacity, ages, sound, website, instagram and sources are the shared room: " +
+    "Add a venue. type is a key from the venue type list (records.list venueTypes; add one with venueTypes.add). A venue with the same name and city merges into the existing one ({id, merged: true}); adding a room this band archived brings it back. phone is the room's own line (stored E.164; a person's number goes on their contact) and submissionForm the link to its booking or music submission form. Name, address, type, region, capacity, ages, sound, website, instagram, phone, submissionForm and sources are the shared room: " +
     "every band that uses Roadie sees them. loadInNotes, notes, contactIds, promoterIds, bookingContactIds and dayOfContactIds are this band's private notes (admins only; a member who sends them gets a 403). " +
     "bookingContactIds / dayOfContactIds say which of contactIds handle booking and who to call on the day (contacts.setRoles sets one person's).",
   run: (ctx, input) => run(ctx, async (w) => {
@@ -78,7 +78,7 @@ export const venuesCreate = defineCommand({
 export const venuesUpdate = defineCommand({
   name: "venues.update", roles: [...VENUE_ROLES], input: patchInput(VenueIn),
   description:
-    "Edit a venue. address and sound are whole objects (city and state required; sound needs provider): Roadie fills missing keys from the record, other callers send the whole object. notes and loadInNotes replace the text (to add, read first and resend). contactIds/promoterIds replace the list (prefer contacts.attach/detach for contacts; contacts.setRoles for who handles booking or is the day-of contact). ages is all|18|21. Name, address, type, region, capacity, ages, sound, website, instagram and sources are the SHARED room: a change here changes it for every band that uses Roadie, " +
+    "Edit a venue. address and sound are whole objects (city and state required; sound needs provider): Roadie fills missing keys from the record, other callers send the whole object. notes and loadInNotes replace the text (to add, read first and resend). contactIds/promoterIds replace the list (prefer contacts.attach/detach for contacts; contacts.setRoles for who handles booking or is the day-of contact). ages is all|18|21. phone is the room's own line (stored E.164; a person's number goes on their contact) and submissionForm the link to its booking or music submission form. Name, address, type, region, capacity, ages, sound, website, instagram, phone, submissionForm and sources are the SHARED room: a change here changes it for every band that uses Roadie, " +
     "and your name goes in its history, so only change what you know is right. loadInNotes, notes, contactIds, promoterIds, bookingContactIds and dayOfContactIds are this band's private notes (admins only). Renaming updates its pitches and shows." + SHARED_EDIT_NOTE,
   run: (ctx, { id, patch }) => run(ctx, async (w) => {
     const sharedPatch = Object.fromEntries(Object.entries(patch).filter(([k, v]) => !isPrivateField(k) && v !== undefined));

@@ -55,11 +55,19 @@ test("a member opens the venue from a show, sees the address but no notes, and f
   await expect(page.getByTestId("room-edit")).toHaveCount(0);
   await page.getByTestId("room-capacity").fill(capacity);
   await expect(page.getByTestId("save-status")).toHaveText("Saved");
+  // the room's own phone line (typed any way, shown formatted) and its submission form link
+  const line = `30355501${String(STAMP % 100).padStart(2, "0")}`, shown = `(303) 555-01${line.slice(-2)}`, formLink = `https://ogden.example/play-${STAMP}`;
+  await page.getByTestId("room-phone").fill(line);
+  await page.getByTestId("room-submissionForm").fill(formLink);
+  await expect(page.getByTestId("save-status")).toHaveText("Saved");
   await page.getByTestId("room-save").click(); // Done
   await expect(page.getByTestId("room-form")).toHaveCount(0);
   await expect(page.getByTestId("room-capacity")).toHaveText(capacity);
+  await expect(page.getByTestId("room-phone")).toHaveText(shown);
+  await expect(page.getByTestId("room-submissionForm").getByRole("link")).toHaveAttribute("href", formLink);
   await page.reload();
   await expect(page.getByTestId("room-capacity")).toHaveText(capacity);
+  await expect(page.getByTestId("room-phone")).toHaveText(shown);
 });
 
 test("merge a duplicate venue into the room to keep: the old page redirects", async ({ page }) => {

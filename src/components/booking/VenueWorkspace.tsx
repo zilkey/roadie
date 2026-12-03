@@ -15,7 +15,7 @@ import {
   BackLink, ContactsPanel, EntityForm, Flagged, StatusChip, StatusPill, Tabs, hrefFor, roomForm, useBooking, useNotFound, type VenueRow,
 } from "@/components/booking/common";
 import { fmtDate, isActive } from "@/lib/booking";
-import { privateOf } from "@/lib/venues";
+import { fmtPhone, privateOf } from "@/lib/venues";
 import { useVenueTypes, venueTypeLabel } from "@/lib/venueTypes";
 import { VenueEventsTab } from "@/components/booking/VenueEventsTab";
 import { VenueNetworkTab } from "@/components/booking/WhoWeKnow";
@@ -25,7 +25,7 @@ import { useCanEditShared, usePlatformAdmin } from "@/lib/sharedEdit";
 type Tab = "pitch" | "details" | "events" | "network";
 const ADMIN_TABS: Tab[] = ["pitch", "network"];
 
-const ROOM_KEYS = ["name", "street", "city", "state", "zip", "type", "capacity", "website"];
+const ROOM_KEYS = ["name", "street", "city", "state", "zip", "type", "capacity", "website", "phone", "submissionForm"];
 const roomFields = ROOM_KEYS.map((k) => roomForm.fields.find((f) => f.key === k)!);
 const href = (u: string) => (u.startsWith("http") ? u : `https://${u}`);
 
@@ -152,6 +152,8 @@ function VenueView({ venueId: id, pitchId, defaultTab }: { venueId: string; pitc
             ["Type", typeLabel, "room-type"],
             ["Capacity", v.capacity ?? "", "room-capacity"],
             ["Website", v.website ? <a className="underline" href={href(v.website)} target="_blank" rel="noreferrer">{v.website}</a> : "", "room-website"],
+            ["Phone", v.phone ? <a className="underline" href={`tel:${v.phone}`}>{fmtPhone(v.phone)}</a> : "", "room-phone"],
+            ["Submission form", v.submissionForm ? <a className="underline [overflow-wrap:anywhere]" href={href(v.submissionForm)} target="_blank" rel="noreferrer">{v.submissionForm}</a> : "", "room-submissionForm"],
           ]} />
         </DetailCard>
       </CardGroup>

@@ -53,6 +53,8 @@ const placeWord = (r: SheetRow) => (r.kind === "promoter" ? "the promoter page" 
 const onPlace = (r: SheetRow) => ({ label: `Changed on ${placeWord(r)}`, href: placeHref(r) });
 const thread = (id?: string) => (id ? { href: `/booking/email/${id}` } : null);
 const host = (w?: string) => { const h = siteHref(w); try { return h ? new URL(h).hostname.replace(/^www\./, "") : ""; } catch { return ""; } };
+/** A link as a cell shows it: the host and path, no scheme, "www." or trailing slash. */
+const linkText = (u?: string) => { const h = siteHref(u); try { if (!h) return ""; const x = new URL(h); return `${x.hostname.replace(/^www\./, "")}${x.pathname.replace(/\/$/, "")}`; } catch { return ""; } };
 const sure = (d?: { date: string; sure: string }) => (d ? `${fmtDate(d.date)}${d.sure === "target" ? " (target)" : d.sure !== "confirmed" ? " (est.)" : ""}` : "");
 
 /** The Initial email cell when there's no thread: what it says instead (Write it, Draft / Scheduled in Gmail, Not in Roadie). */
@@ -136,7 +138,11 @@ export function columnDefs(ctx: ColumnCtx): Record<SheetKey, SheetCol> {
     dates: { key: "dates", label: "Festival dates", width: 130, kind: "value", value: (r) => r.startDate ?? null,
       text: (r) => (r.startDate ? `${fmtDate(r.startDate)}${r.endDate && r.endDate !== r.startDate ? `–${fmtDate(r.endDate)}` : ""}` : ""), link: edition, editedOn: editionOnly },
     email: { key: "email", label: "Email", width: 200, ...plain((r) => r.email ?? ""), link: (r) => (r.email ? { href: `mailto:${r.email}`, external: true } : null), editedOn: contactOn },
-    phone: { key: "phone", label: "Phone", width: 130, kind: "text", value: (r) => r.phone ?? null, text: (r) => (r.phone ? fmtPhone(r.phone) : ""), editedOn: contactOn },
+    phone: { key: "phone", label: "Phone", width: 130, kind: "text", value: (r) => r.phone ?? null, text: (r) => (r.phone ? fmtPhone(r.phone) : ""),
+      link: (r) => (r.phone ? { href: `tel:${r.phone}`, external: true } : null),
+      editedOn: (r) => ({ label: `A contact's phone is changed on the contact${r.kind === "venue" ? "; the room's own line on the venue page" : ""}`, href: placeHref(r) }) },
+    form: { key: "form", label: "Submission form", width: 180, ...plain((r) => linkText(r.form)), link: (r) => { const h = siteHref(r.form); return h ? { href: h, external: true } : null; },
+      editedOn: (r) => (r.kind === "promoter" ? { label: "Venues and festival years only", href: placeHref(r) } : onPlace(r)) },
     weKnow: { key: "weKnow", label: "We know", width: 90, ...plain((r) => (r.weKnow ? "Yes" : "")), editedOn: onPlace },
   };
   return defs;

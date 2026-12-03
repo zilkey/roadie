@@ -84,7 +84,7 @@ export async function picksFor(s: Session, name: string, input: unknown, issues:
 // ---------- rows ----------
 
 const SHORT: Record<string, string> = {
-  name: "Name", type: "Type", address: "Address", region: "Region", capacity: "Capacity", ages: "Ages", sound: "Sound", website: "Website", instagram: "Instagram",
+  name: "Name", type: "Type", address: "Address", region: "Region", capacity: "Capacity", ages: "Ages", sound: "Sound", website: "Website", instagram: "Instagram", phone: "Phone", submissionForm: "Submission form",
   timeZone: "Time zone", loadInNotes: "Load-in", notes: "Notes", emails: "Email", phones: "Phone", role: "Role", date: "Date", status: "Status", what: "What",
   amount: "Amount", category: "Category", sources: "Source", label: "Label", reason: "Reason", title: "Title", times: "Times", personnel: "Playing",
 };
