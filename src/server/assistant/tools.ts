@@ -4,6 +4,9 @@
  * web.search / web.read, whose guards live in web.ts).
  * Execution is server-side, as the person typing, through `runAs` (same checks as dispatch) with the message's runId.
  */
+import { requireArtistAdmin } from "../sites/admin";
+import { assertChatMayUndoSite } from "../sites/undoGuard";
+import { describeChanges, hosts, plainName, planPublishLive, planRollbackLive } from "../sites/release";
 import { spend } from "../usage";
 import { z } from "zod";
 import { registry } from "../commands/registry";
@@ -190,6 +193,8 @@ export interface ToolOut {
   output: unknown; action?: AssistantAction; also?: AssistantAction; choices?: AssistantAction[]; say?: string; stop?: boolean;
   /** A new confirm card's command and input (and the payee's name), so the reply can say what the cards add up to. */
   card?: MoneyCard;
+  /** Pictures the model asked to see (site.photos.view): shown to it after the tool results. */
+  images?: { path: string; mimeType: string; data: string }[];
 }
 
 /** Said after Roadie puts something on the Pitch List; the reply also carries a button that opens the pitch. */
@@ -210,10 +215,40 @@ export function jsonSafe(v: unknown): unknown {
   return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, jsonSafe(x)]));
 }
 /** Wrap data for the model: marked as content, capped in size. */
-export function dataResult(data: unknown): { untrustedContent: unknown; notice: string } {
+export function dataResult(data: unknown, max = MAX_RESULT_CHARS): { untrustedContent: unknown; notice: string } {
   const safe = jsonSafe(data);
   const text = JSON.stringify(safe) ?? "null";
-  return { untrustedContent: text.length > MAX_RESULT_CHARS ? { truncated: true, preview: text.slice(0, MAX_RESULT_CHARS) } : safe, notice: DATA_NOTICE };
+  return { untrustedContent: text.length > max ? { truncated: true, preview: text.slice(0, max) } : safe, notice: DATA_NOTICE };
+}
+/** A website file comes in parts of 60,000 characters (site.read), which grow when escaped: never cut one, or a rewrite loses its end. */
+export const SITE_RESULT_CHARS = 400_000;
+const resultFor = (name: string, data: unknown) => dataResult(data, name.startsWith("site.") ? SITE_RESULT_CHARS : MAX_RESULT_CHARS);
+
+/** A release from a chat writes no history entry (nothing to Undo), so it's said from its result. */
+export function releaseNote(name: string, result: unknown): string | undefined {
+  const r = (result ?? {}) as { stagingVersion?: number; liveVersion?: number; url?: string; state?: string };
+  const waiting = r.state === "pending" ? " It isn't confirmed yet: check the Website page in a minute." : "";
+  if (name === "site.publishStaging") return `Published to staging as version ${r.stagingVersion}: ${r.url}${waiting}`;
+  if (name === "site.publishLive") return `Published to the live website as version ${r.liveVersion}: ${r.url}${waiting}`;
+  if (name === "site.rollbackLive") return `Rolled the live website back (version ${r.liveVersion}): ${r.url}${waiting}`;
+  return undefined;
+}
+
+/** The card for a live publish or rollback: what changes, in page names, with the addresses. Throws when it can't be done. */
+const SITE_CARDS = /^site\.(publishLive|rollbackLive)$/;
+async function fillSiteRelease(ctx: Ctx, name: string, input: unknown): Promise<{ input: unknown; before?: Row }> {
+  const i = (input ?? {}) as Row;
+  await requireArtistAdmin(ctx);
+  const listed = (changes: Parameters<typeof describeChanges>[0]) => (changes.length ? `Changes: ${describeChanges(changes).join(", ")}.` : "No page changes (today's shows and links are filled in).");
+  if (name === "site.publishLive") {
+    if (!Number.isInteger(i.stagingVersion)) return { input };
+    const plan = await planPublishLive(ctx, i.stagingVersion);
+    const urls = hosts(plan.site);
+    return { input, before: { url: urls.live, staging: urls.staging, changes: listed(plan.changes), links: plan.newOutsideLinks.join(", ") } };
+  }
+  if (!Number.isInteger(i.version) || !Number.isInteger(i.currentVersion)) return { input };
+  const plan = await planRollbackLive(ctx, i.version, i.currentVersion);
+  return { input, before: { url: hosts(plan.site).live, changes: listed(plan.changes) } };
 }
 /** Wrap web content for the model: marked as strangers' content. `local` (the band's own matches) keeps its own notice. */
 export function webResult(data: Record<string, unknown>): { untrustedContent: unknown; notice: string } {
@@ -367,6 +402,13 @@ const READBACK: Record<string, (i: Row, r: any, s: Session, l: L) => Promise<str
   "stagePlots.removeItems": (i) => `Took ${plural((i.ids ?? []).length, "piece")} of gear off the stage plot`,
   "stagePlots.setMonitors": (i) => `Updated ${plural((i.monitors ?? []).length, "monitor mix")} on the stage plot`,
   "stagePlots.setStage": (i) => `Set the stage to ${i.widthFt} x ${i.depthFt} ft`,
+  "site.write": (i) => `Changed the website draft: ${plainName(String(i.path))}`,
+  "site.edit": (i) => `Changed the website draft: ${plainName(String(i.path))}`,
+  "site.remove": (i) => `Removed from the website draft: ${plainName(String(i.path))}`,
+  "site.restore": (i) => `Put the website draft back to version ${i.version}`,
+  "site.settings.set": () => "Changed the website's settings (in the draft)",
+  "site.links.update": () => "Changed the band's links",
+  "site.photos.add": (_i, r) => `Added the photo ${r?.path} to the website draft`,
   "stagePlots.setBringNeed": () => "Updated the stage plot's We bring / We need",
   "stagePlots.remove": () => "Archived the stage plot",
   "stagePlots.shareLink": (_i, r) => (r?.alreadyOn ? "The engineer link was already on" : "Turned on the engineer link"),
@@ -544,6 +586,8 @@ export async function undoInThread(s: Session, a: { runId?: string; all?: boolea
   let pick = a.all ? [...mine].reverse() : a.runId ? mine.filter((r) => r.runId === a.runId) : mine.slice(-1);
   if (!pick.length) throw new AppError("nothing_to_undo", a.runId ? "That is not one of my changes in this conversation" : "Nothing from this conversation to undo", 404);
   const reports: unknown[] = [];
+  // The model asking (not the person's own Undo tap) can't undo its way round the website's rules. All checked before any.
+  if (via === "assistant") for (const r of pick) await assertChatMayUndoSite(makeCtx(s), r.runId);
   for (const r of pick) reports.push(await undoOne(s, r.runId, via));
   return { undone: pick.map((r) => r.runId), reports };
 }
@@ -723,7 +767,7 @@ async function execOne(s: Session, name: string, input: unknown, emit: Emit, rec
     const cmd = registry[name];
     const onCard = cardRef(input);
     if (onCard) return await queueOnCard(s, name, input, onCard);
-    const filled = name === "help.explain" ? { input: hereIfNone(s, input) } : name === "expenses.payPerson" ? await fillPayPerson(s, input) : name === "songs.merge" ? await fillSongMerge(makeCtx(s), input) : MONEY_CARDS.test(name) ? await fillMoney(s, name, input) : POST_CARDS.test(name) ? await fillPost(s, input) : await fillNested(s, name, input ?? {});
+    const filled = name === "help.explain" ? { input: hereIfNone(s, input) } : name === "expenses.payPerson" ? await fillPayPerson(s, input) : name === "songs.merge" ? await fillSongMerge(makeCtx(s), input) : MONEY_CARDS.test(name) ? await fillMoney(s, name, input) : POST_CARDS.test(name) ? await fillPost(s, input) : SITE_CARDS.test(name) ? await fillSiteRelease(makeCtx(s), name, input) : await fillNested(s, name, input ?? {});
     let parsed = cmd.input.safeParse(filled.input);
     // A value that isn't on its list (a venue type the band doesn't have, a region the schema doesn't know) becomes a dropdown on the card.
     const choice = isReadOnly(name) ? null : await picksFor(s, name, filled.input, parsed.success ? [] : parsed.error.issues, filled.before);
@@ -768,15 +812,19 @@ async function execOne(s: Session, name: string, input: unknown, emit: Emit, rec
     const r = await runCommandTool(s, name, parsed.data, recorded);
     if (r.wrote) {
       emit({ type: "readback", label: r.label!, runId: r.runId });
-      return { output: dataResult({ result: r.result ?? null, readback: r.label }), action: { kind: "readback", label: r.label!, runId: r.runId, ...savedId(r.result) }, also: seePitch(name, r.result) };
+      return { output: resultFor(name, { result: r.result ?? null, readback: r.label }), action: { kind: "readback", label: r.label!, runId: r.runId, ...savedId(r.result) }, also: seePitch(name, r.result) };
     }
+    const released = releaseNote(name, r.result);
+    if (released) return { output: resultFor(name, r.result), action: { kind: "action", label: released } };
+    const { modelImages, ...seen } = (r.result ?? {}) as { modelImages?: ToolOut["images"] };
+    if (modelImages) return { output: resultFor(name, seen), images: modelImages };
     if (seePitch(name, r.result)) return { output: dataResult(r.result ?? null), also: seePitch(name, r.result) };
     if (name === "setlists.printLink") { // the reply carries a Print button; nothing is printed from here
       const id = ((parsed.data as Row).setlistId ?? (parsed.data as Row).showId) as string;
       const query = printQuery((r.result as { options: PrintOptions }).options);
       return { output: dataResult(r.result ?? null), action: { kind: "link", label: "Print", route: "setlistPrint", params: { id, query } } };
     }
-    return { output: dataResult(r.result ?? null) };
+    return { output: resultFor(name, r.result ?? null) };
   } catch (e) {
     const out = fail(e);
     // The model's own bad input (a kind search doesn't cover, a missing field) is its to fix on the next call, not a line in the chat.

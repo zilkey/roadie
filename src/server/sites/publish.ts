@@ -55,7 +55,17 @@ export async function buildVersion(a: { site: SiteDoc; target: SiteTarget; files
 export interface ReleaseArgs {
   artistId: string; target: SiteTarget; kind: SiteVersion["kind"]; sources: Record<string, string> | null; build: Build; by: string;
   baseVersion?: number; fromVersion?: number; note?: string; api?: HostingApi;
+  /** Released from a chat (History says so). */
+  from?: SiteVersion["from"];
+  /** Refuse unless staging still serves exactly these files (a chat's publish to live names the staging version it showed). */
+  expectStaging?: Record<string, string>;
+  /** Leave a paused refresh paused (a chat release can't turn it back on). */
+  keepPaused?: boolean;
 }
+
+export const sameSources = (a: Record<string, string> | null | undefined, b: Record<string, string> | null | undefined) =>
+  !!a && !!b && Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([p, h]) => b[p] === h);
+export const STAGING_MOVED = "Staging has changed since that version was published. Publish to staging again, check it, then publish that version.";
 
 /** The only code that changes what a Hosting site serves. Returns the new version number. */
 export async function releaseVersion(a: ReleaseArgs): Promise<{ n: number; state: "done" | "pending" }> {
@@ -67,13 +77,17 @@ export async function releaseVersion(a: ReleaseArgs): Promise<{ n: number; state
     n = await siteTx(a.artistId, async (tx, site, r) => {
       if (site.lease && site.lease.until > Date.now()) throw new AppError("busy", "Someone is publishing. Try again in a minute.", 409);
       if (a.baseVersion !== undefined && pointerOf(site, a.target) !== a.baseVersion) throw new AppError("conflict", "The site changed while this was being prepared. Try again.", 409);
+      if (a.expectStaging) {
+        const now = site.stagingVersion ? ((await tx.get(r.versions.doc(String(site.stagingVersion)))).data() as SiteVersion | undefined) : undefined;
+        if (!sameSources(now?.sources, a.expectStaging)) throw new AppError("conflict", STAGING_MOVED, 409);
+      }
       const num = site.nextN;
       tx.update(r.site, { lease: { token, by: a.by, until: Date.now() + LEASE_MS }, nextN: num + 1 });
       const v: Omit<SiteVersion, "id"> = {
         artistId: a.artistId, n: num, site: a.target, state: "pending", kind: a.kind, sources: a.sources, blockInputs: a.build.blockInputs,
         outputs: a.build.outputs, hostingVersion: a.build.hostingVersion, leaseToken: token, by: a.by, at: Date.now(),
         ...(a.baseVersion !== undefined ? { baseVersion: a.baseVersion } : {}), ...(a.fromVersion !== undefined ? { fromVersion: a.fromVersion } : {}),
-        ...(a.note ? { note: a.note } : {}),
+        ...(a.note ? { note: a.note } : {}), ...(a.from ? { from: a.from } : {}),
       };
       tx.set(r.versions.doc(String(num)), stampSystem(v, { id: String(num), by: a.by, runId: token }));
       return num;
@@ -106,7 +120,7 @@ export async function releaseVersion(a: ReleaseArgs): Promise<{ n: number; state
     if (site.lease?.token !== token) return false;
     tx.update(r.versions.doc(String(n)), { state: "done", releaseName });
     const pointer = a.target === "live" ? "liveVersion" : "stagingVersion";
-    const paused = a.kind === "rollback" ? true : a.kind === "publish" || a.kind === "promote" ? false : site.refreshPaused?.[a.target];
+    const paused = a.kind === "rollback" ? true : (a.kind === "publish" || a.kind === "promote") && !a.keepPaused ? false : site.refreshPaused?.[a.target];
     tx.update(r.site, { [pointer]: n, [`refreshPaused.${a.target}`]: !!paused, lease: deleteField() });
     return true;
   }).catch(() => false);
@@ -196,35 +210,36 @@ export async function freezeDraft(artistId: string, files: SiteFile[], by: strin
 
 // ---------- the three releasing commands' work ----------
 
-export async function publishDraft(ctx: Ctx, a: { target: SiteTarget; files: SiteFile[]; data: BlockData & { today?: string }; site: SiteDoc; note?: string; api?: HostingApi }) {
+export async function publishDraft(ctx: Ctx, a: { target: SiteTarget; files: SiteFile[]; data: BlockData & { today?: string }; site: SiteDoc; note?: string; api?: HostingApi; from?: SiteVersion["from"] }) {
   if (!a.files.some((f) => f.path === "index.html")) throw new AppError("invalid_input", "The site needs a home page (index.html) before it can be published.", 400);
   const sources = await freezeDraft(ctx.artistId, a.files, ctx.uid, ctx.runId);
   const build = await buildVersion({ site: a.site, target: a.target, files: a.files, data: a.data, api: a.api });
-  const r = await releaseVersion({ artistId: ctx.artistId, target: a.target, kind: "publish", sources, build, by: ctx.uid, note: a.note, api: a.api, baseVersion: pointerOf(a.site, a.target) });
+  const r = await releaseVersion({ artistId: ctx.artistId, target: a.target, kind: "publish", sources, build, by: ctx.uid, note: a.note, api: a.api, from: a.from, baseVersion: pointerOf(a.site, a.target) });
   return { ...r, uploaded: build.uploaded, files: Object.keys(build.outputs).length, removed: build.removed };
 }
 
-export async function promoteStaging(ctx: Ctx, a: { site: SiteDoc; data: BlockData & { today?: string }; note?: string; api?: HostingApi }) {
+export async function promoteStaging(ctx: Ctx, a: { site: SiteDoc; data: BlockData & { today?: string }; note?: string; api?: HostingApi; from?: SiteVersion["from"]; expectStaging?: Record<string, string>; keepPaused?: boolean }) {
   const from = a.site.stagingVersion;
   if (!from) throw new AppError("invalid_input", "Publish to staging first.", 400);
   const v = await getVersion(ctx.artistId, from);
   if (!v?.sources) throw new AppError("invalid_input", "Publish to staging first.", 400);
   const files = await loadSources(ctx.artistId, v.sources);
   const build = await buildVersion({ site: a.site, target: "live", files, data: a.data, api: a.api });
-  const r = await releaseVersion({ artistId: ctx.artistId, target: "live", kind: "promote", sources: v.sources, build, by: ctx.uid, baseVersion: a.site.liveVersion, fromVersion: from, note: a.note, api: a.api });
+  const r = await releaseVersion({ artistId: ctx.artistId, target: "live", kind: "promote", sources: v.sources, build, by: ctx.uid, baseVersion: a.site.liveVersion, fromVersion: from, note: a.note, api: a.api, from: a.from, expectStaging: a.expectStaging, keepPaused: a.keepPaused });
   return { ...r, uploaded: build.uploaded, showsChanged: build.blockInputs !== v.blockInputs };
 }
 
-export async function rollbackTo(ctx: Ctx, a: { site: SiteDoc; target: SiteTarget; n: number; data: BlockData & { today?: string }; api?: HostingApi }) {
+export async function rollbackTo(ctx: Ctx, a: { site: SiteDoc; target: SiteTarget; n: number; data: BlockData & { today?: string }; api?: HostingApi; from?: SiteVersion["from"]; rebuild?: boolean }) {
   const api = a.api ?? hostingClient();
   const v = await getVersion(ctx.artistId, a.n);
   if (!v || v.state !== "done" || v.site !== a.target) throw new AppError("not_found", `Version ${a.n} isn't a published ${a.target} version`, 404);
-  const held = (await api.listReleases(hostingSiteOf(a.site, a.target))).some((r) => r.version === v.hostingVersion);
+  // `rebuild` (a rollback from chat): the old pages with today's signup form, links and shows, never old rendered files.
+  const held = !a.rebuild && (await api.listReleases(hostingSiteOf(a.site, a.target))).some((r) => r.version === v.hostingVersion);
   let build: Build;
   if (held) build = { hostingVersion: v.hostingVersion, outputs: v.outputs, blockInputs: v.blockInputs, fresh: false, uploaded: 0, removed: {} };
   else {
     if (!v.sources) throw new AppError("invalid_input", "That version can't be rebuilt: it was released outside Roadie and Hosting no longer holds it.", 400);
     build = await buildVersion({ site: a.site, target: a.target, files: await loadSources(ctx.artistId, v.sources), data: a.data, api });
   }
-  return releaseVersion({ artistId: ctx.artistId, target: a.target, kind: "rollback", sources: v.sources, build, by: ctx.uid, baseVersion: pointerOf(a.site, a.target), fromVersion: a.n, api });
+  return releaseVersion({ artistId: ctx.artistId, target: a.target, kind: "rollback", sources: v.sources, build, by: ctx.uid, baseVersion: pointerOf(a.site, a.target), fromVersion: a.n, api, from: a.from });
 }

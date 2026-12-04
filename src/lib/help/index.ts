@@ -9,9 +9,10 @@ import { FAN_TOPICS } from "./fans";
 import { STAGE_PLOT_TOPICS } from "./stagePlots";
 import { RELEASE_TOPICS } from "./releases";
 import { TOUR_TOPICS } from "./tours";
+import { WEBSITE_TOPICS } from "./website";
 
 export type { HelpTopic } from "./types";
-export const HELP_TOPICS: readonly HelpTopic[] = [...SHOW_TOPICS, ...BOOKING_TOPICS, ...FAN_TOPICS, ...STAGE_PLOT_TOPICS, ...RELEASE_TOPICS, ...TOUR_TOPICS];
+export const HELP_TOPICS: readonly HelpTopic[] = [...SHOW_TOPICS, ...BOOKING_TOPICS, ...FAN_TOPICS, ...STAGE_PLOT_TOPICS, ...RELEASE_TOPICS, ...TOUR_TOPICS, ...WEBSITE_TOPICS];
 export const HELP_TOPIC_IDS = HELP_TOPICS.map((t) => t.id) as [string, ...string[]];
 export const helpTopic = (id: string) => HELP_TOPICS.find((t) => t.id === id);
 
@@ -27,7 +28,7 @@ const BY_ROUTE: Record<string, string | ((tab?: string) => string)> = {
   releases: "releases", newRelease: "releases", release: (tab) => (tab === "money" ? "releaseMoney" : tab === "files" ? "releaseFiles" : "releasePage"), releaseMoney: "releaseMoney", releaseFiles: "releaseFiles", releaseTrack: "releaseTrack",
   songs: "songs", song: "songs", setlists: "setlistTemplates", setlist: "setlistTemplates",
   tours: "tours", newTour: "tours", tour: "tours",
-  rehearsals: "rehearsals", rehearsal: "rehearsals", stagePlots: "stagePlots", stagePlot: "stagePlots", money: "money", fans: "fans", expense: "expenses", projects: "projects", project: "projects", fields: "customFields",
+  rehearsals: "rehearsals", rehearsal: "rehearsals", stagePlots: "stagePlots", stagePlot: "stagePlots", money: "money", fans: "fans", expense: "expenses", projects: "projects", project: "projects", fields: "customFields", website: "website",
 };
 /** The topic that explains this page, if there is one. */
 export function topicForPage(route: string, tab?: string): HelpTopic | undefined {
@@ -40,6 +41,7 @@ const WORDS: [RegExp, string][] = [
   [/\bcampaigns?\b/, "campaigns"],
   [/\bpitch(?:es)? status(?:es)?\b|\bstatus(?:es)? (?:of|on) (?:a )?pitch|\b(?:pitched|declined)\b/, "pitchStatuses"],
   [/\bshared\b|\bevery band\b|\bother bands\b/, "venueSharing"],
+  [/\bweb ?site\b/, "website"],
   [/\bfans?\b|\bmailing list\b|\bemail list\b/, "fans"],
   [/\bsetlist templates?\b/, "setlistTemplates"],
   [/\bchecklists?\b|\bto-?dos?\b/, "checklists"],

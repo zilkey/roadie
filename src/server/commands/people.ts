@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readSite } from "../sites/store";
 import { checkNewArtist } from "../usage";
 import { noticeNewArtist } from "../newArtistNotice";
 import { z } from "zod";
@@ -428,11 +429,18 @@ export const artistsUpdate = defineCommand({
   roles: ["admin"],
   description: "Edit this artist: name, slug (its URL name, unique), configurations (name, billingName, musicianIds), links, genres (what the band plays, lowercase strings; null clears), signalGroupUrl, paymentUrl (Venmo link or @handle), features ({fans, merch} on/off), listWording (the fan list opt-in line), publicName (the name on the public fan page; null = the artist name), merchItems (the whole merch price list in order: [{id, name, priceCents}]; a new item needs a new short id), fanPageStyle ({theme: auto|light|dark, accent: \"#rrggbb\"}), fanLinks (the fan page's own links in order: [{id, name, url}]), logo ({dataUrl} image shown instead of the name on the fan page; null removes it), hideTips (true hides the fan page's Leave a tip button; null shows it), expenseProjects (each person's default project for their own expenses, the whole list: [{userId, projectId}]; a person left out gets the default project).",
   input: patchInput(ArtistIn),
-  run: (ctx, { id, patch }) => run(ctx, async (w) => {
+  run: async (ctx, { id, patch }) => {
+    // From a chat, an artist with a website changes links through site.links.update (checked addresses), and the fan list,
+    // which decides what the site's signup does, in the app.
+    if (ctx.via === "assistant" && ("links" in patch || "features" in patch) && (await readSite(ctx.artistId))) {
+      throw new AppError("forbidden", "This band has a website in Roadie: change links with site.links.update; features are changed on the Settings page.", 403);
+    }
+    return run(ctx, async (w) => {
     if (id !== ctx.artistId) throw new AppError("forbidden", "You can only edit the artist you're working in", 403);
     if (typeof patch.slug === "string") await requireFreeSlug(w, patch.slug, id);
     return w.update("artists", id, withConfigIds(patch as { configurations?: z.infer<typeof ConfigIn>[] | null }) as Record<string, unknown>);
-  }),
+    });
+  },
 });
 
 // ---------- custom fields (artist-defined label/value pairs on songs and on shows) ----------

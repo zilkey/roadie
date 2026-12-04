@@ -43,7 +43,7 @@ test("sanitizer: removes scripts, forms, handlers, javascript: urls, unknown ifr
 test("prepareSource: an unknown block and bad site.json are refused; images go through upload", () => {
   assert.throws(() => prepareSource("index.html", "<roadie-gallery></roadie-gallery>"), /Unknown block/);
   assert.throws(() => prepareSource("site.json", "{"), /valid JSON/);
-  assert.throws(() => prepareSource("img/x.jpg", ""), /added by the operator/);
+  assert.throws(() => prepareSource("img/x.jpg", ""), /An image isn't written as text/);
   assert.equal(prepareSource("about.html", "<p>x</p>").kind, "page");
 });
 

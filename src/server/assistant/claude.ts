@@ -121,7 +121,12 @@ export function toClaudeMessages(messages: MessageData[], key: string, names: st
       push("user", m.content.flatMap((p): Block[] => (p.toolResponse ? [{ type: "tool_result", tool_use_id: p.toolResponse.ref ?? p.toolResponse.name, content: claudeText(asText(p.toolResponse.output), names) }] : [])));
       continue;
     }
-    push("user", m.content.flatMap((p): Block[] => (p.text?.trim() ? [{ type: "text", text: claudeText(p.text, names) }] : [])));
+    push("user", m.content.flatMap((p): Block[] => {
+      // A picture the model is shown (a website photo): a base64 data: URL.
+      const pic = /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(p.media?.url ?? "");
+      if (pic) return [{ type: "image", source: { type: "base64", media_type: pic[1] as "image/jpeg", data: pic[2] } }];
+      return p.text?.trim() ? [{ type: "text", text: claudeText(p.text, names) }] : [];
+    }));
   }
   return out;
 }
@@ -151,6 +156,9 @@ export interface ClaudeStepInput {
   /** Every tool name Roadie has (offered or not): the ones rewritten in text. */
   names: string[];
   abortSignal?: AbortSignal;
+  /** Room for one step's reply and how long to wait for it: more while a website is being rewritten. */
+  maxTokens?: number;
+  timeoutMs?: number;
 }
 
 /** One model step: the reply as Genkit messages, the tool calls asked for, the words said, and what it cost. */
@@ -161,7 +169,7 @@ export async function claudeStep(input: ClaudeStepInput): Promise<{ messages: Me
   try {
     res = await getClient().beta.messages.create({
       model: input.model,
-      max_tokens: 8000,
+      max_tokens: input.maxTokens ?? 8000,
       betas: ["thinking-binding-controls-2026-08-01"],
       thinking: claudeThinking(),
       output_config: { effort: claudeEffort() },
@@ -172,7 +180,7 @@ export async function claudeStep(input: ClaudeStepInput): Promise<{ messages: Me
       ],
       tools: claudeTools(input.tools, input.names),
       messages: toClaudeMessages(input.messages, key, input.names),
-    }, { signal: input.abortSignal });
+    }, { signal: input.abortSignal, ...(input.timeoutMs ? { timeout: input.timeoutMs } : {}) });
   } catch (e) {
     if (input.abortSignal?.aborted) throw e;
     const status = (e as { status?: number }).status;

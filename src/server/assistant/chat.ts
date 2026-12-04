@@ -3,6 +3,7 @@ import { assertWritable } from "../layout";
 import { authenticate } from "../commands/dispatch";
 import { setOpenThread } from "../commands/assistant";
 import { db } from "../db";
+import { draftFile } from "../sites/store";
 import { newRunId } from "../ctx";
 import { AppError, invalid } from "../errors";
 import { ChatRequest, StopRequest, type AssistantAction, type AssistantEvent, type ToolTrace } from "@/schema/assistant";
@@ -20,6 +21,7 @@ export const DROPPED = "Roadie dropped a cable. Try again.";
  */
 /** How often a running turn looks for a Stop sent as its own request. */
 const STOP_POLL_MS = 750;
+const HEARTBEAT_MS = 15_000;
 
 export async function handleChat(authHeader: string | null, body: unknown, artistHeader?: string | null, signal?: AbortSignal): Promise<Response> {
   try {
@@ -32,6 +34,11 @@ export async function handleChat(authHeader: string | null, body: unknown, artis
     // One Roadie message a day's limit counts (tenancy phase 9): before any write, so a refused message leaves nothing behind.
     await spend(ctx, "roadieMessages");
     const req = parsed.data;
+    // Photos the browser says it uploaded: each must really be in this artist's website draft.
+    const photos = req.photos ?? [];
+    for (const p of photos) if ((await draftFile(ctx, p))?.kind !== "image") throw new AppError("invalid_input", `No website photo ${p}`, 400);
+    // What's saved and what the model reads: the words, then where the photos went.
+    const message = photos.length ? `${req.message}\n[Photos added to the website: ${photos.join(", ")}]` : req.message;
 
     // The caller's own thread, a new one under the id the browser picked, or (missing or foreign) a fresh one.
     const { threadId, history } = await threadFor(ctx.uid, req.threadId, ctx.artistId);
@@ -57,7 +64,9 @@ export async function handleChat(authHeader: string | null, body: unknown, artis
     const watch = setInterval(() => {
       void stopRequested(ctx.uid, session.replyId).then((s) => { if (s) stop.abort(); }).catch(() => undefined);
     }, STOP_POLL_MS);
-    const done = () => { clearInterval(watch); void clearStop(session.replyId); };
+    // A long model step sends nothing for minutes: a comment line keeps proxies from closing an idle stream.
+    let beat: ReturnType<typeof setInterval> | undefined;
+    const done = () => { clearInterval(watch); clearInterval(beat); void clearStop(session.replyId); };
     let closed = false;
     const stream = new ReadableStream<Uint8Array>({
       async start(c) {
@@ -66,13 +75,14 @@ export async function handleChat(authHeader: string | null, body: unknown, artis
         // A failed reply is saved too, with the person's message, so a retry knows what they asked for.
         const save = (text: string, actions: AssistantAction[], how: { failed?: boolean; stopped?: boolean }, trace: ToolTrace[] = []) => saveTurn({
           threadId, replyId: session.replyId, pageContext: req.pageContext,
-          userText: req.message, replyText: how.failed ? [text, DROPPED].filter(Boolean).join(" ") : text, actions, userAt, ...how, trace,
+          userText: message, replyText: how.failed ? [text, DROPPED].filter(Boolean).join(" ") : text, actions, userAt, ...how, trace,
         });
         // First, where this turn will be saved: a Stop before anything else arrives still lands in the right conversation.
         send({ type: "start", threadId, messageId: session.replyId });
+        beat = setInterval(() => { if (!closed) try { c.enqueue(enc.encode(": ping\n\n")); } catch { closed = true; } }, HEARTBEAT_MS);
         try {
           const flow = await getChatFlow();
-          const { stream: chunks, output } = flow.stream({ message: req.message, history: history ?? [], pageContext: req.pageContext, session }, { abortSignal: stop.signal });
+          const { stream: chunks, output } = flow.stream({ message, history: history ?? [], pageContext: req.pageContext, session, ...(photos.length ? { photos } : {}) }, { abortSignal: stop.signal });
           for await (const e of chunks as AsyncIterable<AssistantEvent>) send(e);
           const out = (await output) as { text: string; actions: AssistantAction[]; failed?: boolean; stopped?: boolean; trace?: ToolTrace[] };
           const { assistantMessageId } = await save(out.text, out.actions, { ...(out.failed ? { failed: true } : {}), ...(out.stopped ? { stopped: true } : {}) }, out.trace);

@@ -35,7 +35,9 @@ export const EXCLUDED: readonly string[] = [
   "venues.setCalendar",
   "acts.lookup", "acts.lookupShortlist", "acts.findTeam", // an act's Look up (#78): searches the web and Spotify on a click on the act page or Acts tab, never from chat
   "platform.",        // Roadie's own platform admin page: the artist list and suspending an artist, by a person's click only
-  // the website (docs/designs/sites): Roadie edits the draft; a person publishes, promotes, rolls back and changes the settings
+  // the website (docs/designs/sites): the app's own release commands and forms screens are a person's. Roadie publishes with
+  // site.publishStaging / publishLive / rollbackLive (the last two ask first). The photo box is Claude's.
+  "site.photos.drop", "site.photos.upload",
   "site.publish", "site.promote", "site.rollback", "site.reconcile", "site.settings.update", "site.preview", "site.forms",
   "site.forms.",     // resending a visitor's message and the app's own "new messages" banner: a person's screens
   "site.kit.",       // the Kit connection: it takes the band's API key and decides where signups go
@@ -55,7 +57,8 @@ export function refusal(name: string, input: unknown): string | undefined {
   if (name !== "artists.update") return undefined;
   const patch = ((input as { patch?: Record<string, unknown> } | null)?.patch ?? {}) as Record<string, unknown>;
   if ("name" in patch || "slug" in patch) return BAND_SETTINGS;
-  if ("driveFolderId" in patch || "rehearsalFolderId" in patch || "chartsFolderId" in patch || "demosFolderId" in patch || "songwritingFolderId" in patch) return DRIVE_SETTINGS;
+  // Every folder id: pointing "Socials" somewhere else would let website photos be copied from any folder the band account can read.
+  if (Object.keys(patch).some((k) => /FolderId$/.test(k))) return DRIVE_SETTINGS;
   return undefined;
 }
 
@@ -78,6 +81,7 @@ export const ALWAYS_CONFIRM: readonly string[] = [
   "campaigns.close",                                                                     // closes a booking campaign: its active pitches go back to Ongoing
   "posts.setup", "posts.publish", "posts.deleteDraft", "posts.removeFromDraft",         // shares Socials with the band; posts to Instagram; moves photos back in Drive
   "posts.schedule",                                                                      // posts to Instagram later, by itself
+  "site.publishLive", "site.rollbackLive", "site.links.update",                           // change what the public sees
 ];
 /**
  * Cards that need a tap even when the person is talking to Roadie: they change who can see things (Drive sharing,
@@ -89,6 +93,7 @@ export const VOICE_TAP_ONLY: readonly string[] = [
   "stagePlots.shareLink", "stagePlots.shareOff",
   "songs.merge", "venues.mergeInto",
   "posts.setup", "posts.publish", "posts.schedule",
+  "site.publishLive", "site.rollbackLive", "site.links.update",
 ];
 /** True when a spoken yes may answer this card. The shared-room venue edit reaches every band, like a merge. */
 export function voiceConfirmable(name: string, input: unknown, hasPicks: boolean): boolean {
@@ -107,10 +112,10 @@ const isRemove = (name: string) => name.endsWith(".remove");
 /** More than this many records in one ask needs a yes. */
 export const BULK_LIMIT = 5;
 /** Commands whose array input is the content of one record (a checklist, a setlist), not a list of records. */
-const ONE_RECORD_LISTS = new Set(["shows.setChecklists", "shows.setFields", "shows.setExpenses", "rehearsals.setExpenses", "checklistTemplates.create", "checklistTemplates.update", "checklistTemplates.reorder", "setlistTemplates.update", "setlistTemplates.create", "setlists.setItems", "setlists.seed", "artists.update", "rehearsals.create", "rehearsals.update", "rehearsals.importSetlist", "songs.create", "files.attach", "releases.create", "releases.tracks.add", "releases.tracks.update", "releases.tracks.reorder", "releases.files.attach", "releases.files.copyToFolder", "tours.create", "tours.update", "tours.addPitch", "posts.updateDraft", "shows.posters.attach", "stagePlots.updateInputs", "stagePlots.reorderInputs", "stagePlots.move", "stagePlots.addItems", "stagePlots.removeItems", "stagePlots.setMonitors"]);
+const ONE_RECORD_LISTS = new Set(["shows.setChecklists", "shows.setFields", "shows.setExpenses", "rehearsals.setExpenses", "site.settings.set", "site.restore", "site.photos.view", "checklistTemplates.create", "checklistTemplates.update", "checklistTemplates.reorder", "setlistTemplates.update", "setlistTemplates.create", "setlists.setItems", "setlists.seed", "artists.update", "rehearsals.create", "rehearsals.update", "rehearsals.importSetlist", "songs.create", "files.attach", "releases.create", "releases.tracks.add", "releases.tracks.update", "releases.tracks.reorder", "releases.files.attach", "releases.files.copyToFolder", "tours.create", "tours.update", "tours.addPitch", "posts.updateDraft", "shows.posters.attach", "stagePlots.updateInputs", "stagePlots.reorderInputs", "stagePlots.move", "stagePlots.addItems", "stagePlots.removeItems", "stagePlots.setMonitors"]);
 
 /** Reads never ask, whatever they are given. */
-const READ_ONLY = new Set(["checklistTemplates.list", "records.get", "records.list", "shows.list", "search", "availability.check", "stats.movement", "stats.current", "pitches.needingFollowUp", "songs.missingFiles", "receipts.search", "drive.search", "expenses.estimateGas", "geo.autocomplete", "people.list", "help.explain", "setlists.printLink", "setlists.printPrefs", "setlists.showTransitions", "stagePlots.list", "stagePlots.get", "stagePlots.staleShows", "stagePlots.engineerLink", "fans.list", "fans.counts", "fans.near", "fans.newSince", "fans.forExport", "shows.calendarPreview", "rehearsals.calendarPreview", "tours.list", "tours.get", "tours.summary", "posts.photos", "posts.list", "posts.get", "venueEvents.find", "site.status", "site.pages", "site.read", "site.versions"]);
+const READ_ONLY = new Set(["checklistTemplates.list", "records.get", "records.list", "shows.list", "search", "availability.check", "stats.movement", "stats.current", "pitches.needingFollowUp", "songs.missingFiles", "receipts.search", "drive.search", "expenses.estimateGas", "geo.autocomplete", "people.list", "help.explain", "setlists.printLink", "setlists.printPrefs", "setlists.showTransitions", "stagePlots.list", "stagePlots.get", "stagePlots.staleShows", "stagePlots.engineerLink", "fans.list", "fans.counts", "fans.near", "fans.newSince", "fans.forExport", "shows.calendarPreview", "rehearsals.calendarPreview", "tours.list", "tours.get", "tours.summary", "posts.photos", "posts.list", "posts.get", "venueEvents.find", "site.status", "site.pages", "site.read", "site.versions", "site.guide", "site.photos.list", "site.photos.view"]);
 
 /** Commands that only read. Everything else may write (the taint rule in tools.ts asks first for all of them). */
 export const isReadOnly = (name: string) => READ_ONLY.has(name);
@@ -244,6 +249,11 @@ const SUMMARY: Record<string, (i: Record<string, any>, before?: Before) => strin
   "posts.deleteDraft": (i, b) => `Delete the draft ${i.label ?? b?.title ?? ""}`.trimEnd() + " and put its photos back in Socials",
   "posts.removeFromDraft": (i, b) => `Take ${b?.photo ?? "the photo"} out of ${i.label ?? b?.title ?? "the draft"}`,
   "posts.setup": () => "Set up the Socials folder and let the band add to it",
+  // `before` is what the tool looked up (siteCard in tools.ts): the pages that change, new outside links, the addresses.
+  "site.publishLive": (i, b) => `Publish staging version ${i.stagingVersion} to the LIVE website${b?.url ? ` (${b.url})` : ""}. ${b?.changes ?? ""}${b?.links ? ` New links to other sites: ${b.links}.` : ""}${b?.staging ? ` Check it first: ${b.staging}` : ""}`.trim(),
+  "site.rollbackLive": (i, b) => `Put version ${i.version} back on the LIVE website${b?.url ? ` (${b.url})` : ""}, in place of version ${i.currentVersion}. ${b?.changes ?? ""}`.trim(),
+  "site.publishStaging": () => "Publish the website draft to staging",
+  "site.links.update": (i) => `Change the band's public links: ${Object.entries((i.links ?? {}) as Record<string, string | null>).map(([k, v]) => `${k} → ${v ?? "removed"}`).join("; ")}. The website shows them within about 10 minutes`,
   "venues.mergeInto": () => "Merge a duplicate venue into another one for EVERY band: shows, pitches and notes move, and the duplicate is archived",
   "venues.update": (i, before) => {
     const patch = (i.patch ?? {}) as Record<string, unknown>;

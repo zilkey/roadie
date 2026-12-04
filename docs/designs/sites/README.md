@@ -108,8 +108,8 @@ kitConnections/{artistId}   the Kit API key and webhook secret, encrypted (forms
   refresh never ships config nobody published.
 - **Sources are content-addressed.** Every version lists its `sources`, so any version's pages can be rendered again.
   Blocks always use the data current at render time.
-- **Images live in Firestore** (`siteAssets`), not Storage. They come in through `scripts/sites.ts import`; there is no
-  upload command.
+- **Images live in Firestore** (`siteAssets`), not Storage. They come in through the Website page, a chat
+  ([mcp-site-editing.md](mcp-site-editing.md)) or `scripts/sites.ts import`.
 - **Retention.** Nothing here expires by itself. Versions and sources are kept so any version can be rolled back to.
   **Contact messages (`siteMessages`) are kept until someone deletes them**: there is no TTL, on purpose, so a message is
   never lost. They hold a visitor's name, email and words, so a visitor's request to delete theirs is done by hand
@@ -220,14 +220,18 @@ showed when each site's current version was built.
   same sandboxed frame as the draft.
 - **Forms.** Where contact mail goes, the Kit connection, a pasted provider form, and every message received
   (forms-email.md).
-- **Roles.** Admins edit and publish. The assistant edits the draft for an admin. MCP gets the read tools and draft edits.
-  Neither gets publish, promote, rollback, settings, forms or Kit. `site.json` is person-only too: it holds the form
-  action and the redirects, so `site.write`, `site.edit` and `site.remove` refuse that path from the assistant or MCP.
+- **Photos.** Pick, drag, replace or remove the draft's photos.
+- **Roles.** Admins edit and publish. The assistant and MCP edit the draft, and for an admin they also add photos, change a
+  few settings and the band's links, publish and roll back live, through their own commands
+  ([mcp-site-editing.md](mcp-site-editing.md)). Neither gets the app's publish, promote, rollback or settings commands,
+  forms or Kit. `site.json` is changed only through `site.settings.set` and `site.restore`, which keep its form action,
+  domain and outside redirects: `site.write`, `site.edit` and `site.remove` refuse that path from the assistant or MCP.
 
 ## Commands
 
-All in `src/server/commands/sites.ts`. The server works out the site from `ctx.artistId`; an artist with no site gets a
-403.
+In `src/server/commands/sites.ts`, and the chat tools in `siteChat.ts` (the table in
+[mcp-site-editing.md](mcp-site-editing.md)). The server works out the site from `ctx.artistId`; an artist with no site
+gets a 403.
 
 | Command | Roles | Assistant / MCP | Does |
 | --- | --- | --- | --- |

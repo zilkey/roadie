@@ -251,10 +251,12 @@ test("image: paste, drop or pick one, and its words land in the message box to e
   await page.getByTestId("roadie-chat").dispatchEvent("drop", { dataTransfer: dt });
   await expect(input).toHaveValue("Setlist: Ramble On");
 
-  // No words: a note, and the box is left alone.
+  // No words: this band has a website, so it's held as a photo for it (taken off again here), and the box is left alone.
   await page.getByTestId("roadie-photo-input").setInputFiles({ name: "blank.png", mimeType: "image/png", buffer: pngWithText("", "Comment") });
-  await expect(page.getByTestId("roadie-image-error")).toHaveText("I couldn't find any words in that image.");
+  await expect(page.getByTestId("roadie-site-photo")).toHaveCount(1);
   await expect(input).toHaveValue("Setlist: Ramble On");
+  await page.getByRole("button", { name: "Don't add blank.png" }).click();
+  await expect(page.getByTestId("roadie-site-photo")).toHaveCount(0);
 
   // Nothing is sent until the person sends it.
   await expect(page.getByTestId("roadie-msg-user")).toHaveCount(0);

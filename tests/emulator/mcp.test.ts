@@ -123,8 +123,11 @@ const EXPECTED = [
   // read tools and undo
   "search", "records.get", "records.list", "shows.list", "pitches.needingFollowUp", "songs.missingFiles", "availability.check", "stats.movement",
   "history.undoRun", "history.myRuns",
-  // the website's draft (docs/designs/sites): never publish, promote, rollback or settings
+  // the website (docs/designs/sites/mcp-site-editing.md): the draft, photos, a few settings and band links, and publishing
+  // for admins; never the domain, signup form, contact email or auto-refresh
   "site.status", "site.pages", "site.read", "site.versions", "site.write", "site.edit", "site.remove",
+  "site.guide", "site.restore", "site.photos.list", "site.photos.view", "site.photos.add", "site.photos.drop", "site.photos.upload",
+  "site.settings.set", "site.links.update", "site.publishStaging", "site.publishLive", "site.rollbackLive",
 ].sort();
 
 test("the tool list is exactly the registry commands allowed for MCP (the access table's MCP column)", () => {

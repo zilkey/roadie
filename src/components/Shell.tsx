@@ -311,7 +311,7 @@ function ShellFrame({ children }: { children: React.ReactNode }) {
         )}
       </div>
       {/* Roadie: a column on the right on desktop, a pill + sheet on a phone */}
-      {profile.role === "admin" && <Roadie />}
+      {profile.role === "admin" && <Roadie sites={sitesOn} />}
       <EditMenuDialog open={editing} onClose={() => setEditing(false)} role={profile.role} hidden={hidden} order={order} fans={fansOn} sites={sitesOn} />
     </div>
   );

@@ -10,6 +10,7 @@ export interface RouteDef { title: string; path: string; params?: readonly strin
 export const ROUTES = {
   shows: { title: "Shows", path: "/shows" },
   calendar: { title: "Calendar", path: "/calendar" },
+  website: { title: "Website", path: "/website" },
   showsPlayed: { title: "Played shows", path: "/shows#played" },
   showsCanceled: { title: "Canceled shows", path: "/shows#canceled" },
   showsDropped: { title: "Dropped shows", path: "/shows#dropped" },

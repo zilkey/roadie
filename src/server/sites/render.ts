@@ -67,6 +67,23 @@ export const blockInputsOf = (d: BlockData) => sha256(JSON.stringify({ shows: d.
 const MIME: Record<string, string> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif", svg: "image/svg+xml" };
 export const mimeOf = (path: string) => MIME[path.split(".").pop()!.toLowerCase()] ?? "application/octet-stream";
 
+/** The draft images something refers to (a page, a partial, the CSS, site.json), plus the favicon: the ones a version publishes. */
+export function referencedImages(files: SiteFile[]): Set<string> {
+  const text = files.filter((f) => f.kind !== "image").map((f) => f.body).join("\n");
+  const used = new Set([...text.matchAll(/img\/[a-z0-9][a-z0-9._-]{0,80}\.(?:jpg|jpeg|png|webp|gif|svg)/g)].map((m) => m[0]));
+  used.add("img/favicon.png");
+  return new Set(files.filter((f) => f.kind === "image" && used.has(f.path)).map((f) => f.path));
+}
+
+/** /img/x.jpg → /img/x.jpg?v=<hash>: a replaced photo keeps its path, and browsers cache images for a day. */
+const versioned = (by: Map<string, SiteFile>, url: string) => {
+  const p = url.replace(/^\//, "");
+  const f = by.get(p);
+  return f?.kind === "image" ? `/${p}?v=${f.body.slice(0, 8)}` : url;
+};
+const versionedCss = (by: Map<string, SiteFile>, css: string) =>
+  css.replace(/url\(\s*(['"]?)\/?(img\/[^'")\s?#]+)\1\s*\)/g, (m, _q, p: string) => (by.get(p)?.kind === "image" ? `url("${versioned(by, `/${p}`)}")` : m));
+
 function fmtDate(d: string) {
   const [y, m, day] = d.split("-").map(Number);
   return new Date(Date.UTC(y, m - 1, day)).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
@@ -157,7 +174,8 @@ export function securityHeaders(target: SiteTarget, formActions: string[] = ["'n
 function hostingConfig(cfg: SiteConfig, target: SiteTarget, formActions: string[]): HostingConfig {
   return {
     cleanUrls: true, trailingSlashBehavior: "REMOVE",
-    redirects: (cfg.redirects ?? []).map((r) => ({ glob: r.from, statusCode: 301, location: r.to })),
+    // Redirects that leave the site go first (first match wins), so a same-site one can't shadow them.
+    redirects: [...(cfg.redirects ?? [])].sort((a, b) => Number(a.to.startsWith("/")) - Number(b.to.startsWith("/"))).map((r) => ({ glob: r.from, statusCode: 301, location: r.to })),
     headers: [
       { glob: "**", headers: securityHeaders(target, formActions) },
       { glob: "**/*.@(jpg|jpeg|png|webp|gif|svg)", headers: { "Cache-Control": "public, max-age=86400" } },
@@ -223,6 +241,10 @@ export function renderPage(input: RenderInput, path: string, opts: RenderOpts): 
     const p = src.replace(/^\//, "");
     const f = by.get(p);
     if (preview && f?.kind === "image" && opts.imageUrl) $(el).attr(attr, opts.imageUrl(p, f.body));
+    else if (!preview && src) $(el).attr(attr, versioned(by, src));
+  });
+  if (!preview) root.find("img[srcset], source[srcset]").each((_, el) => {
+    $(el).attr("srcset", $(el).attr("srcset")!.split(",").map((part) => { const [u, ...rest] = part.trim().split(/\s+/); return [versioned(by, u), ...rest].join(" "); }).join(", "));
   });
   if (preview) root.find("a[href]").each((_, el) => { $(el).attr("href", "#"); $(el).removeAttr("target"); });
 
@@ -230,13 +252,14 @@ export function renderPage(input: RenderInput, path: string, opts: RenderOpts): 
   const title = parts.title || cfg.title || input.data.artistName;
   const description = parts.description || cfg.description || "";
   const canonical = `https://${host}${url}`;
-  const ogImage = cfg.image && by.get(cfg.image)?.kind === "image" ? `https://${host}/${cfg.image}` : undefined;
+  const ogImage = cfg.image && by.get(cfg.image)?.kind === "image" ? `https://${host}${preview ? `/${cfg.image}` : versioned(by, `/${cfg.image}`)}` : undefined;
   const fonts = (cfg.fonts ?? []).length
     ? `<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?${cfg.fonts!.map((f) => `family=${encodeURIComponent(f).replace(/%20/g, "+")}:ital,wght@0,400;0,600;0,700;1,400`).join("&")}&display=swap">`
     : "";
   let css = sanitizeCss(by.get("style.css")?.body ?? "");
   // The preview frame has no site origin: CSS images (/img/…) go through the same signed links as <img>.
   if (preview && opts.imageUrl) css = css.replace(/url\(\s*(['"]?)\/?(img\/[^'")\s]+)\1\s*\)/g, (m, _q, p: string) => { const f = by.get(p); return f?.kind === "image" ? `url("${opts.imageUrl!(p, f.body)}")` : m; });
+  else if (!preview) css = versionedCss(by, css);
   const style = preview ? `<style>${css}</style>` : css ? `<link rel="stylesheet" href="/style.css?v=${sha256(css).slice(0, 10)}">` : "";
 
   const ld: unknown[] = [];
@@ -290,8 +313,9 @@ export function renderSite(input: RenderInput, opts: RenderOpts): Rendered {
     files["/404.html"] = { text: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Not found</title>${by.get("style.css") ? `<link rel="stylesheet" href="/style.css">` : ""}</head><body><main style="padding:4rem 1rem;text-align:center"><h1>Page not found</h1><p><a href="/">Go to the home page</a></p></main></body></html>\n`, type: "text/html; charset=utf-8" };
   }
   const css = by.get("style.css");
-  if (css) files["/style.css"] = { text: sanitizeCss(css.body), type: "text/css; charset=utf-8" };
-  for (const f of input.files) if (f.kind === "image") files[`/${f.path}`] = { asset: f.body, type: mimeOf(f.path) };
+  if (css) files["/style.css"] = { text: versionedCss(by, sanitizeCss(css.body)), type: "text/css; charset=utf-8" };
+  const used = referencedImages(input.files);
+  for (const f of input.files) if (f.kind === "image" && used.has(f.path)) files[`/${f.path}`] = { asset: f.body, type: mimeOf(f.path) };
   const lastmod = opts.today ? `<lastmod>${opts.today}</lastmod>` : "";
   files["/sitemap.xml"] = {
     text: `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${pages.filter((p) => p.path !== "404.html" && !THANKS.some((t) => t.path === p.path)).map((p) => `  <url><loc>https://${host}${urlOfPage(p.path)}</loc>${lastmod}</url>`).join("\n")}\n</urlset>\n`,
@@ -316,7 +340,7 @@ export function prepareSource(path: string, body: string): { kind: SiteFileKind;
     const c = sanitizeCss(body);
     return { kind, body: c, removed: c === body ? [] : ["@import / unsafe url()"] };
   }
-  if (kind === "image") throw new Error("Images are added by the operator (scripts/sites.ts import), not written as text");
+  if (kind === "image") throw new Error("An image isn't written as text. Add a photo with site.photos.add (from Drive), site.photos.drop (Claude), by dropping it into Roadie's chat, or on the Website page");
   const s = sanitizeHtml(body);
   if (s.unknownBlocks.length) throw new Error(`Unknown block ${s.unknownBlocks.map((b) => `<${b}>`).join(", ")}: use <roadie-shows>, <roadie-links>, <roadie-signup> or <roadie-contact>`);
   // Keep the author's source as written (sanitized at render too), but refuse nothing that the sanitizer can fix: store the clean form.

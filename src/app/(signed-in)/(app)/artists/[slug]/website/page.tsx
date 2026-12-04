@@ -4,9 +4,10 @@ import { AdminOnly } from "@/components/Guard";
 import { Dialog, ErrorBox, PageTitle, useCommand } from "@/components/ui";
 import { runCommand } from "@/lib/commands";
 import { SiteForms } from "./Forms";
+import { SitePhotos } from "./Photos";
 
 /** What site.status returns (src/server/commands/sites.ts). */
-interface Version { n: number; site: "live" | "staging"; kind: string; state: string; by: string; at: string; note: string | null; current: boolean; fromVersion: number | null; rebuildable: boolean; error: string | null; files: number }
+interface Version { n: number; site: "live" | "staging"; kind: string; state: string; by: string; byName: string | null; from: "claude" | "roadie" | null; at: string; note: string | null; current: boolean; fromVersion: number | null; rebuildable: boolean; error: string | null; files: number }
 interface Status {
   name: string; urls: { live: string; staging: string }; liveVersion: number | null; stagingVersion: number | null;
   changes: { path: string; change: string }[]; stagingChanges: { path: string; change: string }[];
@@ -131,7 +132,8 @@ function WebsiteBody() {
         : <div className="rounded-lg border border-border bg-white" style={{ height: "70vh", maxWidth: phone ? 390 : "100%", margin: phone ? "0 auto" : undefined, width: "100%" }}>
             <iframe title="Website preview" data-testid="site-preview" sandbox="allow-popups" srcDoc={html} style={{ width: "100%", height: "100%", border: 0, borderRadius: 8 }} />
           </div>}
-      <p className="s">Ask Roadie to change the site (&ldquo;make the bio shorter&rdquo;, &ldquo;put the next three shows on the home page&rdquo;): it edits the draft, and nothing goes public until you publish.</p>
+      <p className="s">Ask Roadie or Claude to change the site (&ldquo;make the bio shorter&rdquo;, &ldquo;put this photo on the home page&rdquo;, &ldquo;publish to staging&rdquo;). Changes go to the draft; nothing goes public until you publish, here or by asking.</p>
+      <SitePhotos onDraftChange={() => { void load(); void loadPreview(); }} />
       <SiteForms onDraftChange={() => { void load(); void loadPreview(); }} />
 
       <Dialog open={!!confirm} onClose={() => setConfirm(null)} title={confirm?.kind === "rollback" ? `Roll back to version ${confirm.v.n}?` : confirm?.kind === "promote" ? "Promote staging to the live site?" : confirm?.kind === "staging" ? "Publish the draft to staging?" : "Publish the draft to the live site?"} testid="site-confirm">
@@ -158,7 +160,7 @@ function WebsiteBody() {
             {status.versions.map((v) => (
               <li key={v.n} className="flex flex-wrap items-baseline gap-x-2 border-b border-divider pb-2 text-sm" data-testid={`site-version-${v.n}`}>
                 <b>{v.n}</b><span>{v.site === "live" ? "Live" : "Staging"}</span><span>{KIND[v.kind] ?? v.kind}{v.fromVersion ? ` (from ${v.fromVersion})` : ""}</span>
-                <span className="text-muted">{v.by === "system" ? "Roadie" : "you or a bandmate"} · {when(v.at)}</span>
+                <span className="text-muted" data-testid={`site-version-who-${v.n}`}>{v.by === "system" ? "Automatic" : (v.byName ?? "you or a bandmate")}{v.from ? ` from ${v.from === "claude" ? "Claude" : "Roadie"}` : ""} · {when(v.at)}</span>
                 {v.current && <span className="pill">current</span>}
                 {v.state !== "done" && <span className="text-muted">{v.state}{v.error ? `: ${v.error}` : ""}</span>}
                 {v.note && <span className="w-full text-muted">{v.note}</span>}

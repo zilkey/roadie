@@ -162,7 +162,7 @@ export function useRoadie(onNavigated?: () => void) {
    * `voice` marks a spoken turn; `fresh` starts a new conversation for it; `pageContext` is the page it is about, when that isn't
    * the one in the address bar yet (a banner that navigates and asks in the same tap).
    */
-  const send = useCallback(async (text: string, opts?: { voice?: boolean; fresh?: boolean; pageContext?: PageContext }): Promise<Turn | null> => {
+  const send = useCallback(async (text: string, opts?: { voice?: boolean; fresh?: boolean; pageContext?: PageContext; photos?: string[] }): Promise<Turn | null> => {
     const message = text.trim();
     if (!message || (pending && !pending.doneId && !pending.error && !pending.stopped)) return null;
     // A new conversation gets its id here, not from the server's first event: a Stop tapped before that event
@@ -186,7 +186,7 @@ export function useRoadie(onNavigated?: () => void) {
       const res = await fetch("/api/assistant/chat", {
         method: "POST", signal: ctl.signal, keepalive: true,
         headers: { "content-type": "application/json", authorization: `Bearer ${token}`, ...artistHeaders() },
-        body: JSON.stringify({ threadId: thread, replyId, sentAt, message, pageContext: opts?.pageContext ?? pageContextFor(path, window.location.search, window.location.hash), ...(opts?.voice ? { voice: true } : {}) }),
+        body: JSON.stringify({ threadId: thread, replyId, sentAt, message, pageContext: opts?.pageContext ?? pageContextFor(path, window.location.search, window.location.hash), ...(opts?.voice ? { voice: true } : {}), ...(opts?.photos?.length ? { photos: opts.photos } : {}) }),
       });
       cur.answering = true;
       if (cur.stopped) ctl.abort(); // stopped while it was on its way: the server has it now (and the stop), so let go

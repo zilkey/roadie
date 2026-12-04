@@ -23,8 +23,8 @@ import { artistFlags, isPlatformAdminUid } from "./platform";
 import { signUpOpen, INVITE_ONLY } from "./signUpFlag";
 import { dateInZone } from "@/lib/timezone";
 
-export type Meter = "roadieMessages" | "webLookups" | "transcriptions" | "imageReads" | "maps" | "publicMaps";
-export const METERS: Meter[] = ["roadieMessages", "webLookups", "transcriptions", "imageReads", "maps", "publicMaps"];
+export type Meter = "roadieMessages" | "webLookups" | "transcriptions" | "imageReads" | "maps" | "publicMaps" | "siteStaging" | "siteLive" | "sitePhotos";
+export const METERS: Meter[] = ["roadieMessages", "webLookups", "transcriptions", "imageReads", "maps", "publicMaps", "siteStaging", "siteLive", "sitePhotos"];
 
 export interface Limits extends Record<Meter, number> {
   /** New artists per day across Roadie (UTC day). */
@@ -39,6 +39,7 @@ export interface Limits extends Record<Meter, number> {
 /** Q8's defaults. */
 export const DEFAULT_LIMITS: Limits = {
   roadieMessages: 300, webLookups: 100, transcriptions: 30, imageReads: 50, maps: 1000, publicMaps: 200,
+  siteStaging: 40, siteLive: 20, sitePhotos: 50,
   newArtistsPerDay: 20, newArtistsPerPerson: 3,
   signUpTriesPerPerson: 10, signUpTriesPerIp: 30,
 };
@@ -49,6 +50,7 @@ export const USAGE = "usage";
 const THING: Record<Meter, string> = {
   roadieMessages: "Roadie messages", webLookups: "web lookups", transcriptions: "voice transcriptions", imageReads: "image reads",
   maps: "map lookups", publicMaps: "map lookups for its fan sign-up page",
+  siteStaging: "staging publishes from chat", siteLive: "live publishes from chat", sitePhotos: "new website photos",
 };
 
 export async function readLimits(): Promise<Limits> {
@@ -74,7 +76,7 @@ export function resetAt(zone: string, now: Date): string {
  * Charge `n` of `meter` to the ctx's artist for today. Throws 429 `limit_reached` (nothing is added) when that would pass the
  * limit; the error's data carries {meter, limit, used, resetsAt}. Exempt artists only count; SystemCtx calls are only logged.
  */
-export async function spend(ctx: ArtistCtx | SystemCtx, meter: Meter, n = 1): Promise<void> {
+export async function spend(ctx: ArtistCtx | SystemCtx, meter: Meter, n = 1, opts: { always?: boolean } = {}): Promise<void> {
   if (isSystem(ctx)) {
     console.info(JSON.stringify({ event: "usage.system", meter, n, reason: ctx.reason }));
     return;
@@ -87,7 +89,8 @@ export async function spend(ctx: ArtistCtx | SystemCtx, meter: Meter, n = 1): Pr
   const limit = limits[meter];
   await firestore().runTransaction(async (tx) => {
     const used = Number((await tx.get(ref)).get(meter) ?? 0);
-    if (!flags.exempt && used + n > limit) {
+    // `always`: a safety limit (what reaches a public site), not a paid-API one, so it holds for exempt artists too.
+    if ((opts.always || !flags.exempt) && used + n > limit) {
       const artist = await db.get(ctx, "artists", artistId);
       const name = (typeof artist?.name === "string" && artist.name) || "This artist";
       throw new AppError("limit_reached", `${name} has used today's ${THING[meter]}. It resets at midnight.`, 429, undefined, { meter, limit, used, resetsAt: resetAt(zone, now) });

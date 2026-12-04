@@ -18,6 +18,7 @@ import { resourceMetadataUrl } from "./oauth";
 import { sessionSecret } from "./secret";
 import { newRunId } from "@/server/ctx";
 import { AppError } from "@/server/errors";
+import { readSite } from "@/server/sites/store";
 
 export const SESSION_HEADER = "mcp-session-id";
 
@@ -37,6 +38,20 @@ export function runIdOf(sessionId: string, tokenHash: string): string | undefine
   return given.length === want.length && timingSafeEqual(given, want) ? runId : undefined;
 }
 
+/** The biggest request: a photo from the photo box, or a whole page, with room to spare. */
+const MAX_BODY = 3_000_000;
+async function readCapped(req: Request, max: number): Promise<string | null> {
+  if (Number(req.headers.get("content-length") ?? 0) > max) return null;
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for await (const part of (req.body ?? []) as AsyncIterable<Uint8Array>) {
+    size += part.length;
+    if (size > max) return null;
+    parts.push(part);
+  }
+  return Buffer.concat(parts).toString("utf8");
+}
+
 export async function handleMcpRequest(req: Request): Promise<Response> {
   // No server-to-client push stream: each request gets a fresh server, so a held-open GET would carry nothing and keep
   // an instance busy (no scale-to-zero). 405 is the spec's "no SSE here"; clients then use POST replies only.
@@ -53,7 +68,9 @@ export async function handleMcpRequest(req: Request): Promise<Response> {
 
     let body: unknown;
     if (req.method === "POST") {
-      try { body = await req.json(); }
+      const raw = await readCapped(req, MAX_BODY);
+      if (raw === null) return rpcError(413, "That request is too big");
+      try { body = JSON.parse(raw); }
       catch { return rpcError(400, "Body must be JSON"); }
     }
 
@@ -71,7 +88,7 @@ export async function handleMcpRequest(req: Request): Promise<Response> {
     }
 
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
-    const server = createMcpServer(async () => mcpCtx(await authenticateToken(raw), runId), id.artistName);
+    const server = createMcpServer(async () => mcpCtx(await authenticateToken(raw), runId), id.artistName, { website: !!(await readSite(id.artistId)) });
     await server.connect(transport);
     const res = await transport.handleRequest(req, { parsedBody: body });
     if (!issued) return res;

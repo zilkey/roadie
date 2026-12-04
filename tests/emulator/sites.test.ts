@@ -67,7 +67,7 @@ test("the draft: write twice updates one doc; edit needs a unique match; members
   assert.equal((await cmd("site.read", { path: "about.html" })).body, "<p>Back</p>");
 });
 
-test("Roadie gets the draft tools, never publish, promote, rollback or settings", () => {
+test("Roadie and Claude never get the app's own publish, promote, rollback or settings commands", () => {
   for (const n of ["site.status", "site.pages", "site.read", "site.write", "site.edit", "site.remove"]) assert.ok(isEligible(n, "admin"), n);
   for (const n of ["site.publish", "site.promote", "site.rollback", "site.reconcile", "site.settings.update", "site.preview"]) assert.equal(isEligible(n, "admin"), false, n);
   for (const n of ["site.publish", "site.promote", "site.rollback"]) assert.equal(registry[n].roles.includes("mcp"), false, n);

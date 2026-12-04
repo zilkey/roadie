@@ -99,6 +99,8 @@ export const ChatRequest = z.strictObject({
   sentAt: z.number().int().min(0).optional(),
   message: z.string().trim().min(1).max(4000),
   pageContext: PageContext,
+  /** Website photos uploaded with this message (draft paths, from POST /api/sites/upload). */
+  photos: z.array(z.string().regex(/^img\/[a-z0-9][a-z0-9._-]{0,80}$/)).min(1).max(6).optional(),
   /** The message was spoken into the mic (a transcript) and the reply will be read aloud. */
   voice: z.literal(true).optional(),
 });

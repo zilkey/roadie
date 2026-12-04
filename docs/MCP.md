@@ -8,6 +8,8 @@ An admin turns on **AI (MCP) access** for the person (People, the person's sheet
 
 Under the hood a sign-in mints a key (`btk_...`) for that person and artist, stores only its SHA-256 hash in `mcpTokens` (with the client's name in `client`), and gives it to the client as the bearer token. Connecting the same client to the same artist again revokes its previous key. Turning off AI access stops every key at once, even inside a running session; `lastUsedAt` is stamped on each use.
 
+Bands with a website also get the website tools: editing, photos, a few settings and links, and publishing for admins. See [designs/sites/mcp-site-editing.md](designs/sites/mcp-site-editing.md).
+
 ## 2. Where the server runs
 
 The app serves it: Streamable HTTP at **`APP_URL/mcp`**, a Next route handler (`src/app/mcp/route.ts` → `mcp/web.ts`) in the same process as the rest of Roadie. Nothing extra to deploy. In dev that is `http://127.0.0.1:3100/mcp` with `npm run dev` (or `dev:all`), talking to the emulators like the app does.

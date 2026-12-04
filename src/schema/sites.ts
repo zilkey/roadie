@@ -69,6 +69,8 @@ export const SiteInput = z.object({
   nextN: z.number().int().min(1),
   autoRefresh: z.boolean(),
   /** Website › Forms: where contact messages are emailed (unset = the sending mailbox), and when each admin (uid) last looked at the messages, for the app's "new website messages" banner. */
+  /** What scripts/sites.ts import last wrote, path → source hash: a later import refuses to overwrite edits made since. */
+  imported: z.record(z.string(), z.string()).optional(),
   forms: z.object({ contactEmail: z.string().email().optional(), seen: z.record(z.string(), z.number()).optional() }).optional(),
   refreshPaused: z.object({ live: z.boolean().optional(), staging: z.boolean().optional() }).optional(),
   lease: z.object({ token: z.string(), by: z.string(), until: z.number() }).nullable().optional(),
@@ -92,6 +94,8 @@ export const SiteSourceInput = z.object({ artistId: z.string().min(1), path: sit
 export const SiteAssetInput = z.object({
   artistId: z.string().min(1), type: z.string().min(1), size: z.number().int(), data: z.custom<Uint8Array>((v) => v instanceof Uint8Array, "bytes"),
   name: z.string().optional(),
+  width: z.number().int().positive().optional(),
+  height: z.number().int().positive().optional(),
 });
 
 /** sites/{a}/siteMessages/{id}: one contact-form message from a visitor, server-written (docs/designs/sites/forms-email.md). */
@@ -134,5 +138,7 @@ export const SiteVersionInput = z.object({
   at: z.number(),
   note: z.string().max(500).optional(),
   error: z.string().optional(),
+  /** Released from a chat: Claude over MCP, or Roadie. Missing = the app or the system. */
+  from: z.enum(["claude", "roadie"]).optional(),
 });
 export type SiteVersion = z.infer<typeof SiteVersionInput> & { id: string };

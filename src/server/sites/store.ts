@@ -27,6 +27,8 @@ export interface SiteDoc extends DocumentData {
   refreshPaused?: { live?: boolean; staging?: boolean };
   lease?: { token: string; by: string; until: number } | null;
   checkedAt?: number; lastError?: string;
+  /** What scripts/sites.ts import last wrote (src/server/sites/importGuard.ts). */
+  imported?: Record<string, string>;
   /** seen: per admin (uid), when they last looked at the messages (ms): the app's "new website messages" alert counts from there. */
   forms?: { contactEmail?: string; seen?: Record<string, number> };
 }
@@ -77,6 +79,10 @@ export async function createSiteDoc(artistId: string, name: string, hosting: Sit
   return doc as SiteDoc;
 }
 
+export async function recordImport(artistId: string, imported: Record<string, string>) {
+  await (await refs(artistId)).site.update({ imported });
+}
+
 // ---------- the draft ----------
 
 const pagesPath = (artistId: string) => `sites/${artistId}/sitePages`;
@@ -91,12 +97,21 @@ export async function draftFile(ctx: Ctx, path: string): Promise<(Doc & SiteFile
   return d && !d.deletedAt ? (d as Doc & SiteFile) : null;
 }
 
-/** Create or replace one draft file (a removed one is brought back). Through the Writer: autosaved, in the run, undoable. */
-export async function writeDraft(ctx: Ctx, f: SiteFile): Promise<{ id: string; created: boolean; changed: boolean }> {
+export const STALE_FILE = "changed since it was read. Read it again (site.read), make the change on what's there now, and send its new hash";
+
+/**
+ * Create or replace one draft file (a removed one is brought back). Through the Writer: autosaved, in the run, undoable.
+ * `expected`: the hash the caller read (null = they expect no file); checked inside the write, so a change in between refuses.
+ */
+export async function writeDraft(ctx: Ctx, f: SiteFile, opts: { expected?: string | null } = {}): Promise<{ id: string; created: boolean; changed: boolean }> {
   const id = pageIdOf(f.path);
   const p = pagesPath(ctx.artistId);
   return run(ctx, async (w) => {
     const there = await w.get(p, id);
+    if (opts.expected !== undefined) {
+      const now = there && !there.deletedAt ? sourceHash(there as unknown as SiteFile) : null;
+      if (now !== opts.expected) throw new AppError("conflict", `${f.path} ${STALE_FILE}.`, 409);
+    }
     if (!there) { await w.create(p, { path: f.path, kind: f.kind, body: f.body }, { id }); return { id, created: true, changed: true }; }
     if (there.deletedAt) await w.restore(p, id);
     const r = await w.update(p, id, { body: f.body, kind: f.kind });
@@ -110,6 +125,31 @@ export async function removeDraft(ctx: Ctx, path: string) {
   if (!there) throw new AppError("not_found", `No draft file ${path}`, 404);
   await run(ctx, (w) => w.softDelete(pagesPath(ctx.artistId), id));
   return { path, removed: true };
+}
+
+/**
+ * Add an image under the first path no draft file has ever had: claimed inside the write, so two uploads of "photo.jpg" can't
+ * overwrite each other. The same picture already at one of those names is returned as it is.
+ */
+export async function createImage(ctx: Ctx, stem: string, ext: string, sha: string): Promise<{ path: string; added: boolean }> {
+  const p = pagesPath(ctx.artistId);
+  return run(ctx, async (w) => {
+    for (let n = 1; n <= 500; n++) {
+      const path = `img/${stem}${n > 1 ? `-${n}` : ""}.${ext}`;
+      const there = await w.get(p, pageIdOf(path));
+      if (!there) { await w.create(p, { path, kind: "image", body: sha }, { id: pageIdOf(path) }); return { path, added: true }; }
+      if (!there.deletedAt && there.body === sha) return { path, added: false };
+    }
+    throw new AppError("conflict", `There are too many photos called ${stem}. Rename the file and try again.`, 409);
+  });
+}
+
+/** What each image asset records, without its bytes. */
+export async function assetMeta(artistId: string, shas: string[]): Promise<Map<string, { size?: number; width?: number; height?: number }>> {
+  const r = await refs(artistId);
+  const uniq = [...new Set(shas)];
+  const snaps = uniq.length ? await firestore().getAll(...uniq.map((h) => r.assets.doc(h)), { fieldMask: ["size", "width", "height"] }) : [];
+  return new Map(snaps.filter((s) => s.exists).map((s) => [s.id, s.data()! as { size?: number; width?: number; height?: number }]));
 }
 
 // ---------- sources and images ----------
@@ -151,12 +191,12 @@ export async function sourceBody(artistId: string, hash: string): Promise<string
   return s.exists ? String(s.data()!.body) : null;
 }
 
-export async function saveAsset(artistId: string, bytes: Buffer, type: string, name: string, by: string, runId: string): Promise<string> {
+export async function saveAsset(artistId: string, bytes: Buffer, type: string, name: string, by: string, runId: string, size?: { width: number; height: number }): Promise<string> {
   if (bytes.length > 950_000) throw new AppError("too_large", "That image is over 950 KB even after resizing", 400);
   const sha = createHash("sha256").update(bytes).digest("hex");
   const r = await refs(artistId);
   const ref = r.assets.doc(sha);
-  if (!(await ref.get()).exists) await ref.set(stampSystem({ artistId, type, size: bytes.length, data: bytes, name }, { id: sha, by, runId }));
+  if (!(await ref.get()).exists) await ref.set(stampSystem({ artistId, type, size: bytes.length, data: bytes, name, ...(size ? { width: size.width, height: size.height } : {}) }, { id: sha, by, runId }));
   return sha;
 }
 

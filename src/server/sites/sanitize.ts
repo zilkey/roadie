@@ -51,6 +51,16 @@ export function safeUrl(v: string, attr: string): boolean {
 
 /** CSS: no @import, no expression(), no javascript: or non-image data: urls. */
 export function sanitizeCss(css: string): string {
+  // Until nothing changes: removing one match must not join its neighbours into another.
+  let out = css;
+  for (let i = 0; i < 10; i++) {
+    const next = cleanCss(out);
+    if (next === out) return out;
+    out = next;
+  }
+  return "";
+}
+function cleanCss(css: string): string {
   return css
     .replace(/@import[^;]*;?/gi, "")
     .replace(/expression\s*\(/gi, "(")

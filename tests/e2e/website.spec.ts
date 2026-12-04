@@ -1,4 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { PHOTO_BOX_HTML } from "../../mcp/photoBox";
 import { APP, ARTIST_SLUG, FIRESTORE, GMAIL, KIT } from "./env";
 
 // The Website section (docs/designs/sites): the seeded artist's starter site, served by the in-memory fake Hosting. Preview the
@@ -138,4 +140,83 @@ test("a website message whose email failed: admins see a banner when they open t
   await nora.getByTestId("site-messages-link").click();
   await expect(nora.getByTestId("site-messages")).toContainText(words);
   await hers.close();
+});
+
+// Photos (docs/designs/sites/mcp-site-editing.md): the three places a person can put one.
+const photo = (name: string, fixture = "photo-landscape") => ({ name, mimeType: "image/jpeg", buffer: readFileSync(`tests/fixtures/${fixture}.jpg`) });
+
+/** Drop a file on an element, as a drag from the desktop would. */
+async function dropFile(page: Page, testid: string, name: string, bytes: Buffer) {
+  const data = await page.evaluateHandle(({ b64, name }) => {
+    const t = new DataTransfer();
+    t.items.add(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], name, { type: "image/jpeg" }));
+    return t;
+  }, { b64: bytes.toString("base64"), name });
+  await page.getByTestId(testid).dispatchEvent("dragover", { dataTransfer: data });
+  await page.getByTestId(testid).dispatchEvent("drop", { dataTransfer: data });
+}
+
+test("photos: add on the Website page by picking or dragging, then remove one", async ({ page }) => {
+  await signInAs(page, "rudy");
+  await page.getByTestId("more-toggle").click();
+  await page.getByTestId("more-website").click();
+  await page.getByTestId("site-photo-input").setInputFiles(photo("Picked Porch.jpg"));
+  await expect(page.getByTestId("site-photo-picked-porch.jpg")).toContainText("Not used yet");
+  await dropFile(page, "site-photos", "Dragged Stage.jpg", readFileSync("tests/fixtures/photo-rotated.jpg"));
+  const dragged = page.getByTestId("site-photo-dragged-stage.jpg");
+  await expect(dragged).toBeVisible();
+  await expect.poll(() => dragged.locator("img").evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
+  await dragged.getByRole("button", { name: "Remove" }).click();
+  await expect(dragged).toHaveCount(0);
+  await expect(page.getByTestId("site-photo-picked-porch.jpg")).toBeVisible();
+});
+
+test("photos: drag one into Roadie and it is added to the website", async ({ page }) => {
+  await signInAs(page, "rudy");
+  await page.getByTestId("more-toggle").click();
+  await page.getByTestId("more-website").click();
+  await expect(page.getByTestId("site-photos")).toBeVisible();
+  await expect(page.getByTestId("roadie-input")).toBeVisible();
+  await dropFile(page, "roadie-chat", "Into Roadie.jpg", readFileSync("tests/fixtures/photo-rotated.jpg"));
+  await expect(page.getByTestId("roadie-site-photo")).toHaveCount(1);
+  await page.getByTestId("roadie-input").fill("Put this on the home page");
+  // The message goes with the photo's place on the website, once it is uploaded.
+  const sent = page.waitForRequest((r) => r.method() === "POST" && !!r.postData()?.includes('"photos":["img/'));
+  await page.getByTestId("roadie-send").click();
+  await sent;
+  await expect(page.getByTestId("roadie-site-photo")).toHaveCount(0);
+  await expect(page.getByTestId("roadie-messages")).toContainText("Put this on the home page");
+  await page.reload();
+  await expect(page.getByTestId("site-photo-into-roadie.jpg")).toBeVisible();
+});
+
+test("photos: the drop box Claude shows sends each photo back through the chat", async ({ page }) => {
+  await page.goto("/signin");
+  // A stand-in for the chat that embeds the box: it answers what the box asks, as an MCP Apps host does.
+  await page.evaluate((html) => {
+    const w = window as unknown as { calls: { method: string; params: Record<string, unknown> }[] };
+    w.calls = [];
+    document.body.innerHTML = "";
+    const f = document.createElement("iframe");
+    f.id = "box"; f.sandbox.add("allow-scripts"); f.style.cssText = "width:400px;height:500px"; f.srcdoc = html;
+    window.addEventListener("message", (e) => {
+      const m = e.data;
+      if (e.source !== f.contentWindow || !m?.method || m.id === undefined) return;
+      w.calls.push({ method: m.method, params: m.params });
+      const result = m.method === "tools/call" ? { content: [{ type: "text", text: JSON.stringify({ result: { path: "img/porch.jpg" } }) }] } : {};
+      f.contentWindow!.postMessage({ jsonrpc: "2.0", id: m.id, result }, "*");
+    });
+    document.body.appendChild(f);
+  }, PHOTO_BOX_HTML);
+  const box = page.frameLocator("#box");
+  await box.locator("#file").setInputFiles(photo("porch.jpg"));
+  await expect(box.locator("#list")).toContainText("porch.jpg: added as img/porch.jpg");
+  await box.locator("#tell").click();
+  await expect(box.locator("#tell")).toHaveText("Sent");
+  const calls = await page.evaluate(() => (window as unknown as { calls: { method: string; params: { name?: string; arguments?: { data: string }; content?: { text: string }[] } }[] }).calls);
+  const sent = calls.find((c) => c.method === "tools/call")!;
+  expect(sent.params.name).toBe("site.photos.upload");
+  expect(sent.params.arguments!.data.length).toBeGreaterThan(100);
+  expect(sent.params.arguments!.data.length).toBeLessThan(900_000);
+  expect(calls.find((c) => c.method === "ui/message")!.params.content![0].text).toContain("img/porch.jpg");
 });

@@ -1,8 +1,8 @@
 /**
  * The site.* commands (docs/designs/sites, Decision 9). The server works out the site from ctx.artistId, and every command
- * refuses with 403 when the artist has no site. Publish, promote, rollback, reconcile and the settings are person only: they're
- * in EXCLUDED (src/server/assistant/policy.ts) and their roles leave out "mcp". site.json is person only too: the assistant and
- * MCP can read it but never write it.
+ * refuses with 403 when the artist has no site. The app's publish, promote, rollback, reconcile and settings.update are person
+ * only (EXCLUDED in src/server/assistant/policy.ts; no "mcp" role); chats publish with the guarded commands in siteChat.ts.
+ * site.json is never written as a file by the assistant or MCP: site.settings.set changes the parts they may.
  */
 import { z } from "zod";
 import { defineCommand } from "./types";
@@ -11,11 +11,14 @@ import type { Ctx } from "../ctx";
 import { hostingClient } from "../integrations/hosting";
 import { sitePath, siteTarget, urlOfPage } from "@/schema/sites";
 import { blockData } from "../sites/blocks";
-import { blockInputsOf, parseConfig, prepareSource, renderPage } from "../sites/render";
+import { blockInputsOf, parseConfig, prepareSource, referencedImages, renderPage } from "../sites/render";
+import { requireArtistAdmin } from "../sites/admin";
 import { messageAlert, resendMessage, sendingMailboxes, STALE_PENDING_MS } from "../sites/forms";
 import { connectKit, disconnectKit, getKit, setKitForm } from "../kit/connection";
 import { db } from "../db";
 import { promoteStaging, publishDraft, reconcile, rollbackTo } from "../sites/publish";
+import { diffSources, hosts } from "../sites/release";
+import { siteChatCommands } from "./siteChat";
 import {
   deleteField, draftFile, draftFiles, getVersion, listMessages, listVersions, loadSources, markMessagesSeen, readSite, removeDraft, requireSite, siteTx, sourceHash, writeDraft,
   type SiteDoc,
@@ -32,33 +35,38 @@ function requireAdmin(ctx: Ctx) {
 }
 function refuseConfigFromAi(ctx: Ctx, path: string) {
   if (path === "site.json" && (ctx.via === "assistant" || ctx.via === "mcp" || ctx.role === "mcp")) {
-    throw new AppError("forbidden", "site.json (the signup form, redirects and domain) is changed by a person, in Settings › Website.", 403);
+    throw new AppError("forbidden", "site.json isn't written as a file from a chat. Use site.settings.set for the title, description, fonts, image and same-site redirects; the domain and signup form are a person's.", 403);
   }
 }
 
-const hosts = (site: SiteDoc) => {
-  const api = hostingClient();
-  return { live: `https://${api.hostOf(site.hosting.liveSite)}`, staging: `https://${api.hostOf(site.hosting.stagingSite)}` };
+/** Who made each version, by name. */
+async function names(ctx: Ctx, uids: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  for (const uid of new Set(uids.filter((u) => u !== "system"))) {
+    const u = await db.get(ctx, "users", uid);
+    const name = (u?.name as string | undefined) || (u?.email as string | undefined);
+    if (name) out.set(uid, name);
+  }
+  return out;
+}
+const presented = async (ctx: Ctx, site: SiteDoc, limit: number) => {
+  const versions = await listVersions(ctx.artistId, limit);
+  const who = await names(ctx, versions.map((v) => v.by));
+  return versions.map((v) => presentVersion(v, site, who));
 };
 
-const presentVersion = (v: Awaited<ReturnType<typeof listVersions>>[number], site: SiteDoc) => ({
-  n: v.n, site: v.site, kind: v.kind, state: v.state, by: v.by, at: new Date(v.at).toISOString(), note: v.note ?? null,
+const presentVersion = (v: Awaited<ReturnType<typeof listVersions>>[number], site: SiteDoc, who: Map<string, string>) => ({
+  n: v.n, site: v.site, kind: v.kind, state: v.state, by: v.by, byName: who.get(v.by) ?? null, from: v.from ?? null, at: new Date(v.at).toISOString(), note: v.note ?? null,
   current: (v.site === "live" ? site.liveVersion : site.stagingVersion) === v.n, fromVersion: v.fromVersion ?? null,
   rebuildable: !!v.sources, error: v.error ?? null, files: v.sources ? Object.keys(v.sources).length : Object.keys(v.outputs).length,
 });
 
 /** Draft paths that differ from a version's sources (added, changed or removed). */
-function changedSince(draft: { path: string; kind: string; body: string }[], sources: Record<string, string> | null | undefined) {
-  const now = new Map(draft.map((f) => [f.path, sourceHash(f)]));
-  const was = new Map(Object.entries(sources ?? {}));
-  const out: { path: string; change: "added" | "changed" | "removed" }[] = [];
-  for (const [p, h] of now) if (!was.has(p)) out.push({ path: p, change: "added" }); else if (was.get(p) !== h) out.push({ path: p, change: "changed" });
-  for (const p of was.keys()) if (!now.has(p)) out.push({ path: p, change: "removed" });
-  return out.sort((a, b) => a.path.localeCompare(b.path));
-}
+const changedSince = (draft: { path: string; kind: string; body: string }[], sources: Record<string, string> | null | undefined) =>
+  diffSources(sources, Object.fromEntries(draft.map((f) => [f.path, sourceHash(f)])));
 
 export const siteStatus = defineCommand({
-  name: "site.status", roles: [...ALL], input: strict({}),
+  name: "site.status", roles: [...ALL], input: strict({}), mcp: { annotations: { title: "Website status", readOnlyHint: true } },
   description:
     "The band's website: its live and staging addresses, which version each serves, the draft files changed since the live version, whether the show list has changed since it was published, " +
     "auto-refresh, and the 10 most recent versions. Read only.",
@@ -76,13 +84,13 @@ export const siteStatus = defineCommand({
       autoRefresh: site.autoRefresh, refreshPaused: { live: !!site.refreshPaused?.live, staging: !!site.refreshPaused?.staging },
       publishing: !!site.lease && site.lease.until > Date.now(), checkedAt: site.checkedAt ? new Date(site.checkedAt).toISOString() : null, lastError: site.lastError ?? null,
       pages: draft.filter((f) => f.kind === "page").map((f) => ({ path: f.path, url: urlOfPage(f.path) })),
-      versions: (await listVersions(ctx.artistId, 10)).map((v) => presentVersion(v, site)),
+      versions: await presented(ctx, site, 10),
     };
   },
 });
 
 export const sitePages = defineCommand({
-  name: "site.pages", roles: [...ALL], input: strict({}),
+  name: "site.pages", roles: [...ALL], input: strict({}), mcp: { annotations: { title: "List website files", readOnlyHint: true } },
   description: "List the website's draft files: pages (index.html is the home page, about.html is /about), partials/header.html and partials/footer.html (around every page), style.css, site.json and images (img/…). Read only.",
   async run(ctx) {
     await requireSite(ctx);
@@ -90,38 +98,49 @@ export const sitePages = defineCommand({
   },
 });
 
+/** The most of a file one site.read returns: a bigger one comes in parts, never silently cut. */
+export const READ_PART = 60_000;
+
 export const siteRead = defineCommand({
-  name: "site.read", roles: [...ALL], input: strict({ path: sitePath }),
-  description: "One draft file of the website, its whole source. Images return their path only. Read only.",
-  async run(ctx, { path }) {
+  name: "site.read", roles: [...ALL], mcp: { annotations: { title: "Read a website file", readOnlyHint: true } }, input: strict({ path: sitePath, offset: z.number().int().min(0).optional() }),
+  description: `One draft file of the website and its hash (send it as expectedHash to replace the file). A file over ${READ_PART.toLocaleString("en-US")} characters comes in parts: when \`more\` is given, read again with that offset until it isn't. Images return their path only. Read only.`,
+  async run(ctx, { path, offset = 0 }) {
     await requireSite(ctx);
     const f = await draftFile(ctx, path);
     if (!f) throw new AppError("not_found", `No draft file ${path}`, 404);
-    return { path: f.path, kind: f.kind, body: f.kind === "image" ? null : f.body };
+    if (f.kind === "image") return { path: f.path, kind: f.kind, body: null };
+    const end = offset + READ_PART;
+    return { path: f.path, kind: f.kind, body: f.body.slice(offset, end), hash: sourceHash(f), length: f.body.length, ...(end < f.body.length ? { more: end } : {}) };
   },
 });
+
+/** A chat replacing a file must say what it read, so it can't overwrite a change it never saw. */
+const fromChat = (ctx: Ctx) => ctx.via === "assistant" || ctx.via === "mcp" || ctx.role === "mcp";
 
 const BODY_HELP =
   "Pages are HTML fragments (no <html>/<head>/<body>); a page may start with <title> and <meta name=\"description\">. Data blocks: <roadie-shows limit=\"10\"></roadie-shows> (upcoming public shows), " +
   "<roadie-links></roadie-links> (the band's links), <roadie-signup></roadie-signup> (the mailing-list signup), <roadie-contact></roadie-contact> (the contact form, emailed to the band). Never write a <form>: use these blocks. No scripts, forms, on* attributes or @import: they're removed. " +
-  "Embeds: <iframe> from Spotify, YouTube, Bandcamp or SoundCloud only. Images: <img src=\"/img/name.jpg\">. Changes go to the draft only; a person publishes.";
+  "Embeds: <iframe> from Spotify, YouTube, Bandcamp or SoundCloud only. Images: <img src=\"/img/name.jpg\">. Changes go to the draft only; publishing is separate (site.publishStaging), when the person asks. Read site.guide before the first change.";
 
 export const siteWrite = defineCommand({
-  name: "site.write", roles: [...EDIT],
-  description: `Create or replace one draft file of the website (admins). ${BODY_HELP} site.json is changed by a person only.`,
-  input: strict({ path: sitePath, body: z.string().max(400_000) }),
-  async run(ctx, { path, body }) {
+  name: "site.write", roles: [...EDIT], mcp: { annotations: { title: "Write a website file", readOnlyHint: false, destructiveHint: false } },
+  description: `Create or replace one draft file of the website (admins). To replace a file, send expectedHash: the hash site.read gave. ${BODY_HELP} site.json is changed with site.settings.set.`,
+  input: strict({ path: sitePath, body: z.string().max(400_000), expectedHash: z.string().max(64).optional() }),
+  async run(ctx, { path, body, expectedHash }) {
     requireAdmin(ctx); refuseConfigFromAi(ctx, path);
     await requireSite(ctx);
     let p;
     try { p = prepareSource(path, body); } catch (e) { throw new AppError("invalid_input", (e as Error).message, 400); }
-    const r = await writeDraft(ctx, { path, kind: p.kind, body: p.body });
-    return { path, ...r, removed: p.removed };
+    if (expectedHash === undefined && fromChat(ctx) && (await draftFile(ctx, path))) {
+      throw new AppError("conflict", `${path} already exists. Read it first (site.read) and send its hash as expectedHash, or change one piece with site.edit.`, 409);
+    }
+    const r = await writeDraft(ctx, { path, kind: p.kind, body: p.body }, expectedHash === undefined ? {} : { expected: expectedHash });
+    return { path, ...r, hash: sourceHash({ path, kind: p.kind, body: p.body }), removed: p.removed };
   },
 });
 
 export const siteEdit = defineCommand({
-  name: "site.edit", roles: [...EDIT],
+  name: "site.edit", roles: [...EDIT], mcp: { annotations: { title: "Edit a website file", readOnlyHint: false, destructiveHint: false } },
   description: `A small change to one draft file (admins): replace \`find\` with \`replace\`. Fails unless \`find\` appears exactly once; read the file first. ${BODY_HELP}`,
   input: strict({ path: sitePath, find: z.string().min(1).max(100_000), replace: z.string().max(200_000) }),
   async run(ctx, { path, find, replace }) {
@@ -133,18 +152,23 @@ export const siteEdit = defineCommand({
     if (count !== 1) throw new AppError("invalid_input", count ? `That text appears ${count} times in ${path}; include more of it so it's unique.` : `That text isn't in ${path}. Read the file and copy it exactly.`, 400);
     let p;
     try { p = prepareSource(path, f.body.replace(find, () => replace)); } catch (e) { throw new AppError("invalid_input", (e as Error).message, 400); }
-    const r = await writeDraft(ctx, { path, kind: p.kind, body: p.body });
-    return { path, ...r, removed: p.removed };
+    const r = await writeDraft(ctx, { path, kind: p.kind, body: p.body }, { expected: sourceHash(f) });
+    return { path, ...r, hash: sourceHash({ path, kind: p.kind, body: p.body }), removed: p.removed };
   },
 });
 
 export const siteRemove = defineCommand({
-  name: "site.remove", roles: [...EDIT], input: strict({ path: sitePath }),
-  description: "Remove one draft file of the website (admins). site.write on the same path brings it back. The live site changes only when a person publishes.",
+  name: "site.remove", roles: [...EDIT], mcp: { annotations: { title: "Remove a website file", readOnlyHint: false, destructiveHint: true } }, input: strict({ path: sitePath }),
+  description: "Remove one draft file of the website (admins): a page, or a photo nothing uses. site.restore brings it back. The live site changes only when the site is published.",
   async run(ctx, { path }) {
     requireAdmin(ctx); refuseConfigFromAi(ctx, path);
     await requireSite(ctx);
     if (path === "index.html") throw new AppError("invalid_input", "The home page can't be removed; change it instead.", 400);
+    if (path.startsWith("img/")) {
+      if (fromChat(ctx)) await requireArtistAdmin(ctx);
+      const users = (await draftFiles(ctx)).filter((f) => f.kind !== "image" && (path === "img/favicon.png" ? f.body.includes(path) : referencedImages([f, { path, kind: "image", body: "" }]).has(path))).map((f) => f.path);
+      if (users.length) throw new AppError("in_use", `${path} is still used by ${users.join(", ")}. Take it out of ${users.length === 1 ? "that file" : "those files"} first.`, 409);
+    }
     return removeDraft(ctx, path);
   },
 });
@@ -173,11 +197,11 @@ export const sitePreview = defineCommand({
 });
 
 export const siteVersions = defineCommand({
-  name: "site.versions", roles: [...ALL], input: strict({ limit: z.number().int().min(1).max(100).default(50) }),
+  name: "site.versions", roles: [...ALL], mcp: { annotations: { title: "Website history", readOnlyHint: true } }, input: strict({ limit: z.number().int().min(1).max(100).default(50) }),
   description: "The website's published versions, newest first: number, live or staging, publish/promote/rollback/refresh, who and when, and which are current. Read only.",
   async run(ctx, { limit }) {
     const site = await requireSite(ctx);
-    return { versions: (await listVersions(ctx.artistId, limit)).map((v) => presentVersion(v, site)) };
+    return { versions: await presented(ctx, site, limit) };
   },
 });
 
@@ -328,4 +352,4 @@ export const siteFormsSeen = defineCommand({
   },
 });
 
-export const siteCommands = [siteFormsResend, siteFormsAlert, siteFormsSeen, siteKitConnect, siteKitForm, siteKitDisconnect, siteStatus, sitePages, siteRead, siteWrite, siteEdit, siteRemove, sitePreview, siteVersions, sitePublish, sitePromote, siteRollback, siteReconcile, siteSettings, siteForms];
+export const siteCommands = [...siteChatCommands, siteFormsResend, siteFormsAlert, siteFormsSeen, siteKitConnect, siteKitForm, siteKitDisconnect, siteStatus, sitePages, siteRead, siteWrite, siteEdit, siteRemove, sitePreview, siteVersions, sitePublish, sitePromote, siteRollback, siteReconcile, siteSettings, siteForms];

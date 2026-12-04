@@ -38,6 +38,7 @@ test("help: a page maps to its topic, the tab decides on Shows and a show", () =
   assert.equal(at("rehearsal"), "rehearsals");
   assert.equal(at("fields"), "customFields");
   assert.equal(at("calendar"), undefined);
+  assert.equal(at("website"), "website");
   for (const r of routeNames) { const t = topicForPage(r); if (t) assert.ok(helpTopic(t.id)); }
 });
 
@@ -54,6 +55,7 @@ test("help: topics named in words", () => {
   assert.equal(w("what is a project"), "projects");
   assert.equal(w("how do payouts work"), "payouts");
   assert.equal(w("what does owed to us mean"), "income");
+  assert.equal(w("how do I change the website"), "website");
 });
 
 const ctx: Ctx = { uid: "u1", artistId: "test-artist", role: "admin", via: "app", runId: "r1" };

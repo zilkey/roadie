@@ -7,6 +7,8 @@ export interface Command<S extends z.ZodType = z.ZodType> {
   roles: Role[];
   description: string;
   input: S;
+  /** Extras for the MCP tool list: hints about what it does, and `meta` (an MCP App's ui resource). */
+  mcp?: { annotations?: { title?: string; readOnlyHint?: boolean; destructiveHint?: boolean }; meta?: Record<string, unknown> };
   run(ctx: Ctx, input: z.infer<S>): Promise<unknown>;
 }
 export const defineCommand = <S extends z.ZodType>(c: Command<S>) => c;

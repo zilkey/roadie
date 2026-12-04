@@ -2,6 +2,7 @@
  * Read tools for AI (MCP) plus the safety-net commands: history undo and AI keys.
  * Everything here that reads returns plain JSON; writes go through db.ts like every other command.
  */
+import { assertChatMayUndoSite } from "../sites/undoGuard";
 import { z } from "zod";
 import { defineCommand } from "./types";
 import { db, type Doc } from "../db";
@@ -295,7 +296,10 @@ export const historyUndoRun = defineCommand({
     "Each reversal is recorded as a new run (undo that to redo). Ledger entries are not touched and are listed as needing a correction. Email, calendar and Bandsintown effects are not undone. " +
     "Through MCP you may only undo runs you made yourself (see history.myRuns).",
   input: strict({ runId: z.string().min(1) }),
-  run: (ctx, i) => undoRun(ctx, i.runId, ctx.role === "mcp" ? { ownerUid: ctx.uid } : {}),
+  run: async (ctx, i) => {
+    await assertChatMayUndoSite(ctx, i.runId);
+    return undoRun(ctx, i.runId, ctx.role === "mcp" ? { ownerUid: ctx.uid } : {});
+  },
 });
 
 export const historyMyRuns = defineCommand({

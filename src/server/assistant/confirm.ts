@@ -11,7 +11,7 @@ import { ConfirmRequest, UndoRequest, type AssistantAction, type CardField } fro
 import { isEligible, voiceConfirmable } from "./policy";
 import { modelLabel } from "./ai";
 import type { Session } from "./run";
-import { fillCardRef, runCommandTool, savedId, seePitch, SEE_PITCH, undoInThread } from "./tools";
+import { fillCardRef, releaseNote, runCommandTool, savedId, seePitch, SEE_PITCH, undoInThread } from "./tools";
 import { newTypeLabel, setPath } from "./card";
 import { makeCtx, runAs } from "./run";
 import { addAssistantMessage, claimPending, getPending, newMessageId, threadOf, patchMessageAction, setPending, type Pending } from "./threads";
@@ -85,11 +85,12 @@ export async function answerPending(who: Who, req: ConfirmRequest, now = new Dat
         missed.push(`Couldn't ${t.label}: ${e instanceof AppError ? e.message : "something went wrong"}.`);
       }
     }
+    const released = releaseNote(pending.command, r.result);
     await addAssistantMessage({
-      id: resultId, threadId: req.threadId, text: ["Done.", ...missed, ...(see ? [SEE_PITCH] : [])].join(" "), pageContext: HERE,
+      id: resultId, threadId: req.threadId, text: [released ?? "Done.", ...missed, ...(see ? [SEE_PITCH] : [])].join(" "), pageContext: HERE,
       actions: [...actions, ...(see ? [see] : [])],
     });
-    return { status: "done", runId: r.wrote ? r.runId : undefined, label: r.label };
+    return { status: "done", runId: r.wrote ? r.runId : undefined, label: r.label ?? released };
   } catch (e) {
     const message = e instanceof AppError ? e.message : "Something went wrong";
     if (!(e instanceof AppError)) console.error(e);

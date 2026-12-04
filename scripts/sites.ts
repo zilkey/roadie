@@ -2,7 +2,9 @@
  * Artists' websites from the command line (docs/designs/sites). Until site creation is in Settings:
  *
  *   npx tsx scripts/sites.ts create  --artist <id> [--live <hostingSite>] [--dry-run]   # the two Hosting sites, the site doc, features.sites
- *   npx tsx scripts/sites.ts import  --artist <id> --dir <folder> [--dry-run]           # a folder of site files into the draft
+ *   npx tsx scripts/sites.ts import  --artist <id> --dir <folder> [--dry-run] [--prune yes] [--overwrite]
+ *       a folder of site files into the draft. Refuses, naming them, to lose changes made in the draft since the last import
+ *       (from chat or the app); --overwrite when that is meant.
  *   npx tsx scripts/sites.ts publish --artist <id> --site staging|live [--note "…"]     # as the artist's first admin
  *   npx tsx scripts/sites.ts promote --artist <id>
  *   npx tsx scripts/sites.ts status  --artist <id>
@@ -13,16 +15,18 @@
  * pages, partials/header.html, partials/footer.html, style.css, site.json and img/… (see the site.write command's help).
  */
 import { useProdKey } from "./prod-key";
+import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import sharp from "sharp";
 import { importCtx, type Ctx } from "@/server/ctx";
 import { db } from "@/server/db";
 import { hostingClient, sitesProject } from "@/server/integrations/hosting";
-import { SITE_PATH_RE, kindOfPath } from "@/schema/sites";
+import { SITE_PATH_RE, kindOfPath, type SiteFileKind } from "@/schema/sites";
+import { importConflicts } from "@/server/sites/importGuard";
 import { roleIn } from "@/schema/users";
 import { prepareSource, mimeOf } from "@/server/sites/render";
-import { createSiteDoc, draftFiles, readSite, removeDraft, saveAsset, writeDraft } from "@/server/sites/store";
+import { createSiteDoc, draftFiles, readSite, recordImport, removeDraft, saveAsset, sourceHash, writeDraft } from "@/server/sites/store";
 import { blockData } from "@/server/sites/blocks";
 import { promoteStaging, publishDraft, reconcile } from "@/server/sites/publish";
 import { siteStatus } from "@/server/commands/sites";
@@ -78,6 +82,7 @@ async function main() {
     const dir = opt("dir");
     if (!dir) throw new Error("--dir is needed");
     const seen = new Set<string>();
+    const writes: { path: string; kind: SiteFileKind; body: string; bytes?: Buffer }[] = [];
     for (const file of walk(dir).sort()) {
       const path = relative(dir, file).split("\\").join("/");
       if (path.split("/").some((s) => s.startsWith("."))) continue;
@@ -94,17 +99,30 @@ async function main() {
           }
         }
         console.log(`image ${path} ${Math.round(bytes.length / 1024)} KB`);
-        if (dry) continue;
-        const sha = await saveAsset(artistId!, bytes, mimeOf(path), path, ctx.uid, ctx.runId);
-        await writeDraft(ctx, { path, kind: "image", body: sha });
+        writes.push({ path, kind: "image", body: createHash("sha256").update(bytes).digest("hex"), bytes });
         continue;
       }
       const p = prepareSource(path, readFileSync(file, "utf8"));
       console.log(`${p.kind} ${path}${p.removed.length ? ` (removed: ${p.removed.join(", ")})` : ""}`);
-      if (!dry) await writeDraft(ctx, { path, kind: p.kind, body: p.body });
+      writes.push({ path, kind: p.kind, body: p.body });
     }
-    if (opt("prune") === "yes" && !dry) for (const f of await draftFiles(ctx)) if (!seen.has(f.path)) { await removeDraft(ctx, f.path); console.log(`removed ${f.path}`); }
-    console.log(dry ? "dry run: nothing written" : `imported ${seen.size} files (run ${ctx.runId})`);
+    const prune = opt("prune") === "yes";
+    const draft = Object.fromEntries((await draftFiles(ctx)).map((f) => [f.path, sourceHash(f)]));
+    const incoming = Object.fromEntries(writes.map((f) => [f.path, sourceHash(f)]));
+    const imported = (site.imported ?? {}) as Record<string, string>;
+    const lost = args.includes("--overwrite") ? [] : importConflicts({ imported, draft, incoming, prune });
+    if (lost.length) {
+      console.error(`Nothing written. This import would lose changes made in the draft:\n  ${lost.join("\n  ")}\nBring them into ${dir} first, or run again with --overwrite.`);
+      if (!dry) process.exit(1);
+    }
+    if (dry) { console.log("dry run: nothing written"); return; }
+    for (const f of writes) {
+      if (f.bytes) await saveAsset(artistId!, f.bytes, mimeOf(f.path), f.path, ctx.uid, ctx.runId);
+      await writeDraft(ctx, { path: f.path, kind: f.kind, body: f.body });
+    }
+    if (prune) for (const f of await draftFiles(ctx)) if (!seen.has(f.path)) { await removeDraft(ctx, f.path); console.log(`removed ${f.path}`); }
+    await recordImport(artistId!, prune ? incoming : { ...imported, ...incoming });
+    console.log(`imported ${seen.size} files (run ${ctx.runId})`);
     return;
   }
 
