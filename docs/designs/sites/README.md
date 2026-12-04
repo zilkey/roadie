@@ -375,7 +375,7 @@ From the first proposal. None of this exists; nothing above depends on it.
 | A Domains screen with `site.domains.*`, `siteDomains` claims, Domain Connect and the Cloudflare API | Domains are added in Firebase Hosting by hand, and DNS is changed by a person. |
 | `scripts/sites-create.ts`, `scripts/sites-republish.ts` | `scripts/sites.ts create | import | publish | promote | status`. |
 | A dedicated `/api/sites/release` route with a 300-second limit | The normal command route. |
-| `site.uploadImage`, images in Firebase Storage | `scripts/sites.ts import`, images in `siteAssets`. |
+| `site.uploadImage`, images in Firebase Storage | `scripts/sites.ts import`, images in `siteAssets`. Plan for uploads: [mcp-site-editing.md](mcp-site-editing.md). |
 | `site.viewPage` reading a mirror | `site.preview` with `n`, rendered from the version's sources. |
 | An HTTP fake under `fakes/fake-hosting/` | The in-process fake. |
 | A `frame-ancestors` CSP on the app | Not added. |
