@@ -4,6 +4,7 @@
  * Server only like metaConnections: firestore.rules has no rule for it, so no client reads it, and nothing here returns the key.
  * Written with firebase-admin directly: a secret, not band data, so no history and no undo.
  */
+import { Timestamp } from "firebase-admin/firestore";
 import { firestore } from "../admin";
 import { AppError } from "../errors";
 import { sealWith, unsealWith } from "../google/grants";
@@ -28,12 +29,15 @@ interface ConnectionDoc {
   apiKey: string;
   account: string;
   forms: { id: number; name: string }[];
-  /** The Kit form whose confirmation email new signups get; null adds them without one. */
+  /** The Kit form new signups are added through (it sends the confirmation email); null = none chosen yet, and signups wait in Roadie. */
   formId: number | null;
   webhook: { id: number; secret: string; url: string } | null;
   webhookError: string | null;
   connectedBy: string;
   connectedAt: Date;
+  /** The last delivery from Kit that carried this connection's signature, and the last one that didn't. */
+  lastDeliveryAt?: Timestamp;
+  lastRefusedAt?: Timestamp;
 }
 
 /** What callers may see of the connection. */
@@ -43,6 +47,10 @@ export interface KitConnection {
   formId: number | null;
   webhooks: boolean;
   webhookError: string | null;
+  /** When Kit last got an update through (ISO), else null: registered is not the same as working. */
+  lastDeliveryAt: string | null;
+  /** True when the newest delivery was refused (wrong signature): Kit and Roadie no longer share a secret. */
+  refusing: boolean;
 }
 
 export const webhookUrlOf = (artistId: string) => `${appUrl()}/api/kit-webhooks/${encodeURIComponent(artistId)}`;
@@ -51,14 +59,27 @@ async function raw(artistId: string): Promise<ConnectionDoc | null> {
   const d = (await ref(artistId).get()).data() as ConnectionDoc | undefined;
   return d?.apiKey ? d : null;
 }
-const view = (d: ConnectionDoc): KitConnection => ({ account: d.account, forms: d.forms, formId: d.formId, webhooks: !!d.webhook, webhookError: d.webhookError });
+const view = (d: ConnectionDoc): KitConnection => ({
+  account: d.account, forms: d.forms, formId: d.formId, webhooks: !!d.webhook, webhookError: d.webhookError,
+  lastDeliveryAt: d.lastDeliveryAt?.toDate().toISOString() ?? null,
+  refusing: !!d.lastRefusedAt && d.lastRefusedAt.toMillis() > (d.lastDeliveryAt?.toMillis() ?? 0),
+});
+
+/** Note a delivery from Kit: accepted (signed with this connection's secret) or refused. Refusals are written at most once a minute. */
+export async function noteDelivery(artistId: string, accepted: boolean) {
+  try {
+    if (accepted) { await ref(artistId).update({ lastDeliveryAt: Timestamp.now() }); return; }
+    const d = await raw(artistId);
+    if (d && Date.now() - (d.lastRefusedAt?.toMillis() ?? 0) > 60_000) await ref(artistId).update({ lastRefusedAt: Timestamp.now() });
+  } catch (e) { console.warn(JSON.stringify({ event: "kit.deliveryNotNoted", artistId, error: (e as Error).message.slice(0, 200) })); }
+}
 
 export async function getKit(artistId: string): Promise<KitConnection | null> {
   const d = await raw(artistId);
   return d ? view(d) : null;
 }
 
-/** For the code that calls Kit: a client on the artist's own key, and the confirming form. */
+/** For the code that calls Kit: a client on the artist's own key, and the form signups go through. */
 export async function kitFor(artistId: string) {
   const d = await raw(artistId);
   return d ? { client: kitClient(unsealWith(key(), d.apiKey)), formId: d.formId } : null;
@@ -78,7 +99,8 @@ async function dropWebhook(d: ConnectionDoc) {
 
 /**
  * Check the key with Kit, register the webhooks and keep both. Connecting again replaces the connection (and its webhook).
- * With one form in the account, that form confirms signups; with several, the previous choice is kept, else an admin picks.
+ * With one form in the account, signups go through that form; with several, the previous choice is kept, else an admin picks
+ * (until then signups wait in Roadie: sendFanToKit).
  */
 export async function connectKit(artistId: string, apiKey: string, uid: string): Promise<KitConnection> {
   const k = key();
@@ -92,14 +114,15 @@ export async function connectKit(artistId: string, apiKey: string, uid: string):
     throw new AppError("kit_unavailable", `Kit didn't answer: ${(e as Error).message}`.slice(0, 300), 502);
   }
   const before = await raw(artistId);
-  const formId = before && forms.some((f) => f.id === before.formId) ? before.formId : before && before.formId === null ? null : forms.length === 1 ? forms[0].id : null;
+  const formId = before && forms.some((f) => f.id === before.formId) ? before.formId : forms.length === 1 ? forms[0].id : null;
 
   const url = webhookUrlOf(artistId);
   let webhook: ConnectionDoc["webhook"] = null, webhookError: string | null = null;
   try {
     if (before) await dropWebhook(before);
-    // An endpoint left from an earlier connection would post events signed with a secret Roadie no longer has.
-    for (const w of await client.webhooks()) if (w.url === url && w.id !== before?.webhook?.id) await client.deleteWebhook(w.id);
+    // An endpoint left from an earlier connection would post events signed with a secret Roadie no longer has. That includes the
+    // one just dropped, when the old key was revoked and the drop above was refused.
+    for (const w of await client.webhooks()) if (w.url === url) await client.deleteWebhook(w.id);
     const made = await client.createWebhook({ name: "Roadie", url, events: KIT_EVENTS });
     webhook = { id: made.id, secret: sealWith(k, made.secret), url };
   } catch (e) {
@@ -111,10 +134,10 @@ export async function connectKit(artistId: string, apiKey: string, uid: string):
   return view(doc);
 }
 
-export async function setKitForm(artistId: string, formId: number | null): Promise<KitConnection> {
+export async function setKitForm(artistId: string, formId: number): Promise<KitConnection> {
   const d = await raw(artistId);
   if (!d) throw new AppError("not_found", "Kit isn't connected", 404);
-  if (formId !== null && !d.forms.some((f) => f.id === formId)) throw new AppError("invalid_input", "Kit has no such form. Connect again to reload the forms.", 400);
+  if (!d.forms.some((f) => f.id === formId)) throw new AppError("invalid_input", "Kit has no such form. Connect again to reload the forms.", 400);
   await ref(artistId).update({ formId });
   return view({ ...d, formId });
 }

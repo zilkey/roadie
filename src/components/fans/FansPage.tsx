@@ -48,7 +48,7 @@ export function FansTab() {
   const openAdd = useCallback(() => setAdding(true), []);
   const [exporting, setExporting] = useState(false);
   const retry = useCommand();
-  const failed = fans?.filter((f) => f.kit?.error).length ?? 0;
+  const failed = fans?.filter((f) => f.kit?.error || f.kitWaiting).length ?? 0;
   async function retryKit() { await retry.call("fans.retryKit", {}); announceFansChanged(); }
   // The show page's banner links here with ?export=1.
   useEffect(() => { if (admin && sp.get("export") === "1") setExporting(true); }, [admin, sp]);
@@ -75,7 +75,7 @@ export function FansTab() {
       ) : <p className="s">Counts only. Admins see the addresses.</p>}
       {admin && failed > 0 && (
         <div className="card" data-testid="fans-kit-failed">
-          <span>{failed} {failed === 1 ? "signup" : "signups"} didn&apos;t reach Kit.</span>
+          <span>{failed} {failed === 1 ? "signup isn’t" : "signups aren’t"} in Kit. Each row below says why.</span>
           <div><button type="button" className="btn outline sm" disabled={retry.busy} onClick={() => void retryKit()} data-testid="fans-kit-retry">Send to Kit again</button></div>
           <ErrorBox error={retry.error} />
         </div>

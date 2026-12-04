@@ -60,7 +60,9 @@ export function parseConfig(body: string | undefined): SiteConfig {
 }
 
 /** The hash of exactly the data the blocks use: a refresh rebuilds only when it changes (Decision 5). */
-export const blockInputsOf = (d: BlockData) => sha256(JSON.stringify({ shows: d.shows, links: d.links, name: d.artistName, forms: d.forms }));
+/** Raise when the renderer itself changes what a site serves (2: the /check-email page), so every site is rebuilt at the next refresh. */
+const RENDER_VERSION = 2;
+export const blockInputsOf = (d: BlockData) => sha256(JSON.stringify({ shows: d.shows, links: d.links, name: d.artistName, forms: d.forms, v: RENDER_VERSION }));
 
 const MIME: Record<string, string> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif", svg: "image/svg+xml" };
 export const mimeOf = (path: string) => MIME[path.split(".").pop()!.toLowerCase()] ?? "application/octet-stream";
@@ -182,6 +184,8 @@ const thanks = (title: string, text: string) => `<title>${title}</title><div sty
 export const THANKS = [
   { path: "message-sent.html", action: "/contact", body: thanks("Message sent", "Thanks for writing. You’ll hear back by email.") },
   { path: "subscribed.html", action: "/signup", body: thanks("You’re on the list", "Thanks for signing up.") },
+  // Where a signup lands when Kit emails a confirmation link: it isn't finished until they click it.
+  { path: "check-email.html", action: "/signup", body: thanks("Check your email", "Click the link we sent to finish signing up.") },
 ];
 
 /** One page, assembled (header + page + footer) with the generated nodes. */
@@ -280,9 +284,7 @@ export function renderSite(input: RenderInput, opts: RenderOpts): Rendered {
   const posts = [...use.roadie];
   for (const t of THANKS) {
     if (by.has(t.path) || !posts.some((a) => a.endsWith(t.action))) continue;
-    // With Kit's confirmation on, the signup isn't finished until they click the emailed link.
-    const body = t.action === "/signup" && input.data.forms?.kit === "confirm" ? thanks("Check your email", "Click the link we sent to finish signing up.") : t.body;
-    add({ ...input, files: [...input.files, { path: t.path, kind: "page", body }] }, t.path);
+    add({ ...input, files: [...input.files, { path: t.path, kind: "page", body: t.body }] }, t.path);
   }
   if (!by.has("404.html")) {
     files["/404.html"] = { text: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Not found</title>${by.get("style.css") ? `<link rel="stylesheet" href="/style.css">` : ""}</head><body><main style="padding:4rem 1rem;text-align:center"><h1>Page not found</h1><p><a href="/">Go to the home page</a></p></main></body></html>\n`, type: "text/html; charset=utf-8" };
@@ -314,7 +316,7 @@ export function prepareSource(path: string, body: string): { kind: SiteFileKind;
     const c = sanitizeCss(body);
     return { kind, body: c, removed: c === body ? [] : ["@import / unsafe url()"] };
   }
-  if (kind === "image") throw new Error("Images are added with site.uploadImage");
+  if (kind === "image") throw new Error("Images are added by the operator (scripts/sites.ts import), not written as text");
   const s = sanitizeHtml(body);
   if (s.unknownBlocks.length) throw new Error(`Unknown block ${s.unknownBlocks.map((b) => `<${b}>`).join(", ")}: use <roadie-shows>, <roadie-links>, <roadie-signup> or <roadie-contact>`);
   // Keep the author's source as written (sanitized at render too), but refuse nothing that the sanitizer can fix: store the clean form.

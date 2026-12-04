@@ -1,3 +1,4 @@
+import { readBodyCapped } from "@/server/readBody";
 import { receive } from "@/server/kit/webhook";
 
 export const runtime = "nodejs";
@@ -10,9 +11,8 @@ const MAX_BYTES = 2_000_000;
 export async function POST(req: Request, { params }: { params: Promise<{ artistId: string }> }) {
   const { artistId } = await params;
   const headers = { "cache-control": "no-store" };
-  if (Number(req.headers.get("content-length") ?? 0) > MAX_BYTES) return Response.json({ error: "Too large" }, { status: 413, headers });
-  const body = await req.text();
-  if (body.length > MAX_BYTES) return Response.json({ error: "Too large" }, { status: 413, headers });
+  const body = await readBodyCapped(req, MAX_BYTES);
+  if (body === null) return Response.json({ error: "Too large" }, { status: 413, headers });
   try {
     const { status, changed } = await receive(artistId, req.headers.get("x-kit-signature"), body);
     return Response.json(status === 200 ? { ok: true, changed } : { error: status === 401 ? "Bad signature" : status === 404 ? "Not found" : "Bad request" }, { status, headers });

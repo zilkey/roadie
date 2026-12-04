@@ -10,6 +10,8 @@ export interface FakeReq {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   body: any;
   params: Record<string, string>;
+  /** The request's headers, lower-cased names. */
+  headers?: Record<string, string | string[] | undefined>;
 }
 /** Return a plain value for 200 JSON, or { status, json } / { redirect } / { html } / { bytes, type }. */
 export type FakeRes = { status?: number; json?: unknown; html?: string; redirect?: string; bytes?: Buffer; type?: string } | unknown;
@@ -82,7 +84,7 @@ export function defineFake<S>(def: FakeDef<S>) {
           if (r.m !== method) continue;
           const params = r.match(url.pathname);
           if (!params) continue;
-          const out = (await r.h({ method, path: url.pathname, query: url.searchParams, body: body ?? {}, params }, state)) as
+          const out = (await r.h({ method, path: url.pathname, query: url.searchParams, body: body ?? {}, params, headers: rq.headers }, state)) as
             | { status?: number; json?: unknown; html?: string; redirect?: string; bytes?: Buffer; type?: string } | undefined;
           if (method !== "GET") save();
           if (out && typeof out === "object" && out.bytes) return send(out.status ?? 200, out.type ?? "application/octet-stream", out.bytes);

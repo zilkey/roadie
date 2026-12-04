@@ -3,18 +3,20 @@ import { useCallback, useEffect, useState } from "react";
 import { ErrorBox, useCommand } from "@/components/ui";
 import { runCommand } from "@/lib/commands";
 import { parseSignupPaste } from "@/lib/signupForm";
+import { SITE_MESSAGES_SEEN } from "@/components/SiteMessagesBanner";
 
 /** What site.forms returns (src/server/commands/sites.ts). */
-interface Message { id: string; name: string; email: string; message: string; at: string; state: "pending" | "sent" | "failed" | "spam"; to: string | null; error: string | null }
+interface Message { id: string; name: string; email: string; message: string; at: string; state: "pending" | "sent" | "failed" | "spam"; to: string | null; error: string | null; resend: boolean }
 interface Forms {
   contactEmail: string | null; sendsFrom: string | null; hasContact: boolean; hasSignup: boolean;
   signup: "kit" | "provider" | "link" | "roadie" | "off"; signupHost: string | null; messages: Message[];
-  kit: { account: string; forms: { id: number; name: string }[]; formId: number | null; webhooks: boolean; webhookError: string | null } | null;
+  kit: { account: string; forms: { id: number; name: string }[]; formId: number | null; webhooks: boolean; webhookError: string | null; lastDeliveryAt: string | null; refusing: boolean } | null;
 }
 
 const when = (iso: string) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 const signupText = (f: Forms) =>
-  f.signup === "kit" ? "Signups are saved to your fan list in Roadie (Fans) and added to Kit right away."
+  f.signup === "kit" ? (f.kit?.formId ? "Signups are saved to your fan list in Roadie (Fans) and sent to Kit right away. Kit emails each one a link to confirm."
+    : "Signups are saved to your fan list in Roadie (Fans), but none go to Kit until you choose a Kit form below.")
     : f.signup === "provider" ? `Signups go straight to ${f.signupHost}.`
     : f.signup === "link" ? `The signup button opens ${f.signupHost}.`
       : f.signup === "roadie" ? "Signups are saved to your fan list in Roadie (Fans), which you can export. Connect an email provider to send newsletters."
@@ -39,6 +41,8 @@ export function SiteForms({ onDraftChange }: { onDraftChange: () => void }) {
     try {
       const f = await runCommand<Forms>("site.forms", {});
       setForms(f); setTo(f.contactEmail ?? ""); setLoadErr(null);
+      // They are on screen now: clear the app's "new website messages" banner for this admin.
+      void runCommand("site.forms.seen", {}).then(() => window.dispatchEvent(new Event(SITE_MESSAGES_SEEN))).catch(() => undefined);
     } catch (e) { setLoadErr((e as Error).message); }
   }, []);
   useEffect(() => { void load(); }, [load]);
@@ -47,6 +51,12 @@ export function SiteForms({ onDraftChange }: { onDraftChange: () => void }) {
     if (!forms || to.trim().toLowerCase() === (forms.contactEmail ?? "")) return;
     setNote(null);
     if (await cmd.call("site.settings.update", { contactEmail: to.trim() })) { setNote("Saved."); await load(); }
+  }
+
+  async function resend(id: string) {
+    setNote(null);
+    const r = await cmd.call<{ state: "sent" | "failed"; to?: string }>("site.forms.resend", { id });
+    if (r) { setNote(r.state === "sent" ? `Emailed to ${r.to}.` : null); await load(); }
   }
 
   async function kit(name: string, input: object, done: string) {
@@ -92,16 +102,27 @@ export function SiteForms({ onDraftChange }: { onDraftChange: () => void }) {
         {forms.kit ? (
           <div className="grid gap-2" data-testid="site-kit">
             <span>Connected to Kit: <b>{forms.kit.account}</b></span>
-            <label className="grid gap-1">Confirmation email for new signups
+            <label className="grid gap-1">Kit form new signups go through (it sends the confirmation email)
               <select className="select" value={forms.kit.formId ?? ""} disabled={cmd.busy} data-testid="site-kit-form"
-                onChange={(e) => void kit("site.kit.setForm", { formId: e.target.value ? Number(e.target.value) : null }, "Saved.")}>
-                <option value="">None: add them to the list at once</option>
-                {forms.kit.forms.map((f) => <option key={f.id} value={f.id}>From the Kit form “{f.name}”</option>)}
+                onChange={(e) => { if (e.target.value) void kit("site.kit.setForm", { formId: Number(e.target.value) }, "Saved."); }}>
+                {forms.kit.formId === null && <option value="">Choose a form</option>}
+                {forms.kit.forms.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
               </select>
             </label>
-            {forms.kit.webhooks
-              ? <span className="s" data-testid="site-kit-webhooks">Updates from Kit are on: confirmations, unsubscribes, bounces and complaints show on Fans.</span>
-              : <div className="err" role="alert">Updates from Kit are off: {forms.kit.webhookError} Disconnect and connect again.</div>}
+            {forms.kit.formId === null && (
+              <div className="err" role="alert" data-testid="site-kit-noform">
+                {forms.kit.forms.length
+                  ? "No Kit form is chosen, so signups are waiting in Roadie and none reach Kit. Choose one above, then press Send to Kit again on Fans."
+                  : "Your Kit account has no forms, so signups are waiting in Roadie and none reach Kit. Make a form in Kit (Grow › Landing Pages & Forms), then disconnect and connect again."}
+              </div>
+            )}
+            {!forms.kit.webhooks
+              ? <div className="err" role="alert">Updates from Kit are off: {forms.kit.webhookError} Disconnect and connect again.</div>
+              : forms.kit.refusing
+                ? <div className="err" role="alert" data-testid="site-kit-webhooks">Kit is sending updates Roadie can’t verify, so unsubscribes and bounces aren’t reaching Fans. Disconnect and connect again.</div>
+                : <span className="s" data-testid="site-kit-webhooks">{forms.kit.lastDeliveryAt
+                  ? `Updates from Kit are working: the last one came ${when(forms.kit.lastDeliveryAt)}. Confirmations, unsubscribes, bounces and complaints show on Fans.`
+                  : "Updates from Kit are set up; none has come yet. Confirmations, unsubscribes, bounces and complaints will show on Fans."}</span>}
             <div><button type="button" className="btn text" data-testid="site-kit-disconnect" disabled={cmd.busy} onClick={() => void kit("site.kit.disconnect", {}, "Kit disconnected.")}>Disconnect Kit</button></div>
           </div>
         ) : (
@@ -125,15 +146,19 @@ export function SiteForms({ onDraftChange }: { onDraftChange: () => void }) {
       {note && <div className="ok" role="status" data-testid="site-forms-done">{note}</div>}
       <ErrorBox error={cmd.error} />
 
-      <div className="grid gap-2 text-sm">
+      <div className="grid gap-2 text-sm" id="messages">
         <b>Messages</b>
+        <p className="s">Every message sent through your website is kept here, whether or not its email went out.</p>
         {forms.messages.length === 0 ? <p className="s">None yet.</p> : (
           <ul className="grid gap-2" data-testid="site-messages">
             {forms.messages.map((m) => (
               <li key={m.id} className="grid gap-1 border-b border-divider pb-2">
                 <span><b>{m.name}</b> · <a href={`mailto:${m.email}`}>{m.email}</a> <span className="text-muted">· {when(m.at)}</span></span>
                 <span className="whitespace-pre-wrap break-words">{m.message}</span>
-                <span className="text-muted">{m.state === "sent" ? `Emailed to ${m.to}` : m.state === "spam" ? "Looks like spam: not emailed" : m.state === "failed" ? `Not emailed: ${m.error}` : "Sending"}</span>
+                <span className={m.resend ? "text-danger" : "text-muted"} data-testid="site-message-state">
+                  {m.state === "sent" ? `Emailed to ${m.to}` : m.state === "spam" ? "Looks like spam: not emailed" : m.state === "failed" ? `Not emailed: ${m.error}` : m.resend ? "Not emailed: sending it was cut off" : "Sending"}
+                  {m.resend && <> <button type="button" className="btn text" data-testid="site-message-resend" disabled={cmd.busy} onClick={() => void resend(m.id)}>Resend</button></>}
+                </span>
               </li>
             ))}
           </ul>

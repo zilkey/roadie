@@ -12,12 +12,12 @@ import { hostingClient } from "../integrations/hosting";
 import { sitePath, siteTarget, urlOfPage } from "@/schema/sites";
 import { blockData } from "../sites/blocks";
 import { blockInputsOf, parseConfig, prepareSource, renderPage } from "../sites/render";
-import { sendingMailboxes } from "../sites/forms";
+import { messageAlert, resendMessage, sendingMailboxes, STALE_PENDING_MS } from "../sites/forms";
 import { connectKit, disconnectKit, getKit, setKitForm } from "../kit/connection";
 import { db } from "../db";
 import { promoteStaging, publishDraft, reconcile, rollbackTo } from "../sites/publish";
 import {
-  deleteField, draftFile, draftFiles, getVersion, listMessages, listVersions, loadSources, removeDraft, requireSite, siteTx, sourceHash, writeDraft,
+  deleteField, draftFile, draftFiles, getVersion, listMessages, listVersions, loadSources, markMessagesSeen, readSite, removeDraft, requireSite, siteTx, sourceHash, writeDraft,
   type SiteDoc,
 } from "../sites/store";
 import { signUrl } from "../signedUrl";
@@ -258,7 +258,10 @@ export const siteForms = defineCommand({
       signup: signup as "kit" | "provider" | "link" | "roadie" | "off",
       kit,
       signupHost: cfg.signupForm ? new URL(cfg.signupForm.action).hostname : cfg.signupUrl ? new URL(cfg.signupUrl).hostname : null,
-      messages: (await listMessages(ctx.artistId, 50)).map((m) => ({ id: m.id, name: m.name, email: m.email, message: m.message, at: new Date(m.at).toISOString(), state: m.state, to: m.to ?? null, error: m.error ?? null })),
+      messages: (await listMessages(ctx.artistId, 50)).map((m) => ({ id: m.id, name: m.name, email: m.email, message: m.message, at: new Date(m.at).toISOString(), state: m.state, to: m.to ?? null, error: m.error ?? null,
+        // Not emailed, and can be: it failed, or its send was cut off.
+        resend: m.state === "failed" || (m.state === "pending" && Date.now() - m.at > STALE_PENDING_MS),
+      })),
     };
   },
 });
@@ -276,8 +279,8 @@ export const siteKitConnect = defineCommand({
 });
 
 export const siteKitForm = defineCommand({
-  name: "site.kit.setForm", roles: [...PERSON], input: strict({ formId: z.number().int().positive().nullable() }),
-  description: "Which Kit form emails new website signups its confirmation link (admins, person only); null adds them to Kit without one.",
+  name: "site.kit.setForm", roles: [...PERSON], input: strict({ formId: z.number().int().positive() }),
+  description: "Which Kit form new website signups go through (admins, person only): it sends them Kit's confirmation email. There is no \"none\": a public signup is never added to the list unconfirmed.",
   async run(ctx, { formId }) {
     requireAdmin(ctx);
     await requireSite(ctx);
@@ -296,4 +299,33 @@ export const siteKitDisconnect = defineCommand({
   },
 });
 
-export const siteCommands = [siteKitConnect, siteKitForm, siteKitDisconnect, siteStatus, sitePages, siteRead, siteWrite, siteEdit, siteRemove, sitePreview, siteVersions, sitePublish, sitePromote, siteRollback, siteReconcile, siteSettings, siteForms];
+export const siteFormsResend = defineCommand({
+  name: "site.forms.resend", roles: [...PERSON], input: strict({ id: z.string().regex(/^[a-f0-9]{40}$/) }),
+  description: "Email a contact message that wasn't emailed (it failed, or its send was cut off) again (admins, person only): Website › Forms' Resend.",
+  async run(ctx, { id }) {
+    requireAdmin(ctx);
+    await requireSite(ctx);
+    return resendMessage(ctx.artistId, id);
+  },
+});
+
+export const siteFormsAlert = defineCommand({
+  name: "site.forms.alert", roles: [...PERSON], input: strict({}),
+  description: "How many website contact messages this admin hasn't seen yet, and how many of those weren't emailed (admins, person only): the app's banner.",
+  async run(ctx) {
+    requireAdmin(ctx);
+    return messageAlert(ctx.artistId, ctx.uid);
+  },
+});
+
+export const siteFormsSeen = defineCommand({
+  name: "site.forms.seen", roles: [...PERSON], input: strict({}),
+  description: "Note that this admin has looked at the website's messages (admins, person only): Website › Forms calls it when it opens.",
+  async run(ctx) {
+    requireAdmin(ctx);
+    if (await readSite(ctx.artistId)) await markMessagesSeen(ctx.artistId, ctx.uid);
+    return { seen: true };
+  },
+});
+
+export const siteCommands = [siteFormsResend, siteFormsAlert, siteFormsSeen, siteKitConnect, siteKitForm, siteKitDisconnect, siteStatus, sitePages, siteRead, siteWrite, siteEdit, siteRemove, sitePreview, siteVersions, sitePublish, sitePromote, siteRollback, siteReconcile, siteSettings, siteForms];

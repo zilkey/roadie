@@ -4,6 +4,7 @@ import { defineFake, esc, HttpError, runIfMain, type FakeReq, type Route } from 
 /**
  * Kit's API v4, as much of it as Roadie calls. Any key starting "kit_" is accepted; one account with one form. `POST /__fail`
  * {path, status} makes matching calls fail until {} clears it; `POST /__forms` {forms} replaces the forms.
+ * `POST /__revoke` {key} makes Kit refuse that key; `POST /__state` {email, state} sets a subscriber's state.
  * `POST /__event` {type, email, created?} delivers a signed event to every registered webhook, as Kit would.
  */
 interface Sub { id: number; email_address: string; first_name: string | null; state: string; forms: number[] }
@@ -11,12 +12,15 @@ interface State {
   subscribers: Sub[]; forms: { id: number; name: string; archived: boolean }[];
   webhooks: { id: number; name: string; url: string; events: string[]; secret: string }[];
   fail: { path: string; status: number } | null; next: number;
+  /** Keys Kit no longer accepts (`POST /__revoke` {key}). */
+  revoked: string[];
 }
 
-const initial = (): State => ({ subscribers: [], forms: [{ id: 501, name: "Website signup", archived: false }], webhooks: [], fail: null, next: 1 });
+const initial = (): State => ({ subscribers: [], forms: [{ id: 501, name: "Website signup", archived: false }], webhooks: [], fail: null, next: 1, revoked: [] });
 
 /** Every v4 call: the key (checked by the header being sent, see below) and the injected failure. */
 const v4 = (h: (req: FakeReq, s: State) => unknown) => (req: FakeReq, s: State) => {
+  if (s.revoked?.includes(String(req.headers?.["x-kit-api-key"] ?? ""))) throw new HttpError(401, "The access token is invalid");
   if (s.fail && req.path.startsWith(s.fail.path)) throw new HttpError(s.fail.status, "Injected failure");
   return h(req, s);
 };
@@ -32,6 +36,16 @@ const routes: Route<State>[] = [
     if (!sub) { sub = { id: s.next++, email_address: email, first_name: body.first_name ?? null, state: body.state ?? "active", forms: [] }; s.subscribers.push(sub); }
     else if (body.first_name) sub.first_name = body.first_name;
     return { status: created ? 201 : 200, json: { subscriber: sub } };
+  })],
+  ["GET", "/v4/subscribers", v4(({ query }, s) => {
+    const email = String(query.get("email_address") ?? "").toLowerCase();
+    return { subscribers: s.subscribers.filter((x) => (!email || x.email_address === email) && (query.get("status") === "all" || x.state === (query.get("status") ?? "active"))) };
+  })],
+  ["POST", "/v4/subscribers/:id/unsubscribe", v4(({ params }, s) => {
+    const sub = s.subscribers.find((x) => x.id === Number(params.id));
+    if (!sub) throw new HttpError(404, "Not found");
+    sub.state = "cancelled";
+    return {}; // the real Kit answers 204 with no body
   })],
   ["POST", "/v4/forms/:form/subscribers/:id", v4(({ params }, s) => {
     const sub = s.subscribers.find((x) => x.id === Number(params.id));
@@ -54,6 +68,8 @@ const routes: Route<State>[] = [
   })],
   ["GET", "/__state", (_r, s) => s],
   ["POST", "/__fail", ({ body }, s) => { s.fail = body.path ? { path: body.path, status: Number(body.status ?? 500) } : null; return {}; }],
+  ["POST", "/__revoke", ({ body }, s) => { s.revoked = [...(s.revoked ?? []), String(body.key)]; return {}; }],
+  ["POST", "/__state", ({ body }, s) => { const sub = s.subscribers.find((x) => x.email_address === String(body.email).toLowerCase()); if (sub) sub.state = String(body.state); return {}; }],
   ["POST", "/__forms", ({ body }, s) => { s.forms = body.forms; return {}; }],
   ["POST", "/__event", async ({ body }, s) => {
     const sub = s.subscribers.find((x) => x.email_address === String(body.email).toLowerCase());

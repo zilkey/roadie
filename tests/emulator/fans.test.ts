@@ -267,7 +267,7 @@ test("fans.add / update / remove: paper source, merge, geocode, hard delete take
   assert.equal(up.firstName, undefined);
   assert.deepEqual(up.cities.map((c: any) => [c.city, c.state, typeof c.lat]), [["Moab", "UT", "number"]]);
 
-  assert.deepEqual(await cmd("fans.remove", { id: a.id }), { id: a.id, removed: true });
+  assert.deepEqual(await cmd("fans.remove", { id: a.id }), { id: a.id, removed: true, kit: "not_connected" });
   assert.equal(await db.get(SYS, "fans", a.id), null);
   assert.equal((await firestore().collection(`fans/${a.id}/history`).get()).size, 0);
   await refused(cmd("fans.remove", { id: a.id }), "not_found");

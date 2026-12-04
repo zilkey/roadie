@@ -1,10 +1,12 @@
 import { AppError } from "@/server/errors";
+import { readBodyCapped } from "@/server/readBody";
 import { contact, subscribe, type FormResult } from "@/server/sites/forms";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const MAX_BYTES = 20_000;
+/** A 5,000-character message is at most 20,000 bytes of UTF-8, and form encoding can triple that. */
+const MAX_BYTES = 60_000;
 const esc = (v: string) => v.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 /** The endpoint's own small page: errors, and success when the visitor's origin isn't one of the site's hosts. */
@@ -24,9 +26,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ artistI
   if (!handle) return page(404, "Not found", "There’s no form here.");
   try {
     if (!req.headers.get("content-type")?.startsWith("application/x-www-form-urlencoded")) throw new AppError("invalid_input", "Send this from the form on the website.", 415);
-    if (Number(req.headers.get("content-length") ?? 0) > MAX_BYTES * 3) throw new AppError("invalid_input", "That’s too long to send.", 413);
-    const text = await req.text();
-    if (text.length > MAX_BYTES * 3) throw new AppError("invalid_input", "That’s too long to send.", 413);
+    const text = await readBodyCapped(req, MAX_BYTES);
+    if (text === null) throw new AppError("invalid_input", "That’s too long to send.", 413);
     const fields = Object.fromEntries(new URLSearchParams(text));
     const r: FormResult = await handle(artistId, fields, { origin: req.headers.get("origin"), forwardedFor: req.headers.get("x-forwarded-for") });
     if (r.redirect) return new Response(null, { status: 303, headers: { location: r.redirect, "cache-control": "no-store" } });

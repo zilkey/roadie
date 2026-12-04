@@ -37,6 +37,7 @@ export const EXCLUDED: readonly string[] = [
   "platform.",        // Roadie's own platform admin page: the artist list and suspending an artist, by a person's click only
   // the website (docs/designs/sites): Roadie edits the draft; a person publishes, promotes, rolls back and changes the settings
   "site.publish", "site.promote", "site.rollback", "site.reconcile", "site.settings.update", "site.preview", "site.forms",
+  "site.forms.",     // resending a visitor's message and the app's own "new messages" banner: a person's screens
   "site.kit.",       // the Kit connection: it takes the band's API key and decides where signups go
   "fans.retryKit",   // sends addresses out to Kit: the Fans page's button
   "dayOf.",           // hiding a row of the day-of banner (#66): the banner's own ×, personal to whoever taps it

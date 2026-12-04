@@ -9,6 +9,8 @@ export interface FanRow {
   id: string; email: string; firstName: string | null; cities: { city: string; state?: string }[]; showIds: string[];
   source: "list" | "paper"; addedAt: string | null; lastSeenAt: string | null; sentAt: string | null;
   kit: { state: string | null; error: string | null } | null;
+  /** A website signup still to be sent to Kit (fans.retryKit). */
+  kitWaiting?: boolean;
 }
 export interface FanCounts {
   total: number; byCity: Record<string, number>; byShow: { showId: string; label: string; count: number }[]; notSent: number;

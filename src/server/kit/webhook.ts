@@ -9,7 +9,7 @@ import { db, run } from "../db";
 import { newRunId, type Ctx } from "../ctx";
 import { fanId } from "../fans";
 import type { KitState } from "../integrations/kit";
-import { webhookSecretOf } from "./connection";
+import { noteDelivery, webhookSecretOf } from "./connection";
 
 const TOLERANCE_S = 300;
 const STATES: Record<string, KitState> = {
@@ -55,7 +55,8 @@ export async function receive(artistId: string, signature: string | null, body: 
   if (!/^[A-Za-z0-9_-]{1,100}$/.test(artistId)) return { status: 404, changed: 0 };
   const secret = await webhookSecretOf(artistId);
   if (!secret) return { status: 404, changed: 0 };
-  if (!validSignature(secret, signature, body)) return { status: 401, changed: 0 };
+  if (!validSignature(secret, signature, body)) { await noteDelivery(artistId, false); return { status: 401, changed: 0 }; }
+  await noteDelivery(artistId, true);
   let events: KitEvent[];
   try {
     const parsed = JSON.parse(body) as { events?: unknown };

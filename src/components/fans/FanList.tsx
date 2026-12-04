@@ -5,6 +5,7 @@ import { announceFansChanged, type FanRow } from "@/lib/fans-client";
 import { cityLabel } from "@/lib/fans";
 import { Dialog, ErrorBox, useCommand } from "@/components/ui";
 import { SaveStatus } from "@/components/SaveStatus";
+import { toast } from "@/components/Toasts";
 import type { SaveState } from "@/lib/autosave";
 
 const dateOf = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "");
@@ -13,7 +14,8 @@ const KIT_STATE: Record<string, string> = { inactive: "Not confirmed", cancelled
 
 /** Sent to the email provider, and what Kit says since. */
 function Sent({ fan }: { fan: FanRow }) {
-  if (fan.kit?.error) return <span className="chip" title={fan.kit.error}>Didn&apos;t reach Kit</span>;
+  if (fan.kit?.error) return <span className="chip" title={fan.kit.error}>{fan.kit.state && fan.kit.state !== "inactive" && fan.kit.state !== "active" ? `Kit: ${KIT_STATE[fan.kit.state] ?? fan.kit.state}, not added again` : "Didn’t reach Kit"}</span>;
+  if (fan.kitWaiting) return <span className="chip">Not in Kit yet</span>;
   const state = fan.kit?.state ? KIT_STATE[fan.kit.state] : undefined;
   if (state) return <span className="chip">{state}</span>;
   return fan.sentAt ? <>{dateOf(fan.sentAt)}</> : <span className="s">Not yet</span>;
@@ -54,8 +56,11 @@ export function FanList({ fans, showLabels }: { fans: FanRow[]; showLabels: Map<
   const { call, error, busy, setError } = useCommand();
   async function remove() {
     if (!gone) return;
-    const r = await call("fans.remove", { id: gone.id });
-    if (r) { setGone(null); announceFansChanged(); }
+    const r = await call<{ kit?: string; kitNote?: string }>("fans.remove", { id: gone.id });
+    if (r) {
+      setGone(null); announceFansChanged();
+      if (r.kitNote) toast({ key: "fan-removed", text: r.kitNote, ms: r.kit === "still_subscribed" ? 15000 : 6000 });
+    }
   }
   return (
     <div className="card flush" data-testid="fan-list">

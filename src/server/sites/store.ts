@@ -27,7 +27,8 @@ export interface SiteDoc extends DocumentData {
   refreshPaused?: { live?: boolean; staging?: boolean };
   lease?: { token: string; by: string; until: number } | null;
   checkedAt?: number; lastError?: string;
-  forms?: { contactEmail?: string };
+  /** seen: per admin (uid), when they last looked at the messages (ms): the app's "new website messages" alert counts from there. */
+  forms?: { contactEmail?: string; seen?: Record<string, number> };
 }
 
 /** The common fields every raw site write carries (commonShape), so a restore validates them like any record. */
@@ -66,7 +67,7 @@ export async function readSite(artistId: string): Promise<SiteDoc | null> {
   return s.exists ? ({ ...(s.data() as SiteDoc), id: s.id }) : null;
 }
 
-/** Create the site doc (scripts/sites-create.ts). */
+/** Create the site doc (scripts/sites.ts create). */
 export async function createSiteDoc(artistId: string, name: string, hosting: SiteDoc["hosting"], by: string) {
   const r = await refs(artistId);
   const there = await r.site.get();
@@ -144,6 +145,12 @@ export async function loadSources(artistId: string, sources: Record<string, stri
   return out;
 }
 
+/** One frozen source file's text, by its hash. */
+export async function sourceBody(artistId: string, hash: string): Promise<string | null> {
+  const s = await (await refs(artistId)).sources.doc(hash).get();
+  return s.exists ? String(s.data()!.body) : null;
+}
+
 export async function saveAsset(artistId: string, bytes: Buffer, type: string, name: string, by: string, runId: string): Promise<string> {
   if (bytes.length > 950_000) throw new AppError("too_large", "That image is over 950 KB even after resizing", 400);
   const sha = createHash("sha256").update(bytes).digest("hex");
@@ -195,7 +202,32 @@ export async function createMessage(artistId: string, id: string, m: Omit<SiteMe
 }
 
 export async function settleMessage(artistId: string, id: string, patch: Partial<Pick<SiteMessage, "state" | "to" | "error">>) {
-  await (await refs(artistId)).messages.doc(id).update({ ...patch, updatedAt: Timestamp.now() });
+  await (await refs(artistId)).messages.doc(id).update({
+    ...patch, ...(patch.state === "sent" ? { error: FieldValue.delete() } : {}), settledAt: Date.now(), updatedAt: Timestamp.now(),
+  });
+}
+
+export async function getMessage(artistId: string, id: string): Promise<SiteMessage | null> {
+  const s = await (await refs(artistId)).messages.doc(id).get();
+  return s.exists ? ({ ...(s.data() as SiteMessage), id: s.id }) : null;
+}
+
+/** Take a message for (another) send: back to `pending`, unless it is already sent or a send began under `staleMs` ago. One caller wins. */
+export async function claimMessage(artistId: string, id: string, staleMs: number): Promise<SiteMessage | null> {
+  const ref = (await refs(artistId)).messages.doc(id);
+  return firestore().runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists) return null;
+    const m = { ...(s.data() as SiteMessage), id: s.id };
+    const began = (s.data()!.updatedAt as Timestamp | undefined)?.toMillis() ?? m.at;
+    if (m.state === "sent" || m.state === "spam" || (m.state === "pending" && Date.now() - began < staleMs)) return null;
+    tx.update(ref, { state: "pending", updatedAt: Timestamp.now() });
+    return m;
+  });
+}
+
+export async function markMessagesSeen(artistId: string, uid: string) {
+  await (await refs(artistId)).site.update({ [`forms.seen.${uid}`]: Date.now() });
 }
 
 export async function listMessages(artistId: string, limit = 50): Promise<SiteMessage[]> {

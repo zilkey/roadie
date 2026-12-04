@@ -4,11 +4,12 @@
  * version from its own frozen sources with today's data, but only when what the blocks would show has changed.
  */
 import { importCtx } from "../ctx";
+import { AppError } from "../errors";
 import { hostingClient, type HostingApi } from "../integrations/hosting";
 import { blockData } from "./blocks";
 import { blockInputsOf } from "./render";
 import { buildVersion, reconcile, releaseVersion } from "./publish";
-import { getVersion, listAllSiteArtists, loadSources, pointerOf, readSite } from "./store";
+import { getVersion, listAllSiteArtists, loadSources, pointerOf, readSite, refs } from "./store";
 
 export interface RefreshResult { artistId: string; reconciled: string[]; refreshed: string[]; skipped: string[]; error?: string }
 
@@ -32,11 +33,20 @@ export async function refreshSite(artistId: string, api: HostingApi = hostingCli
       const files = await loadSources(artistId, v.sources);
       const build = await buildVersion({ site, target, files, data, api });
       try {
-        const r = await releaseVersion({ artistId, target, kind: "refresh", sources: v.sources, build, by: "system", baseVersion: n, note: "Data refresh (shows changed)", api });
+        const r = await releaseVersion({ artistId, target, kind: "refresh", sources: v.sources, build, by: "system", baseVersion: n, note: "Data refresh", api });
         out.refreshed.push(`${target}:${r.n}`);
-      } catch (e) { out.skipped.push(`${target}: ${(e as Error).message}`); }
+      } catch (e) {
+        // Someone publishing at the same moment isn't a failure: the next run picks it up.
+        if (e instanceof AppError && e.status === 409) out.skipped.push(`${target}: ${e.message}`);
+        else throw new Error(`${target}: ${(e as Error).message}`);
+      }
     }
-  } catch (e) { out.error = (e as Error).message; }
+  } catch (e) {
+    // Shown on the Website page (site.status lastError) and answered non-2xx by the cron route, so the workflow goes red.
+    out.error = (e as Error).message;
+    console.error(JSON.stringify({ event: "sites.refreshFailed", artistId, error: out.error }));
+    try { await (await refs(artistId)).site.update({ lastError: `The show-list refresh failed: ${out.error}`.slice(0, 300) }); } catch { /* the site doc itself is unreachable */ }
+  }
   return out;
 }
 

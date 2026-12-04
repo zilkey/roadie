@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { APP, ARTIST_SLUG, FIRESTORE, GMAIL, KIT } from "./env";
 
 // The Website section (docs/designs/sites): the seeded artist's starter site, served by the in-memory fake Hosting. Preview the
 // draft, publish to staging, promote, see History, roll back. The release logic itself is in tests/emulator/sites.test.ts.
@@ -75,13 +76,66 @@ test("forms: connecting Kit with an API key shows the account, the confirming fo
   await page.getByTestId("site-kit-key").fill("kit_e2e_key_123");
   await page.getByTestId("site-kit-connect").click();
   await expect(page.getByTestId("site-kit")).toContainText("Connected to Kit: Fake Kit account");
-  await expect(page.getByTestId("site-kit-webhooks")).toContainText("Updates from Kit are on");
-  await expect(page.getByTestId("site-signup-state")).toContainText("added to Kit right away");
+  await expect(page.getByTestId("site-kit-webhooks")).toContainText("Updates from Kit are set up; none has come yet");
+  await expect(page.getByTestId("site-signup-state")).toContainText("sent to Kit right away");
   await expect(page.getByTestId("site-kit-form")).toHaveValue("501");
-  await page.getByTestId("site-kit-form").selectOption("");
-  await expect(page.getByTestId("site-forms-done")).toHaveText("Saved.");
-  await page.reload();
-  await expect(page.getByTestId("site-kit-form")).toHaveValue("");
+  // there is no "add them without confirming" choice
+  await expect(page.getByTestId("site-kit-form").locator("option")).toHaveText(["Website signup"]);
   await page.getByTestId("site-kit-disconnect").click();
   await expect(page.getByTestId("site-kit-key")).toBeVisible();
+
+  // an account with several forms: signups wait, and the page says so, until one is chosen
+  await page.request.post(`${KIT}/__forms`, { data: { forms: [{ id: 501, name: "Website signup", archived: false }, { id: 502, name: "Newsletter", archived: false }] } });
+  await page.getByTestId("site-kit-key").fill("kit_e2e_key_123");
+  await page.getByTestId("site-kit-connect").click();
+  await expect(page.getByTestId("site-kit-noform")).toContainText("No Kit form is chosen");
+  await expect(page.getByTestId("site-signup-state")).toContainText("none go to Kit until you choose a Kit form");
+  await page.getByTestId("site-kit-form").selectOption("502");
+  await expect(page.getByTestId("site-forms-done")).toHaveText("Saved.");
+  await expect(page.getByTestId("site-kit-noform")).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByTestId("site-kit-form")).toHaveValue("502");
+  await page.getByTestId("site-kit-disconnect").click();
+  await expect(page.getByTestId("site-kit-key")).toBeVisible();
+  await page.request.post(`${KIT}/__reset`);
+});
+
+test("a website message whose email failed: admins see a banner when they open the app, read it under Forms, and resend it", async ({ page, browser }) => {
+  const a = await page.request.get(`http://${FIRESTORE}/v1/projects/demo-band-tracker/databases/(default)/documents/artists?pageSize=300`, { headers: { authorization: "Bearer owner" } });
+  const artistId = ((await a.json()) as { documents: { name: string; fields: { slug?: { stringValue: string } } }[] }).documents.find((x) => x.fields.slug?.stringValue === ARTIST_SLUG)!.name.split("/").pop()!;
+  const words = `Can you play our barn on the 4th? ${Date.now()}`;
+  await page.request.post(`${GMAIL}/__fail`, { data: { status: 500 } });
+  try {
+    // a visitor's plain form post, with Gmail down: they are thanked, and the message is kept
+    const sent = await page.request.post(`${APP}/api/site-forms/${artistId}/contact`, { form: { name: "Barn Owner", email: "barn@example.com", message: words, website: "" } });
+    expect(sent.status()).toBe(200);
+    expect(await sent.text()).toContain("Message sent");
+  } finally { await page.request.post(`${GMAIL}/__fail`, { data: {} }); }
+
+  await signInAs(page, "rudy");
+  const banner = page.getByTestId("site-messages-banner");
+  await expect(banner).toContainText("1 website message wasn’t emailed to you");
+  await page.getByTestId("site-messages-link").click();
+  await expect(page).toHaveURL(/\/website/);
+  const row = page.getByTestId("site-messages").locator("li", { hasText: words });
+  await expect(row.getByTestId("site-message-state")).toContainText("Not emailed");
+  await row.getByTestId("site-message-resend").click();
+  await expect(row.getByTestId("site-message-state")).toContainText("Emailed to");
+  await expect(row.getByTestId("site-message-resend")).toHaveCount(0);
+  // seen: the banner is gone here and on every other page
+  await page.getByTestId("tab-calendar").click();
+  await expect(page).toHaveURL(/\/calendar$/);
+  await expect(banner).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByTestId("topbar")).toBeVisible();
+  await expect(banner).toHaveCount(0);
+
+  // the other admin hasn't looked yet: it is new to her, and already emailed
+  const hers = await browser.newContext();
+  const nora = await hers.newPage();
+  await signInAs(nora, "nora");
+  await expect(nora.getByTestId("site-messages-banner")).toContainText("1 new website message");
+  await nora.getByTestId("site-messages-link").click();
+  await expect(nora.getByTestId("site-messages")).toContainText(words);
+  await hers.close();
 });

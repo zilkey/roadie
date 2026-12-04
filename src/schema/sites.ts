@@ -68,8 +68,8 @@ export const SiteInput = z.object({
   stagingVersion: z.number().int().optional(),
   nextN: z.number().int().min(1),
   autoRefresh: z.boolean(),
-  /** Website › Forms: where contact messages are emailed (unset = the sending mailbox). */
-  forms: z.object({ contactEmail: z.string().email().optional() }).optional(),
+  /** Website › Forms: where contact messages are emailed (unset = the sending mailbox), and when each admin (uid) last looked at the messages, for the app's "new website messages" banner. */
+  forms: z.object({ contactEmail: z.string().email().optional(), seen: z.record(z.string(), z.number()).optional() }).optional(),
   refreshPaused: z.object({ live: z.boolean().optional(), staging: z.boolean().optional() }).optional(),
   lease: z.object({ token: z.string(), by: z.string(), until: z.number() }).nullable().optional(),
   /** When the last reconcile or refresh ran, and what it found (shown on the Website page). */
@@ -103,10 +103,12 @@ export const SiteMessageInput = z.object({
   /** The site address it was sent from, when the browser said. */
   from: z.string().max(300).optional(),
   at: z.number(),
-  /** sent: emailed to `to`. failed: stored only, `error` says why. spam: stored only (too many links). */
+  /** pending: stored, the email is on its way. sent: emailed to `to`. failed: stored only, `error` says why. spam: stored only (too many links, or the hidden field was filled). */
   state: z.enum(["pending", "sent", "failed", "spam"]),
   to: z.string().max(254).optional(),
   error: z.string().max(400).optional(),
+  /** When the email last succeeded or failed (ms). */
+  settledAt: z.number().optional(),
 });
 export type SiteMessage = z.infer<typeof SiteMessageInput> & { id: string };
 

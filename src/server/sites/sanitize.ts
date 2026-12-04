@@ -74,7 +74,8 @@ export function sanitizeHtml(html: string): SanitizeResult {
       const name = el.name.toLowerCase();
       if (DROP.has(name)) { removed.push(`<${name}>`); $(el).remove(); continue; }
       if (name.startsWith("roadie-") && !(BLOCKS as readonly string[]).includes(name)) { unknownBlocks.push(name); $(el).remove(); continue; }
-      if (!ELEMENTS.has(name)) { removed.push(`<${name}>`); $(el).replaceWith($(el).contents()); walk(el.children); continue; }
+      // Unwrap: the children take the tag's place. replaceWith empties el.children, so take them first, then check each one.
+      if (!ELEMENTS.has(name)) { removed.push(`<${name}>`); const kids = [...el.children]; $(el).replaceWith($(el).contents()); walk(kids); continue; }
       if (name === "meta" && !["description"].includes(String(el.attribs.name ?? "").toLowerCase())) { removed.push("<meta>"); $(el).remove(); continue; }
       if (name === "iframe" && !embedAllowed(el.attribs.src ?? "")) { removed.push(`<iframe src="${el.attribs.src ?? ""}">`); $(el).remove(); continue; }
       const allowed = new Set([...(ATTRS[name] ?? []), ...GLOBAL_ATTRS]);

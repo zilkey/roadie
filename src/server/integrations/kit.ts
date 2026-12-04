@@ -39,6 +39,11 @@ export function kitClient(apiKey: string) {
     /** The signing secret is returned here and never again. */
     createWebhook: (w: { name: string; url: string; events: readonly string[] }) =>
       call<{ webhook_endpoint: { id: number; secret: string } }>("POST", "/webhook_endpoints", w).then((r) => r.webhook_endpoint),
-    deleteWebhook: (id: number) => call("DELETE", `/webhook_endpoints/${id}`),
+    /** Already gone is fine. */
+    deleteWebhook: (id: number) => call("DELETE", `/webhook_endpoints/${id}`).catch((e) => { if (!(e instanceof IntegrationError && e.status === 404)) throw e; }),
+    /** In any state, or null when Kit has no such address. */
+    findSubscriber: (email: string) => call<{ subscribers: KitSubscriber[] }>("GET", `/subscribers?status=all&email_address=${encodeURIComponent(email)}`).then((r) => r.subscribers[0] ?? null),
+    /** Kit keeps the record, as `cancelled`: it has no delete. */
+    unsubscribe: (id: number) => call("POST", `/subscribers/${id}/unsubscribe`, {}),
   };
 }

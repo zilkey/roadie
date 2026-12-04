@@ -15,6 +15,7 @@ import { toast } from "@/components/Toasts";
 import { recordPath } from "@/lib/navHistory";
 import { useFansBadge, useFansOn } from "@/lib/fans-client";
 import { DayOfBanner } from "@/components/DayOfBanner";
+import { SiteMessagesBanner } from "@/components/SiteMessagesBanner";
 import { ThemeChoice } from "@/components/Theme";
 
 function Icon({ d, size = 22 }: { d: string; size?: number }) {
@@ -239,6 +240,8 @@ function ShellFrame({ children }: { children: React.ReactNode }) {
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Today's shows and rehearsals, above both bars (#66) */}
         <DayOfBanner />
+        {/* A visitor wrote through the website and this admin hasn't looked yet */}
+        <SiteMessagesBanner />
         {/* Desktop top bar */}
         <header className="@container hidden h-[68px] shrink-0 items-center gap-4 border-b border-border bg-surface px-5 min-[900px]:flex" data-testid="topbar">
           {/* Logo, the nav, then the band and you on the right. The logo only when the bar has room to spare (with Roadie's panel open there often isn't) */}

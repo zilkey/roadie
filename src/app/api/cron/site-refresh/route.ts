@@ -18,5 +18,6 @@ export async function POST(req: Request) {
   const results = await refreshAll();
   const summary = { sites: results.length, ms: Date.now() - started, results };
   console.log(`site-refresh cron: ${JSON.stringify(summary)}`);
-  return Response.json(summary, { headers: { "cache-control": "no-store" } });
+  // A site that couldn't be refreshed fails the run (the workflow's curl uses --fail-with-body); the others were still done.
+  return Response.json(summary, { status: results.some((r) => r.error) ? 500 : 200, headers: { "cache-control": "no-store" } });
 }

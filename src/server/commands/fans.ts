@@ -13,8 +13,8 @@ import {
   artistShows, canSeeFans, citiesFor, countableShow, deleteFan, loadFans, requireFan, requireFanAdmin, showLabel, upsertFan,
 } from "../fans";
 import { geocodeCity, geocodeText } from "../geocode";
-import { getKit } from "../kit/connection";
-import { sendFanToKit } from "../kit/signup";
+import { getKit, kitFor } from "../kit/connection";
+import { needsKit, sendFanToKit } from "../kit/signup";
 import { dateInZone } from "@/lib/timezone";
 import { zoneOf } from "../zone";
 import { NO_CITY, cityLabel, fanCsv, haversineMiles, mergeCities, sameCity, type CityLike } from "@/lib/fans";
@@ -27,12 +27,13 @@ const iso = (v: unknown) => (v && typeof (v as { toDate?: () => Date }).toDate =
 const wasSent = (f: Doc) => !!f.sentAt;
 
 /** What an admin sees of a fan. Coordinates stay internal. */
-const present = (f: Doc) => ({
+const present = (f: Doc, kitOn = false) => ({
   id: f.id, email: f.email, firstName: f.firstName ?? null,
   cities: ((f.cities ?? []) as CityLike[]).map((c) => ({ city: c.city, ...(c.state ? { state: c.state } : {}) })),
   showIds: (f.showIds ?? []) as string[], source: f.source as string, addedAt: iso(f.createdAt), lastSeenAt: iso(f.lastSeenAt),
   sentAt: iso(f.sentAt),
   kit: f.kit ? { state: (f.kit.state ?? null) as string | null, error: (f.kit.error ?? null) as string | null } : null,
+  kitWaiting: kitOn && needsKit(f),
 });
 
 const cityInput = { city: z.string().trim().min(1).max(80), state: z.string().trim().max(40).optional() };
@@ -98,20 +99,41 @@ export const fansUpdate = defineCommand({
 
 export const fansRemove = defineCommand({
   name: "fans.remove", roles: [...ADMIN_ONLY], input: idInput,
-  description: "Delete a fan for good (admins only; hard delete, with their change history, e.g. when someone asks to be taken off). It can't be undone.",
+  description:
+    "Delete a fan for good (admins only; hard delete, with their change history, e.g. when someone asks to be taken off). It can't be undone. " +
+    "With Kit connected they are also unsubscribed in Kit. Returns {id, removed, kit}: kit is \"unsubscribed\", \"not_in_kit\", \"not_connected\", or \"still_subscribed\" " +
+    "(Kit couldn't be reached: say plainly that Kit still has the address and they must be unsubscribed in Kit), with kitNote to pass on.",
   async run(ctx, { id }) {
     await requireFanAdmin(ctx);
+    const fan = await db.get(ctx, "fans", id);
+    if (!fan) throw new AppError("not_found", "Fan not found", 404);
+    const kit = await unsubscribeInKit(ctx, fan);
     await deleteFan(ctx, id);
-    return { id, removed: true };
+    return { id, removed: true, ...kit };
   },
 });
+
+/** Removing a fan from Roadie must not leave Kit mailing them: unsubscribe there too, or say that Kit still has the address. */
+async function unsubscribeInKit(ctx: Ctx, fan: Doc): Promise<{ kit: "unsubscribed" | "not_in_kit" | "not_connected" | "still_subscribed"; kitNote?: string }> {
+  try {
+    const kit = await kitFor(ctx.artistId);
+    if (!kit) return { kit: "not_connected" };
+    const sub = await kit.client.findSubscriber(fan.email as string);
+    if (!sub) return { kit: "not_in_kit" };
+    if (sub.state !== "cancelled") await kit.client.unsubscribe(sub.id);
+    return { kit: "unsubscribed", kitNote: "Also unsubscribed in Kit. Kit keeps its own record of the address, marked unsubscribed." };
+  } catch (e) {
+    console.warn(JSON.stringify({ event: "kit.unsubscribeFailed", artistId: ctx.artistId, error: (e as Error).message.slice(0, 200) }));
+    return { kit: "still_subscribed", kitNote: `Removed from Roadie, but Kit couldn't be reached, so Kit still has ${fan.email} and may email them. Unsubscribe them in Kit.` };
+  }
+}
 
 // ---------- reading ----------
 
 export const fansList = defineCommand({
   name: "fans.list", roles: [...ADMIN_ONLY],
   description:
-    "List fans with their email, first name, cities, shows, source (list|paper), when they were added, sentAt (when they were sent to the band's email provider, else null) and kit (when the band has Kit connected: state active, inactive = hasn't confirmed, cancelled = unsubscribed, bounced or complained; error = the signup didn't reach Kit) (admins only; everyone else uses fans.counts). " +
+    "List fans with their email, first name, cities, shows, source (list|paper), when they were added, sentAt (when they were sent to the band's email provider, else null) and kit (when the band has Kit connected: state active, inactive = hasn't confirmed, cancelled = unsubscribed, bounced or complained; error = why the signup didn't reach Kit or wasn't added) and kitWaiting (true = a website signup still to be sent to Kit) (admins only; everyone else uses fans.counts). " +
     "Optional filters, ANDed: showId, city (\"Boise\" or \"Boise, ID\", any case), notSent. Newest first, up to limit (default 200); count is every match.",
   input: strict({
     showId: z.string().min(1).optional(), city: z.string().trim().min(1).optional(), notSent: z.boolean().optional(),
@@ -125,7 +147,8 @@ export const fansList = defineCommand({
       .filter((f) => !want || ((f.cities ?? []) as CityLike[]).some((c) => sameCity(c, want)))
       .filter((f) => !i.notSent || !wasSent(f))
       .sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0));
-    return { count: rows.length, fans: rows.slice(0, i.limit).map(present) };
+    const kitOn = !!(await getKit(ctx.artistId));
+    return { count: rows.length, fans: rows.slice(0, i.limit).map((f) => present(f, kitOn)) };
   },
 });
 
@@ -261,11 +284,11 @@ export const fansMarkSent = defineCommand({
 const RETRY_BATCH = 40;
 export const fansRetryKit = defineCommand({
   name: "fans.retryKit", roles: ["admin"], input: strict({}),
-  description: "Send again the website signups that didn't reach Kit (admins, person only). Returns {sent, failed, left}.",
+  description: "Send to Kit the website signups that didn't reach it: the ones Kit refused, and the ones whose try never finished (admins, person only). Returns {sent, failed, left}.",
   async run(ctx) {
     await requireFanAdmin(ctx);
     if (!(await getKit(ctx.artistId))) throw new AppError("invalid_input", "Kit isn't connected (Website › Forms).", 400);
-    const failed = (await loadFans(ctx)).filter((f) => f.kit?.error);
+    const failed = (await loadFans(ctx)).filter(needsKit);
     let sent = 0, again = 0;
     for (const f of failed.slice(0, RETRY_BATCH)) {
       const r = await sendFanToKit(ctx, f.id);

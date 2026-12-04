@@ -10,8 +10,14 @@ import { db } from "@/server/db";
 import { AppError } from "@/server/errors";
 import { resetFakeHosting, fakeServe } from "@/server/integrations/hosting";
 import { gmailClient } from "@/server/integrations/gmail";
-import { createSiteDoc, listMessages } from "@/server/sites/store";
-import { contact, subscribe, LIMITS } from "@/server/sites/forms";
+import { firestore } from "@/server/admin";
+import { USAGE } from "@/server/usage";
+import { createMessage, createSiteDoc, listMessages, refs, saveAsset } from "@/server/sites/store";
+import { contact, subscribe, sendingMailboxes, LIMITS } from "@/server/sites/forms";
+import { refreshSite } from "@/server/sites/refresh";
+import { fakeHostingState } from "@/server/integrations/hosting";
+import { signUrl } from "@/server/signedUrl";
+import { GET as image } from "@/app/api/sites/img/[artistId]/[sha]/route";
 import { POST } from "@/app/api/site-forms/[artistId]/[form]/route";
 import { isEligible } from "@/server/assistant/policy";
 import { resetEmulators, makeUser, makeArtist, TEST_ARTIST } from "./helpers";
@@ -37,6 +43,9 @@ const cmd = async (name: string, input: unknown, c: Ctx = ctx) => {
 const visitor = (o: Partial<{ origin: string | null; forwardedFor: string | null; now: Date }> = {}) => ({ origin: "https://ingrid.web.app", forwardedFor: null, ...o });
 const hello = { name: "Fan\r\nBcc: x@y.z", email: "fan@example.com", message: "Play our bar?" };
 const sent = async () => (await gmailClient().listMessages()).filter((m) => m.subject.startsWith("Website message"));
+
+const gmailFails = (body: object) => fetch(`${gmailUrl}/__fail`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+const dayDoc = (now = new Date()) => firestore().collection(USAGE).doc(`siteForms_${TEST_ARTIST}_${now.toISOString().slice(0, 10)}`);
 
 beforeEach(async () => {
   await resetEmulators();
@@ -69,23 +78,164 @@ test("a message is stored, emailed to the chosen address with Reply-To the visit
   assert.equal((await sent()).length, before + 1);
 });
 
-test("spam: a filled honeypot keeps nothing; many links are stored but not emailed; another origin is never redirected to", async () => {
+test("spam is kept, never emailed: a filled honeypot and a message full of links are both stored as spam", async () => {
   const before = (await sent()).length;
   assert.ok((await contact(TEST_ARTIST, { ...hello, website: "http://spam" }, visitor())).redirect);
-  assert.equal((await listMessages(TEST_ARTIST)).length, 0);
-  const r = await contact(TEST_ARTIST, { ...hello, message: "http://a http://b http://c http://d" }, visitor({ origin: "https://evil.example.com" }));
-  assert.equal(r.redirect, null);
-  assert.equal((await listMessages(TEST_ARTIST))[0].state, "spam");
+  await contact(TEST_ARTIST, { ...hello, message: "http://a http://b http://c http://d" }, visitor());
+  assert.deepEqual((await listMessages(TEST_ARTIST)).map((m) => m.state), ["spam", "spam"]);
   assert.equal((await sent()).length, before);
+  // spam is listed for the admin to read, and is not what the alert is about
+  assert.deepEqual(await cmd("site.forms.alert", {}), { new: 0, notEmailed: 0 });
+  await assert.rejects(cmd("site.forms.resend", { id: (await listMessages(TEST_ARTIST))[0].id }), /looks like spam/);
 });
 
-test("validation, the per-IP limit, and an unknown artist", async () => {
+test("the Origin: another site's page is refused, a missing or null one gets Roadie's own page, and nothing redirects off the site", async () => {
+  for (const send of [contact, subscribe]) {
+    await assert.rejects(send(TEST_ARTIST, { ...hello }, visitor({ origin: "https://evil.example.com" })), (e: AppError) => e.status === 403);
+    await assert.rejects(send(TEST_ARTIST, { ...hello }, visitor({ origin: "http://ingrid.web.app" })), (e: AppError) => e.status === 403);
+  }
+  assert.equal((await listMessages(TEST_ARTIST)).length, 0);
+  assert.equal((await contact(TEST_ARTIST, hello, visitor({ origin: null }))).redirect, null);
+  assert.equal((await contact(TEST_ARTIST, { ...hello, message: "again" }, visitor({ origin: "null" }))).redirect, null);
+  const mail = await sent();
+  // the email says where it came from only when that is one of the site's own hosts
+  assert.ok(mail.every((m) => !/Sent from/.test(m.body)));
+  await contact(TEST_ARTIST, { ...hello, message: "third" }, visitor());
+  assert.match((await sent()).find((m) => /third/.test(m.body))!.body, /Sent from https:\/\/ingrid\.web\.app/);
+});
+
+test("the custom domain is the published one: an unpublished site.json can't add a host", async () => {
+  await cmd("site.write", { path: "index.html", body: "<h1>Hi</h1><roadie-contact></roadie-contact>" });
+  await cmd("site.write", { path: "site.json", body: JSON.stringify({ title: "x", canonicalHost: "ingridavison.com" }) });
+  await cmd("site.publish", { site: "live" });
+  await cmd("site.write", { path: "site.json", body: JSON.stringify({ title: "x", canonicalHost: "evil.example.com" }) });
+  const r = await contact(TEST_ARTIST, hello, visitor({ origin: "https://www.ingridavison.com" }));
+  assert.equal(r.redirect, "https://www.ingridavison.com/message-sent");
+  assert.equal(r.home, "https://ingridavison.com/");
+  await assert.rejects(contact(TEST_ARTIST, { ...hello, message: "x" }, visitor({ origin: "https://evil.example.com" })), (e: AppError) => e.status === 403);
+});
+
+test("validation, and an unknown artist", async () => {
   await assert.rejects(contact(TEST_ARTIST, { ...hello, email: "nope" }, visitor()), (e: AppError) => e.status === 400);
   await assert.rejects(contact(TEST_ARTIST, { name: "x" }, visitor()), /Fill in every field/);
   await assert.rejects(contact("nobody", hello, visitor()), (e: AppError) => e.status === 404);
+});
+
+test("the per-visitor limit is counted per artist and form, in its own small doc", async () => {
+  await db.update(ctx, "artists", TEST_ARTIST, { features: { fans: true, sites: true } });
   const from = visitor({ forwardedFor: "9.9.9.9, 10.0.0.1" });
-  for (let i = 0; i < LIMITS.ipHour; i++) await contact(TEST_ARTIST, { ...hello, message: `n${i}` }, from);
+  for (let i = 0; i < LIMITS.contactIpHour; i++) await contact(TEST_ARTIST, { ...hello, message: `n${i}` }, from);
   await assert.rejects(contact(TEST_ARTIST, { ...hello, message: "one more" }, from), (e: AppError) => e.status === 429);
+  assert.equal((await listMessages(TEST_ARTIST)).length, LIMITS.contactIpHour, "nothing is read or stored past the limit");
+  // the same address can still sign up (a venue's wifi), up to the signup form's own, higher limit
+  for (let i = 0; i < LIMITS.contactIpHour + 1; i++) await subscribe(TEST_ARTIST, { email: `f${i}@example.com` }, from);
+  // another address isn't slowed, and another artist's counter is another doc
+  await contact(TEST_ARTIST, { ...hello, message: "someone else" }, visitor({ forwardedFor: "8.8.8.8, 10.0.0.1" }));
+  const ids = (await firestore().collection(USAGE).get()).docs.map((d) => d.id).filter((id) => id.startsWith("siteFormIp_"));
+  assert.equal(ids.length, 4, "an hour and a day doc for each of the two addresses");
+  assert.ok(ids.every((id) => id.startsWith(`siteFormIp_${TEST_ARTIST}_`)));
+  await assert.rejects(contact("another-artist", hello, from), (e: AppError) => e.status === 404, "another artist's form isn't limited by this one");
+});
+
+test("a message whose email fails is kept as failed; the visitor sending it again, or an admin's Resend, emails it", async () => {
+  await gmailFails({ status: 500 });
+  const before = (await sent()).length;
+  assert.ok((await contact(TEST_ARTIST, hello, visitor())).redirect, "the visitor isn't told about our mail trouble");
+  let [m] = await listMessages(TEST_ARTIST);
+  assert.equal(m.state, "failed");
+  assert.match(m.error!, /ingrid@example\.com/);
+  assert.deepEqual(await cmd("site.forms.alert", {}), { new: 1, notEmailed: 1 });
+  assert.equal((await cmd("site.forms", {})).messages[0].resend, true);
+  // the same message again while Gmail is still down: still one message, still failed
+  await contact(TEST_ARTIST, hello, visitor());
+  assert.deepEqual((await listMessages(TEST_ARTIST)).map((x) => x.state), ["failed"]);
+  await gmailFails({});
+  // the visitor tries once more: this time it goes
+  await contact(TEST_ARTIST, hello, visitor());
+  [m] = await listMessages(TEST_ARTIST);
+  assert.deepEqual([m.state, m.error, m.to], ["sent", undefined, "ingrid@example.com"]);
+  assert.equal((await sent()).length, before + 1);
+  await assert.rejects(cmd("site.forms.resend", { id: m.id }), /already emailed/);
+
+  // Resend, from Website › Forms
+  await gmailFails({ status: 500 });
+  await contact(TEST_ARTIST, { ...hello, message: "Second" }, visitor());
+  const failed = (await listMessages(TEST_ARTIST)).find((x) => x.state === "failed")!;
+  assert.equal((await cmd("site.forms.resend", { id: failed.id })).state, "failed");
+  await gmailFails({});
+  assert.deepEqual(await cmd("site.forms.resend", { id: failed.id }), { id: failed.id, state: "sent", to: "ingrid@example.com" });
+  assert.equal((await sent()).length, before + 2);
+});
+
+test("a send that was cut off (still pending a minute later) is sent by the next try; a fresh pending one is left alone", async () => {
+  const before = (await sent()).length;
+  const old = Date.now() - 5 * 60_000;
+  await createMessage(TEST_ARTIST, "a".repeat(40), { artistId: TEST_ARTIST, name: "Cut", email: "cut@example.com", message: "Off", at: old, state: "pending" });
+  await (await refs(TEST_ARTIST)).messages.doc("a".repeat(40)).update({ updatedAt: new Date(old) });
+  await createMessage(TEST_ARTIST, "b".repeat(40), { artistId: TEST_ARTIST, name: "Now", email: "now@example.com", message: "Sending", at: Date.now(), state: "pending" });
+  const rows = (await cmd("site.forms", {})).messages as { id: string; resend: boolean }[];
+  assert.deepEqual(rows.map((r) => [r.id[0], r.resend]), [["b", false], ["a", true]]);
+  assert.deepEqual(await cmd("site.forms.alert", {}), { new: 2, notEmailed: 1 });
+  await assert.rejects(cmd("site.forms.resend", { id: "b".repeat(40) }), /being sent now/);
+  assert.equal((await cmd("site.forms.resend", { id: "a".repeat(40) })).state, "sent");
+  assert.equal((await sent()).length, before + 1);
+});
+
+test("the email falls through to the next admin's mailbox, and a timed-out send is not tried twice", async () => {
+  await makeUser("jeff@example.com", "admin", { name: "Jeff" });
+  const [first, second] = await sendingMailboxes(TEST_ARTIST);
+  assert.ok(first && second);
+  await gmailFails({ from: first, status: 403 });
+  await contact(TEST_ARTIST, hello, visitor());
+  const [m] = await listMessages(TEST_ARTIST);
+  assert.deepEqual([m.state, m.to], ["sent", second]);
+  assert.equal((await sent()).at(-1)!.account, second);
+
+  // Gmail answers late: the message is marked not emailed, and the next mailbox isn't tried (the first send may still arrive)
+  const before = (await sent()).length;
+  const was = LIMITS.sendTimeoutMs;
+  LIMITS.sendTimeoutMs = 100;
+  try {
+    await gmailFails({ from: first, delayMs: 600 });
+    await contact(TEST_ARTIST, { ...hello, message: "Slow" }, visitor());
+    const slow = (await listMessages(TEST_ARTIST)).find((x) => x.message === "Slow")!;
+    assert.equal(slow.state, "failed");
+    assert.match(slow.error!, /took too long/);
+    await new Promise((r) => setTimeout(r, 800));
+    assert.deepEqual((await sent()).slice(before).map((x) => x.account), [first], "sent once, by the mailbox that was slow");
+  } finally { LIMITS.sendTimeoutMs = was; await gmailFails({}); }
+});
+
+test("the alert counts what this admin hasn't seen; opening Forms clears it, for them only", async () => {
+  const jeff = await makeUser("jeff@example.com", "admin", { name: "Jeff" });
+  const jeffCtx: Ctx = { ...ctx, uid: jeff.uid };
+  const member = await makeUser("m@example.com", "member");
+  await contact(TEST_ARTIST, hello, visitor());
+  assert.deepEqual(await cmd("site.forms.alert", {}), { new: 1, notEmailed: 0 });
+  assert.deepEqual(await cmd("site.forms.seen", {}), { seen: true });
+  assert.deepEqual(await cmd("site.forms.alert", {}), { new: 0, notEmailed: 0 });
+  assert.deepEqual(await cmd("site.forms.alert", {}, jeffCtx), { new: 1, notEmailed: 0 });
+  await new Promise((r) => setTimeout(r, 5));
+  await contact(TEST_ARTIST, { ...hello, message: "Another" }, visitor());
+  assert.deepEqual(await cmd("site.forms.alert", {}), { new: 1, notEmailed: 0 });
+  await assert.rejects(cmd("site.forms.alert", {}, { ...ctx, uid: member.uid, role: "member" }), (e: AppError) => e.status === 403);
+});
+
+test("the day's caps: past the email cap a message is kept and not emailed; past the flood guard it is still kept, and the visitor is told", async () => {
+  const before = (await sent()).length;
+  await dayDoc().set({ emails: LIMITS.emailsDay }, { merge: true });
+  assert.ok((await contact(TEST_ARTIST, hello, visitor())).redirect);
+  let rows = await listMessages(TEST_ARTIST);
+  assert.equal(rows[0].state, "failed");
+  assert.match(rows[0].error!, /not emailed/);
+  await dayDoc().set({ stored: LIMITS.storedDay }, { merge: true });
+  await assert.rejects(contact(TEST_ARTIST, { ...hello, message: "Flood" }, visitor()), (e: AppError) => e.status === 429);
+  rows = await listMessages(TEST_ARTIST);
+  assert.equal(rows.length, 2, "kept all the same");
+  assert.ok(rows.every((m) => m.state === "failed"));
+  assert.equal((await sent()).length, before);
+  // an admin can still send them
+  assert.equal((await cmd("site.forms.resend", { id: rows[0].id })).state, "sent");
 });
 
 test("signup without a provider: only when the fan list is on; the address lands on it with consent", async () => {
@@ -97,6 +247,26 @@ test("signup without a provider: only when the fan list is on; the address lands
   assert.equal(fan.email, "a@example.com");
   assert.match(fan.consent.text, /Get emails from Ingrid Avison/);
   assert.equal(fan.consent.page, "https://ingrid.web.app");
+  assert.equal((await cmd("fans.list", {})).fans[0].kitWaiting, false, "no Kit connected: nothing is waiting for it");
+});
+
+test("the staging site's forms: a signup there is a try-out that saves nothing; a contact message is real", async () => {
+  await db.update(ctx, "artists", TEST_ARTIST, { features: { fans: true, sites: true } });
+  const staging = visitor({ origin: "https://ingrid-staging.web.app" });
+  assert.equal((await subscribe(TEST_ARTIST, { email: "a@example.com" }, staging)).redirect, "https://ingrid-staging.web.app/subscribed");
+  assert.equal((await db.list(ctx, "fans")).length, 0);
+  await assert.rejects(subscribe(TEST_ARTIST, { email: "nope" }, staging), (e: AppError) => e.status === 400, "it still checks what was typed");
+  assert.equal((await contact(TEST_ARTIST, hello, staging)).redirect, "https://ingrid-staging.web.app/message-sent");
+  assert.equal((await listMessages(TEST_ARTIST))[0].state, "sent");
+});
+
+test("a signup past the day's Kit allowance is still saved to Fans; only past the flood guard is it refused", async () => {
+  await db.update(ctx, "artists", TEST_ARTIST, { features: { fans: true, sites: true } });
+  await dayDoc().set({ signups: LIMITS.kitDay }, { merge: true });
+  assert.ok((await subscribe(TEST_ARTIST, { email: "late@example.com" }, visitor())).redirect);
+  assert.deepEqual((await db.list(ctx, "fans")).map((f) => f.email), ["late@example.com"]);
+  await dayDoc().set({ signups: LIMITS.storedDay }, { merge: true });
+  await assert.rejects(subscribe(TEST_ARTIST, { email: "flood@example.com" }, visitor()), (e: AppError) => e.status === 429);
 });
 
 test("the route takes a plain form post: 303 back to the site, an error page otherwise", async () => {
@@ -111,6 +281,35 @@ test("the route takes a plain form post: 303 back to the site, an error page oth
   assert.match(await bad.text(), /Fill in every field/);
   assert.equal((await post("{}", { "content-type": "application/json" })).status, 415);
   assert.equal((await post("a=1", {}, "nope")).status, 404);
+  assert.equal((await post("a=1", { origin: "https://evil.example.com" })).status, 403);
+  // too large: by its Content-Length, and by what actually arrives when the header is missing or wrong
+  const big = `message=${"x".repeat(70_000)}`;
+  assert.equal((await post(big)).status, 413);
+  const stream = new ReadableStream({ start(c) { for (let i = 0; i < 70; i++) c.enqueue(new TextEncoder().encode("x".repeat(1000))); c.close(); } });
+  const lying = await POST(new Request(`http://x/api/site-forms/${TEST_ARTIST}/contact`, { method: "POST", body: stream, duplex: "half", headers: { "content-type": "application/x-www-form-urlencoded", "content-length": "10" } } as RequestInit),
+    { params: Promise.resolve({ artistId: TEST_ARTIST, form: "contact" }) });
+  assert.equal(lying.status, 413);
+  // a 5,000-character message in a script that takes 3 bytes a character, form-encoded, still fits
+  const long = await post(new URLSearchParams({ ...hello, message: "あ".repeat(5000) }).toString());
+  assert.equal(long.status, 303);
+});
+
+test("a refresh that fails is recorded on the site and reported, so the cron run goes red", async () => {
+  await cmd("site.write", { path: "index.html", body: "<h1>Hi</h1><roadie-shows></roadie-shows>" });
+  await cmd("site.publish", { site: "live" });
+  await db.update(ctx, "artists", TEST_ARTIST, { publicName: "Ingrid A." });
+  fakeHostingState().failNext.release = "Hosting is down";
+  const r = await refreshSite(TEST_ARTIST);
+  assert.match(r.error ?? "", /Hosting is down/);
+  assert.match((await cmd("site.status", {})).lastError, /refresh failed.*Hosting is down/);
+});
+
+test("a website image is served sandboxed: an SVG opened on its own can't run script", async () => {
+  const sha = await saveAsset(TEST_ARTIST, Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>"), "image/svg+xml", "a.svg", ctx.uid, ctx.runId);
+  const res = await image(new Request(`http://x/api/sites/img/${TEST_ARTIST}/${sha}?${new URLSearchParams(signUrl("siteImg", TEST_ARTIST, sha, "0"))}`), { params: Promise.resolve({ artistId: TEST_ARTIST, sha }) });
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-security-policy")!, /sandbox/);
+  assert.equal(res.headers.get("x-content-type-options"), "nosniff");
 });
 
 test("published: the page's form posts to this artist, and form-action allows the app", async () => {
@@ -118,9 +317,12 @@ test("published: the page's form posts to this artist, and form-action allows th
   await cmd("site.publish", { site: "live" });
   assert.match((await fakeServe("ingrid", "/"))!, new RegExp(`/api/site-forms/${TEST_ARTIST}/contact`));
   assert.match((await fakeServe("ingrid", "/message-sent"))!, /Message sent/);
+  assert.ok(!(await fakeServe("ingrid", "/check-email")), "no signup form, no signup pages");
 });
 
 test("Roadie and MCP never see the forms or the messages", () => {
-  assert.equal(isEligible("site.forms", "admin"), false);
-  assert.equal(registry["site.forms"].roles.includes("mcp"), false);
+  for (const n of ["site.forms", "site.forms.resend", "site.forms.alert", "site.forms.seen"]) {
+    assert.equal(isEligible(n, "admin"), false, n);
+    assert.deepEqual(registry[n].roles, ["admin"], n);
+  }
 });

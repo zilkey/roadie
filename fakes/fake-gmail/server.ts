@@ -7,7 +7,7 @@ export interface GMessage {
   /** Only on search results: a draft, or scheduled (see GET /messages). */ unsent?: "draft" | "scheduled";
 }
 export interface GDraft { id: string; account: string; to: string[]; cc: string[]; subject: string; body: string; html?: string; threadId?: string; date: string; messageId?: string; /** Gmail's Schedule send: out of Drafts, waiting to go. */ scheduled?: boolean; /** When a scheduled draft goes. */ sendAt?: string }
-export interface GmailState { seq: number; messages: GMessage[]; drafts: GDraft[]; /** Gmail signature (HTML) per account, set with PUT /settings/signature. */ signatures?: Record<string, string> }
+export interface GmailState { seq: number; messages: GMessage[]; drafts: GDraft[]; /** Gmail signature (HTML) per account, set with PUT /settings/signature. */ signatures?: Record<string, string>; /** Test setup (POST /__fail): sends from this account (every account when none is named) fail, or answer late. */ fail?: { from?: string; status?: number; delayMs?: number } | null }
 
 const list = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : v ? [String(v)] : []);
 const threadsOf = (s: GmailState, account?: string) => {
@@ -24,8 +24,14 @@ const unsentMessage = (d: GDraft): GMessage => ({
 });
 
 const routes: Route<GmailState>[] = [
-  ["POST", "/messages/send", ({ body }, s) => {
+  // Test setup: POST /__fail {from?, status?, delayMs?} makes sends fail (or answer late) until {} clears it.
+  ["POST", "/__fail", ({ body }, s) => { s.fail = body.status || body.delayMs ? { from: body.from, status: body.status ? Number(body.status) : undefined, delayMs: body.delayMs ? Number(body.delayMs) : undefined } : null; return {}; }],
+  ["POST", "/messages/send", async ({ body }, s) => {
     required(body, "from", "to", "subject");
+    if (s.fail && (!s.fail.from || s.fail.from === body.from)) {
+      if (s.fail.delayMs) await new Promise((r) => setTimeout(r, s.fail!.delayMs));
+      if (s.fail.status) return { status: s.fail.status, json: { error: { code: s.fail.status, message: "Injected failure" } } };
+    }
     const to = list(body.to);
     if (!to.length) return { status: 400, json: { error: { code: 400, message: "Missing field: to" } } };
     const id = `m${++s.seq}`;
