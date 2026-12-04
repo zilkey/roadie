@@ -40,7 +40,7 @@ const WORDS: [RegExp, string][] = [
   [/\bcampaigns?\b/, "campaigns"],
   [/\bpitch(?:es)? status(?:es)?\b|\bstatus(?:es)? (?:of|on) (?:a )?pitch|\b(?:pitched|declined)\b/, "pitchStatuses"],
   [/\bshared\b|\bevery band\b|\bother bands\b/, "venueSharing"],
-  [/\bfans?\b|\bmailing list\b|\bemail list\b|\bbandzoogle\b/, "fans"],
+  [/\bfans?\b|\bmailing list\b|\bemail list\b/, "fans"],
   [/\bsetlist templates?\b/, "setlistTemplates"],
   [/\bchecklists?\b|\bto-?dos?\b/, "checklists"],
   [/\bcustom fields?\b/, "customFields"],

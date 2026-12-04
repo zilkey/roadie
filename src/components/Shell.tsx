@@ -21,9 +21,9 @@ function Icon({ d, size = 22 }: { d: string; size?: number }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={d} /></svg>;
 }
 
-/** The Fans item's count of fans not yet in Bandzoogle; nothing at 0. */
+/** The Fans item's count of fans not yet sent to the email provider; nothing at 0. */
 function Badge({ n, testid }: { n?: number; testid: string }) {
-  return n ? <span className="ml-1.5 inline-grid min-w-5 place-items-center rounded-full bg-[var(--accent)] px-1.5 text-xs font-bold leading-5 text-[var(--on-accent)]" data-testid={testid} aria-label={`${n} not in Bandzoogle yet`}>{n}</span> : null;
+  return n ? <span className="ml-1.5 inline-grid min-w-5 place-items-center rounded-full bg-[var(--accent)] px-1.5 text-xs font-bold leading-5 text-[var(--on-accent)]" data-testid={testid} aria-label={`${n} not sent yet`}>{n}</span> : null;
 }
 
 /** The artist-settings sections (artist-relative), named as in the settings sub-nav. the band setup card, the phone title and `useOn` read this. */

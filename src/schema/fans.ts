@@ -20,7 +20,7 @@ export const Fan = entity({
   firstName: z.string().max(60).optional(),
   /** The US zip code they gave on the public page, the latest one. Their town (cities) is looked up from it. */
   zip: z.string().regex(/^\d{5}$/).optional(),
-  /** Every place they signed up from, oldest first; the last one is the most recent (it names their Bandzoogle group). */
+  /** Every place they signed up from, oldest first; the last one is the most recent */
   cities: z.array(FanCity),
   /** Every show they signed up at. */
   showIds: z.array(id),
@@ -29,8 +29,8 @@ export const Fan = entity({
   /** What they agreed to, set on their FIRST join through the public page only. Paper signups have none. */
   consent: z.strictObject({ text: z.string(), at: z.string(), page: z.string().max(300) }).optional(),
   lastSeenAt: ts,
-  /** Stamped by fans.markSynced once the address is in Bandzoogle: never offered again. */
-  bandzoogle: z.strictObject({ addedAt: ts, group: z.string() }).optional(),
+  /** Set by fans.markSent once the address is in the band's email provider: never offered for export again. */
+  sentAt: ts.optional(),
 });
 export const FanInput = Fan.omit(serverMask);
 export type Fan = z.infer<typeof Fan>;

@@ -433,9 +433,9 @@ Roadie never stores, sends to or exports the provider's list.
     page.
 - **Roadie's own fan signups.** The show signup page (`/f/[slug]`) and paper sheets still write `fans/{id}`
   (`src/server/fans.ts`).
-  - Today an admin copies them to Bandzoogle with `fans.forBandzoogle` / `fans.markSynced`
+  - An admin moves them to the provider as a CSV with `fans.forExport` / `fans.markSent`
     (`src/server/commands/fans.ts`).
-  - Once an adapter exists, new signups go to the provider instead, and the Bandzoogle step retires. Until then, `fans`
+  - Once an adapter exists, new signups go to the provider instead, and the export step retires. Until then, `fans`
     is unchanged.
   - Whether `fans` stays as an inbox is a later decision. It doesn't block hosting.
 - **Ingrid's subscribers** are exported from Bandzoogle and imported with the provider's own importer, keeping consent

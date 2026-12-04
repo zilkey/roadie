@@ -4,7 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { useArtist, useArtistRouter as useRouter } from "@/lib/artist";
 import { useFanCounts, useFanList, useFansOn } from "@/lib/fans-client";
 import { AddFan } from "./AddFan";
-import { BandzoogleDialog } from "./BandzoogleDialog";
+import { ExportDialog } from "./ExportDialog";
 import { FanList } from "./FanList";
 
 function Tile({ label, value, testid, note }: { label: string; value: number | string; testid: string; note?: string }) {
@@ -34,7 +34,7 @@ function Bars({ rows, testid, empty }: { rows: { key: string; label: string; cou
   );
 }
 
-/** The Fan Page's Fans tab (story 31): counts for everyone in the band; for admins also the list, "Add a fan" and "Send to Bandzoogle". */
+/** The Fan Page's Fans tab (story 31): counts for everyone in the band; for admins also the list, "Add a fan" and "Export new fans". */
 export function FansTab() {
   const artist = useArtist();
   const admin = artist.role === "admin";
@@ -45,10 +45,10 @@ export function FansTab() {
   const fans = useFanList(admin);
   const [adding, setAdding] = useState(false);
   const openAdd = useCallback(() => setAdding(true), []);
-  const [bz, setBz] = useState(false);
-  // The show page's banner links here with ?bandzoogle=1.
-  useEffect(() => { if (admin && sp.get("bandzoogle") === "1") setBz(true); }, [admin, sp]);
-  const closeBz = () => { setBz(false); if (sp.get("bandzoogle")) router.replace("/fans?tab=fans"); };
+  const [exporting, setExporting] = useState(false);
+  // The show page's banner links here with ?export=1.
+  useEffect(() => { if (admin && sp.get("export") === "1") setExporting(true); }, [admin, sp]);
+  const closeExport = () => { setExporting(false); if (sp.get("export")) router.replace("/fans?tab=fans"); };
 
   const showLabels = useMemo(() => new Map((counts?.byShow ?? []).map((s) => [s.showId, s.label])), [counts]);
   if (!artist.doc) return null;
@@ -66,7 +66,7 @@ export function FansTab() {
       {admin ? (
         <div className="flex flex-wrap gap-2">
           <button type="button" className="btn outline" onClick={() => setAdding((a) => !a)} data-testid="fan-add">+ New fan</button>
-          <button type="button" className="btn acc" onClick={() => setBz(true)} data-testid="bandzoogle-open">Send to Bandzoogle{counts ? ` · ${counts.notInBandzoogle}` : ""}</button>
+          <button type="button" className="btn acc" onClick={() => setExporting(true)} data-testid="fan-export-open">Export new fans{counts ? ` · ${counts.notSent}` : ""}</button>
         </div>
       ) : <p className="s">Counts only. Admins see the addresses.</p>}
       {admin && <AddFan open={adding} onOpen={openAdd} onClose={() => setAdding(false)} />}
@@ -76,7 +76,7 @@ export function FansTab() {
             <Tile label="Fans" value={counts.total} testid="fans-total" />
             <Tile label="Cities" value={cities.filter((c) => c.key !== "No city").length} testid="fans-cities" />
             <Tile label="Signups per show" value={perShow} testid="fans-per-show" />
-            <Tile label="Not in Bandzoogle yet" value={counts.notInBandzoogle} testid="fans-not-synced" />
+            <Tile label="Not sent yet" value={counts.notSent} testid="fans-not-sent" />
           </div>
           <section className="grid gap-2"><h2 className="text-lg font-bold">By city</h2>
             <Bars rows={cities} testid="fans-by-city" empty="No fans yet." /></section>
@@ -85,7 +85,7 @@ export function FansTab() {
         </>
       )}
       {admin && fans && <section className="grid gap-2"><h2 className="text-lg font-bold">Everyone on the list</h2><FanList fans={fans} showLabels={showLabels} /></section>}
-      {admin && <BandzoogleDialog open={bz} onClose={closeBz} />}
+      {admin && <ExportDialog open={exporting} onClose={closeExport} />}
     </div>
   );
 }

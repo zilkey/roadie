@@ -320,10 +320,10 @@ async function main() {
   });
   await create("showDeals", { contactIds: [wren], deal: "guarantee", paidAttendance: 112 }, playedShow);
 
-  // --- fans (the email list): one already in Bandzoogle, two not, one with no city ---
+  // --- fans (the email list): one already sent to the email provider, two not, one with no city ---
   const fan = (email: string, extra: Record<string, unknown>) =>
     create("fans", { artistId: artist, email, cities: [], showIds: [], source: "list", lastSeenAt: new Date(), ...extra }, fanId(artist, email));
-  await fan("ann@example.com", { firstName: "Ann", cities: [{ city: "Boulder", state: "CO" }], showIds: [playedShow], bandzoogle: { addedAt: new Date(), group: "Boulder, CO" } });
+  await fan("ann@example.com", { firstName: "Ann", cities: [{ city: "Boulder", state: "CO" }], showIds: [playedShow], sentAt: new Date() });
   await fan("bo@example.com", { firstName: "Bo", cities: [{ city: "Boulder", state: "CO" }], showIds: [playedShow] });
   await fan("cy@example.com", { firstName: "Cy", cities: [{ city: "Denver", state: "CO" }], showIds: [hiShow], source: "paper" });
   await fan("dee@example.com", {});

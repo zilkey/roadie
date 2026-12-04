@@ -24,7 +24,7 @@ export const I = {
   up: "M6 15l6-6 6 6",
 };
 
-export type NavItem = { key: "calendar" | SectionId; href: string; label: string; icon: string; /** A count badge (the Fans item: fans not yet in Bandzoogle). Set by the shell, never by navFor. */ badge?: number };
+export type NavItem = { key: "calendar" | SectionId; href: string; label: string; icon: string; /** A count badge (the Fans item: fans not yet sent to the email provider). Set by the shell, never by navFor. */ badge?: number };
 
 /**
  * Every section this role can open, Calendar first, the rest in the person's own order. Fans is there only when the artist has

@@ -50,7 +50,7 @@ export function FanList({ fans, showLabels }: { fans: FanRow[]; showLabels: Map<
   return (
     <div className="card flush" data-testid="fan-list">
       <table className="people-table">
-        <thead><tr><th>Email</th><th>First name</th><th>Cities</th><th>Shows</th><th>Source</th><th>In Bandzoogle</th><th className="act"><span className="sr-only">Delete</span></th></tr></thead>
+        <thead><tr><th>Email</th><th>First name</th><th>Cities</th><th>Shows</th><th>Source</th><th>Sent</th><th className="act"><span className="sr-only">Delete</span></th></tr></thead>
         <tbody>
           {fans.map((f) => (
             <tr key={f.id} data-testid="fan-row" data-email={f.email}>
@@ -59,7 +59,7 @@ export function FanList({ fans, showLabels }: { fans: FanRow[]; showLabels: Map<
               <td data-testid="fan-cities">{f.cities.map(cityLabel).join(" · ") || <span className="s">No city</span>}</td>
               <td className="s">{f.showIds.map((s) => showLabels.get(s) ?? "Deleted show").join(" · ") || "—"}</td>
               <td><span className="chip">{f.source === "paper" ? "Paper" : "Online"}</span></td>
-              <td data-testid="fan-bandzoogle">{f.bandzoogle ? dateOf(f.bandzoogle.addedAt) : <span className="s">Not yet</span>}</td>
+              <td data-testid="fan-sent">{f.sentAt ? dateOf(f.sentAt) : <span className="s">Not yet</span>}</td>
               <td className="act"><button type="button" className="btn outline danger sm" aria-label={`Delete ${f.email}`} data-testid="fan-delete" onClick={() => { setError(null); setGone(f); }}>Delete</button></td>
             </tr>
           ))}

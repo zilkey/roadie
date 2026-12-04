@@ -1,7 +1,7 @@
 /** Pure fan-list logic shared by the server and (later) the pages: city labels, merging, distance. No server or browser imports. */
 
 export const DEFAULT_LIST_WORDING = "Email me about shows and new music. You can unsubscribe at any time.";
-/** The group name for fans with no city (Bandzoogle, Answer 10). */
+/** The group name for fans with no city (counts by city). */
 export const NO_CITY = "No city";
 
 export interface CityLike { city: string; state?: string; lat?: number; lng?: number }
@@ -41,8 +41,14 @@ export function mergeCities(existing: CityLike[], incoming: CityLike[]): CityLik
   return out;
 }
 
-/** The Bandzoogle group of a fan: their most recent city as "City, ST", or "No city". */
-export const groupOf = (cities: CityLike[]) => (cities.length ? cityLabel(cities[cities.length - 1]) : NO_CITY);
+/** A CSV field: quoted when it has to be. A leading =, +, - or @ is dropped, so a spreadsheet never reads a signup as a formula. */
+const csvField = (v: string) => {
+  const t = v.replace(/^[\s=+\-@]+/, "").trim();
+  return /[",\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+};
+/** The export an email provider imports (Kit's column names): email_address,first_name. Addresses are left as they are. */
+export const fanCsv = (fans: { email: string; firstName?: string }[]) =>
+  ["email_address,first_name", ...fans.map((f) => `${f.email},${csvField(f.firstName ?? "")}`)].join("\n");
 
 const R_MILES = 3958.8;
 export function haversineMiles(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {

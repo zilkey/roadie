@@ -7,19 +7,19 @@ import { runCommand } from "./commands";
 /** Result shapes of the fans.* commands (src/server/commands/fans.ts). */
 export interface FanRow {
   id: string; email: string; firstName: string | null; cities: { city: string; state?: string }[]; showIds: string[];
-  source: "list" | "paper"; addedAt: string | null; lastSeenAt: string | null; bandzoogle: { addedAt: string | null; group: string } | null;
+  source: "list" | "paper"; addedAt: string | null; lastSeenAt: string | null; sentAt: string | null;
 }
 export interface FanCounts {
-  total: number; byCity: Record<string, number>; byShow: { showId: string; label: string; count: number }[]; notInBandzoogle: number;
+  total: number; byCity: Record<string, number>; byShow: { showId: string; label: string; count: number }[]; notSent: number;
 }
-export interface BandzoogleGroup { group: string; count: number; ids: string[]; emails: string[]; csv: string }
+export interface FanExport { total: number; ids: string[]; csv: string }
 
 /** Is the fans module on for the open artist? (`features.fans` on the artist document; missing = off.) */
 export function useFansOn(): boolean {
   return !!useMaybeArtist()?.doc?.features?.fans;
 }
 
-/** Anything that changes who is on the list or in Bandzoogle says so, and the nav badge and the show banners reload. */
+/** Anything that changes who is on the list or who has been sent says so, and the nav badge and the show banners reload. */
 export const FANS_CHANGED = "fans:changed";
 export const announceFansChanged = () => window.dispatchEvent(new Event(FANS_CHANGED));
 
@@ -40,18 +40,18 @@ function useFansRead<T>(name: string, input: unknown, enabled: boolean, pick: (r
   return v;
 }
 
-/** Fans not yet in Bandzoogle, for the nav badge (admins only). 0 while loading, off, or for members. */
+/** Fans not yet sent to the email provider, for the nav badge (admins only). 0 while loading, off, or for members. */
 export function useFansBadge(): number {
   const artist = useMaybeArtist();
   const on = useFansOn() && artist?.role === "admin";
-  return useFansRead<number>("fans.newSince", {}, on, (r: { notInBandzoogle: number }) => r.notInBandzoogle, 0);
+  return useFansRead<number>("fans.newSince", {}, on, (r: { notSent: number }) => r.notSent, 0);
 }
 
 /** Fans from one show, for the show page's banner. null until known; shown to members as a count too. */
-export function useShowFans(showId: string): { label: string; added: number; notInBandzoogle: number } | null {
+export function useShowFans(showId: string): { label: string; added: number; notSent: number } | null {
   const on = useFansOn();
-  return useFansRead<{ label: string; added: number; notInBandzoogle: number } | null>(
-    "fans.newSince", { showId }, on, (r: { label: string; added: number; notInBandzoogle: number }) => r, null);
+  return useFansRead<{ label: string; added: number; notSent: number } | null>(
+    "fans.newSince", { showId }, on, (r: { label: string; added: number; notSent: number }) => r, null);
 }
 
 /** Counts by city and show: everyone in the band may read these. */

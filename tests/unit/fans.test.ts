@@ -2,16 +2,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { SignupBody, fanId } from "@/server/fans";
-import { groupOf, haversineMiles, mergeCities, parseCity } from "@/lib/fans";
+import { fanCsv, haversineMiles, mergeCities, parseCity } from "@/lib/fans";
 
-test("pure: cities merge case-insensitively, the latest moves last, groups are City, ST", () => {
+test("pure: cities merge case-insensitively, the latest moves last", () => {
   const m = mergeCities([{ city: "Denver", state: "CO", lat: 1, lng: 2 }, { city: "Boise", state: "ID" }], [{ city: "denver" }, { city: "Salt Lake City", state: "UT" }]);
   assert.deepEqual(m.map((c) => c.city), ["Boise", "Denver", "Salt Lake City"]);
   assert.deepEqual(m[1], { city: "Denver", state: "CO", lat: 1, lng: 2 });
-  assert.equal(groupOf(m), "Salt Lake City, UT");
-  assert.equal(groupOf([]), "No city");
-  assert.equal(groupOf([{ city: "Moab" }]), "Moab");
   assert.ok(Math.abs(haversineMiles({ lat: 39.74, lng: -104.99 }, { lat: 40.015, lng: -105.27 }) - 25) < 4);
+});
+
+test("fanCsv: email_address,first_name; quotes when needed, never a leading formula character", () => {
+  assert.equal(fanCsv([{ email: "a@x.com" }, { email: "b@x.com", firstName: "Lee, Jr" }, { email: "c@x.com", firstName: "=SUM(A1)" }]),
+    'email_address,first_name\na@x.com,\nb@x.com,"Lee, Jr"\nc@x.com,SUM(A1)');
 });
 
 test("fanId is stable per artist and lowercased email", () => {

@@ -225,7 +225,7 @@ test("signup at a house show with no times (assumed 19:00): city only, no state"
 
 test("roles: members and AI non-admins get counts only; admins get everything", async () => {
   await cmd("fans.add", { email: "one@example.com", city: "Denver, CO" });
-  for (const n of ["add", "update", "remove", "list", "forBandzoogle", "markSynced"]) assert.ok(!registry[`fans.${n}`].roles.includes("member"), n);
+  for (const n of ["add", "update", "remove", "list", "forExport", "markSent"]) assert.ok(!registry[`fans.${n}`].roles.includes("member"), n);
   for (const n of ["counts", "near", "newSince"]) assert.ok(registry[`fans.${n}`].roles.includes("member"), n);
   // Through the dispatcher a member is refused the admin commands outright.
   await refused(execute(mctx, "fans.list", {}));
@@ -233,8 +233,8 @@ test("roles: members and AI non-admins get counts only; admins get everything", 
   // MCP is the same for a person who is not an admin of the artist: read the role, not the transport.
   await refused(cmd("fans.list", {}, aictx));
   await refused(cmd("fans.add", { email: "x@example.com" }, aictx));
-  await refused(cmd("fans.forBandzoogle", {}, aictx));
-  await refused(cmd("fans.markSynced", { group: "Denver, CO" }, aictx));
+  await refused(cmd("fans.forExport", {}, aictx));
+  await refused(cmd("fans.markSent", { ids: ["x"] }, aictx));
   await refused(cmd("fans.remove", { id: fanId(TEST_ARTIST, "one@example.com") }, aictx));
   for (const c of [mctx, aictx]) {
     const counts = await cmd("fans.counts", {}, c);
@@ -291,13 +291,13 @@ test("fans.counts: totals by city and show, no addresses; fans.list filters", as
   assert.equal(c.total, 3);
   assert.deepEqual(c.byCity, { "Boulder, CO": 1, "Denver, CO": 1, "No city": 1 });
   assert.deepEqual(c.byShow.map((s: any) => [s.showId, s.label, s.count]), [[showId, "Deep End · Denver · 2026-11-14", 1]]);
-  assert.equal(c.notInBandzoogle, 3);
+  assert.equal(c.notSent, 3);
   assert.equal(c.newSince, 3);
   assert.equal((await cmd("fans.counts", { since: "2999-01-01" })).newSince, 0);
 
   assert.deepEqual((await cmd("fans.list", { showId })).fans.map((f: any) => f.email), ["a@example.com"]);
   assert.deepEqual((await cmd("fans.list", { city: "boulder" })).fans.map((f: any) => f.email), ["b@example.com"]);
-  assert.equal((await cmd("fans.list", { notInBandzoogle: true })).count, 3);
+  assert.equal((await cmd("fans.list", { notSent: true })).count, 3);
 });
 
 test("fans.near: haversine over geocoded cities, nearest first, venue and place and lat/lng centers", async () => {
@@ -321,44 +321,38 @@ test("fans.near: haversine over geocoded cities, nearest first, venue and place 
   await assert.rejects(registry["fans.near"].input.parseAsync({ lat: 1 }));
 });
 
-test("fans.newSince counts the fans a show added that aren't in Bandzoogle yet", async () => {
+test("fans.newSince counts the fans a show added that haven't been sent yet", async () => {
   await signup("nora-quill-band", SignupBody.parse({ email: "a@example.com", page: "/f/x" }), DURING);
   await signup("nora-quill-band", SignupBody.parse({ email: "b@example.com", page: "/f/x" }), DURING);
   await signup("nora-quill-band", SignupBody.parse({ email: "c@example.com", zip: "80302", page: "/f/x" }), NEVER);
-  assert.deepEqual(await cmd("fans.newSince", { showId }, mctx), { showId, label: "Deep End · Denver", date: "2026-11-14", added: 2, notInBandzoogle: 2, totalNotInBandzoogle: 3 });
-  await cmd("fans.markSynced", { ids: [fanId(TEST_ARTIST, "a@example.com")] });
+  assert.deepEqual(await cmd("fans.newSince", { showId }, mctx), { showId, label: "Deep End · Denver", date: "2026-11-14", added: 2, notSent: 2, totalNotSent: 3 });
+  await cmd("fans.markSent", { ids: [fanId(TEST_ARTIST, "a@example.com")] });
   const n = await cmd("fans.newSince", { showId });
-  assert.equal(n.added, 2); assert.equal(n.notInBandzoogle, 1); assert.equal(n.totalNotInBandzoogle, 2);
-  assert.deepEqual(await cmd("fans.newSince", {}), { notInBandzoogle: 2 });
+  assert.equal(n.added, 2); assert.equal(n.notSent, 1); assert.equal(n.totalNotSent, 2);
+  assert.deepEqual(await cmd("fans.newSince", {}), { notSent: 2 });
 });
 
-// ---------- Bandzoogle ----------
+// ---------- export ----------
 
-test("fans.forBandzoogle groups by the most recent city; fans.markSynced stamps once and never offers again", async () => {
-  await cmd("fans.add", { email: "d1@example.com", city: "Denver", state: "CO" });
-  await cmd("fans.add", { email: "d2@example.com", city: "denver, co" });
-  await cmd("fans.add", { email: "b1@example.com", city: "Boise, ID" });
+test("fans.forExport gives the unsent fans as a CSV; fans.markSent stamps once and never offers them again", async () => {
+  await cmd("fans.add", { email: "d1@example.com", firstName: "Dana", city: "Denver, CO" });
+  await cmd("fans.add", { email: "b1@example.com", firstName: 'Bo "B", Jr' });
   await cmd("fans.add", { email: "none@example.com" });
-  await cmd("fans.add", { email: "d1@example.com", city: "Boise, ID" }); // d1's latest city is now Boise
-  const r = await cmd("fans.forBandzoogle", {});
-  assert.equal(r.total, 4);
-  assert.deepEqual(r.groups.map((g: any) => [g.group, g.count]), [["Boise, ID", 2], ["Denver, CO", 1], ["No city", 1]]);
-  const boise = r.groups[0];
-  assert.deepEqual(boise.emails, ["b1@example.com", "d1@example.com"]);
-  assert.equal(boise.csv, "b1@example.com, d1@example.com");
+  const r = await cmd("fans.forExport", {});
+  assert.equal(r.total, 3);
+  assert.equal(r.csv, 'email_address,first_name\nb1@example.com,"Bo ""B"", Jr"\nd1@example.com,Dana\nnone@example.com,');
+  assert.deepEqual(r.ids, ["b1", "d1", "none"].map((n) => fanId(TEST_ARTIST, `${n}@example.com`)));
 
-  const stamped = await cmd("fans.markSynced", { group: "boise, id" });
-  assert.deepEqual(stamped, { marked: 2, skipped: 0, groups: { "Boise, ID": 2 } });
-  const fan = (await db.get(SYS, "fans", fanId(TEST_ARTIST, "b1@example.com")))!;
-  assert.equal(fan.bandzoogle.group, "Boise, ID");
-  assert.ok(fan.bandzoogle.addedAt);
-  assert.deepEqual((await cmd("fans.forBandzoogle", {})).groups.map((g: any) => g.group), ["Denver, CO", "No city"]);
-  // Marking by id skips anyone already stamped; a fan who comes back is still not offered.
-  const again = await cmd("fans.markSynced", { ids: [fan.id, fanId(TEST_ARTIST, "none@example.com")] });
-  assert.deepEqual(again, { marked: 1, skipped: 1, groups: { "No city": 1 } });
+  // Someone who signs up after the export isn't marked with it.
+  await cmd("fans.add", { email: "late@example.com" });
+  assert.deepEqual(await cmd("fans.markSent", { ids: r.ids }), { marked: 3, skipped: 0 });
+  assert.ok((await db.get(SYS, "fans", r.ids[0]))!.sentAt);
+  assert.equal((await cmd("fans.forExport", {})).csv, "email_address,first_name\nlate@example.com,");
+  // Marking again skips anyone already stamped; a fan who comes back is still not offered.
+  assert.deepEqual(await cmd("fans.markSent", { ids: [r.ids[0], fanId(TEST_ARTIST, "late@example.com")] }), { marked: 1, skipped: 1 });
   await cmd("fans.add", { email: "b1@example.com", city: "Moab, UT" });
-  assert.ok(!(await cmd("fans.forBandzoogle", {})).groups.some((g: any) => g.emails.includes("b1@example.com")));
-  await assert.rejects(registry["fans.markSynced"].input.parseAsync({ ids: ["x"], group: "y" }));
-  await assert.rejects(registry["fans.markSynced"].input.parseAsync({}));
-  assert.equal((await cmd("fans.list", { notInBandzoogle: true })).count, 1);
+  assert.deepEqual(await cmd("fans.forExport", {}), { total: 0, ids: [], csv: "email_address,first_name" });
+  await assert.rejects(registry["fans.markSent"].input.parseAsync({ ids: [] }));
+  await assert.rejects(registry["fans.markSent"].input.parseAsync({}));
+  assert.equal((await cmd("fans.list", { notSent: true })).count, 0);
 });

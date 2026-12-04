@@ -15,21 +15,21 @@ import {
 import { geocodeCity, geocodeText } from "../geocode";
 import { dateInZone } from "@/lib/timezone";
 import { zoneOf } from "../zone";
-import { NO_CITY, cityLabel, groupOf, haversineMiles, mergeCities, sameCity, type CityLike } from "@/lib/fans";
+import { NO_CITY, cityLabel, fanCsv, haversineMiles, mergeCities, sameCity, type CityLike } from "@/lib/fans";
 import { dateStr } from "@/schema";
 
 const ADMIN_ONLY = ["admin", "mcp"] as const;
 const COUNTS = ["admin", "member", "mcp"] as const;
 const strict = <T extends z.ZodRawShape>(s: T) => z.strictObject(s);
 const iso = (v: unknown) => (v && typeof (v as { toDate?: () => Date }).toDate === "function" ? (v as { toDate(): Date }).toDate().toISOString() : null);
-const inBandzoogle = (f: Doc) => !!f.bandzoogle?.addedAt;
+const wasSent = (f: Doc) => !!f.sentAt;
 
 /** What an admin sees of a fan. Coordinates stay internal. */
 const present = (f: Doc) => ({
   id: f.id, email: f.email, firstName: f.firstName ?? null,
   cities: ((f.cities ?? []) as CityLike[]).map((c) => ({ city: c.city, ...(c.state ? { state: c.state } : {}) })),
   showIds: (f.showIds ?? []) as string[], source: f.source as string, addedAt: iso(f.createdAt), lastSeenAt: iso(f.lastSeenAt),
-  bandzoogle: f.bandzoogle ? { addedAt: iso(f.bandzoogle.addedAt), group: f.bandzoogle.group as string } : null,
+  sentAt: iso(f.sentAt),
 });
 
 const cityInput = { city: z.string().trim().min(1).max(80), state: z.string().trim().max(40).optional() };
@@ -108,10 +108,10 @@ export const fansRemove = defineCommand({
 export const fansList = defineCommand({
   name: "fans.list", roles: [...ADMIN_ONLY],
   description:
-    "List fans with their email, first name, cities, shows, source (list|paper), when they were added and their Bandzoogle stamp (admins only; everyone else uses fans.counts). " +
-    "Optional filters, ANDed: showId, city (\"Boise\" or \"Boise, ID\", any case), notInBandzoogle. Newest first, up to limit (default 200); count is every match.",
+    "List fans with their email, first name, cities, shows, source (list|paper), when they were added and sentAt (when they were sent to the band's email provider, else null) (admins only; everyone else uses fans.counts). " +
+    "Optional filters, ANDed: showId, city (\"Boise\" or \"Boise, ID\", any case), notSent. Newest first, up to limit (default 200); count is every match.",
   input: strict({
-    showId: z.string().min(1).optional(), city: z.string().trim().min(1).optional(), notInBandzoogle: z.boolean().optional(),
+    showId: z.string().min(1).optional(), city: z.string().trim().min(1).optional(), notSent: z.boolean().optional(),
     limit: z.number().int().min(1).max(1000).default(200),
   }),
   async run(ctx, i) {
@@ -120,7 +120,7 @@ export const fansList = defineCommand({
     const rows = (await loadFans(ctx))
       .filter((f) => !i.showId || (f.showIds ?? []).includes(i.showId))
       .filter((f) => !want || ((f.cities ?? []) as CityLike[]).some((c) => sameCity(c, want)))
-      .filter((f) => !i.notInBandzoogle || !inBandzoogle(f))
+      .filter((f) => !i.notSent || !wasSent(f))
       .sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0));
     return { count: rows.length, fans: rows.slice(0, i.limit).map(present) };
   },
@@ -132,7 +132,7 @@ export const fansCounts = defineCommand({
   name: "fans.counts", roles: [...COUNTS],
   description:
     "How many fans are on the list, with no addresses or names: total, byCity (\"City, ST\" -> fans; a fan counts once under each city they signed up from, \"No city\" for none), " +
-    "byShow ([{showId, label, count}]), notInBandzoogle, and newSince (fans added on or after the optional since date, YYYY-MM-DD). Open to every role.",
+    "byShow ([{showId, label, count}]), notSent (not yet sent to the email provider), and newSince (fans added on or after the optional since date, YYYY-MM-DD). Open to every role.",
   input: strict({ since: dateStr.optional() }),
   async run(ctx, i) {
     const fans = await loadFans(ctx), zone = await zoneOf(ctx);
@@ -148,7 +148,7 @@ export const fansCounts = defineCommand({
       byCity: tally(byCity),
       byShow: [...byShow].map(([showId, count]) => ({ showId, label: shows.has(showId) ? `${showLabel(shows.get(showId)!)} · ${shows.get(showId)!.date}` : "Deleted show", count }))
         .sort((a, b) => b.count - a.count),
-      notInBandzoogle: fans.filter((f) => !inBandzoogle(f)).length,
+      notSent: fans.filter((f) => !wasSent(f)).length,
       ...(i.since ? { since: i.since, newSince: fans.filter((f) => f.createdAt && dateInZone(zone, f.createdAt.toDate()) >= i.since!).length } : {}),
     };
   },
@@ -196,78 +196,58 @@ export const fansNear = defineCommand({
 export const fansNewSince = defineCommand({
   name: "fans.newSince", roles: [...COUNTS],
   description:
-    "The after-show nudge, counts only: with showId, how many fans signed up at that show (added) and how many of those aren't in Bandzoogle yet (notInBandzoogle), plus label and date of the show. " +
-    "Without showId, just the list-wide notInBandzoogle. Always returns total notInBandzoogle too (the Fans nav badge).",
+    "The after-show nudge, counts only: with showId, how many fans signed up at that show (added) and how many of those haven't been sent to the email provider yet (notSent), plus label and date of the show. " +
+    "Without showId, just the list-wide notSent. Always returns the list-wide count too (totalNotSent with a showId) (the Fans nav badge).",
   input: strict({ showId: z.string().min(1).optional() }),
   async run(ctx, i) {
     const fans = await loadFans(ctx);
-    const total = fans.filter((f) => !inBandzoogle(f)).length;
-    if (!i.showId) return { notInBandzoogle: total };
+    const total = fans.filter((f) => !wasSent(f)).length;
+    if (!i.showId) return { notSent: total };
     const show = await db.get(ctx, "shows", i.showId);
     if (!show || show.deletedAt) throw new AppError("not_found", "Show not found", 404);
     const here = fans.filter((f) => (f.showIds ?? []).includes(i.showId));
-    return { showId: i.showId, label: showLabel(show), date: show.date, added: here.length, notInBandzoogle: here.filter((f) => !inBandzoogle(f)).length, totalNotInBandzoogle: total, };
+    return { showId: i.showId, label: showLabel(show), date: show.date, added: here.length, notSent: here.filter((f) => !wasSent(f)).length, totalNotSent: total, };
   },
 });
 
-// ---------- Bandzoogle ----------
+// ---------- export to the email provider ----------
 
-interface Group { group: string; fans: Doc[] }
-/** Fans not yet in Bandzoogle, grouped by their most recent city ("City, ST", else "No city"); biggest groups first. */
-async function unsynced(ctx: Ctx): Promise<Group[]> {
-  const by = new Map<string, Doc[]>();
-  for (const f of await loadFans(ctx)) {
-    if (inBandzoogle(f)) continue;
-    const g = groupOf((f.cities ?? []) as CityLike[]);
-    by.set(g, [...(by.get(g) ?? []), f]);
-  }
-  return [...by].map(([group, fans]) => ({ group, fans })).sort((a, b) => b.fans.length - a.fans.length || a.group.localeCompare(b.group));
-}
-
-export const fansForBandzoogle = defineCommand({
-  name: "fans.forBandzoogle", roles: [...ADMIN_ONLY],
+export const fansForExport = defineCommand({
+  name: "fans.forExport", roles: [...ADMIN_ONLY],
   description:
-    "Fans not yet added to Bandzoogle (admins only), grouped by their most recent city named \"City, ST\" (no city -> \"No city\"). Each group: {group, count, ids, emails, csv} where csv is the addresses comma-separated, ready to paste. " +
-    "Nothing is marked: after the admin has pasted a group, confirm and call fans.markSynced.",
+    "Fans not yet sent to the band's email provider (such as Kit), as a CSV to import there (admins only). Returns {total, ids, csv}; csv has the header email_address,first_name and one line per fan. " +
+    "Nothing is marked: after the admin has imported it, confirm and call fans.markSent with these ids.",
   input: strict({}),
   async run(ctx) {
     await requireFanAdmin(ctx);
-    const groups = (await unsynced(ctx)).map(({ group, fans }) => {
-      const emails = fans.map((f) => f.email as string).sort();
-      return { group, count: fans.length, ids: fans.map((f) => f.id), emails, csv: emails.join(", ") };
-    });
-    return { total: groups.reduce((n, g) => n + g.count, 0), groups };
+    const fans = (await loadFans(ctx)).filter((f) => !wasSent(f)).sort((a, b) => (a.email as string).localeCompare(b.email as string));
+    return { total: fans.length, ids: fans.map((f) => f.id), csv: fanCsv(fans.map((f) => ({ email: f.email as string, firstName: f.firstName as string | undefined }))) };
   },
 });
 
-export const fansMarkSynced = defineCommand({
-  name: "fans.markSynced", roles: [...ADMIN_ONLY],
+export const fansMarkSent = defineCommand({
+  name: "fans.markSent", roles: [...ADMIN_ONLY],
   description:
-    "Stamp fans as added to Bandzoogle (admins only), so fans.forBandzoogle never offers them again. Give ids (fan ids), or group (a group name from fans.forBandzoogle, e.g. \"Boise, ID\"): exactly one. " +
-    "Each fan is stamped with their own group name; fans already stamped are skipped. Only after the admin says they pasted the addresses.",
-  input: strict({ ids: z.array(z.string().min(1)).min(1).max(1000).optional(), group: z.string().trim().min(1).optional() })
-    .refine((i) => !!i.ids !== !!i.group, "Give exactly one of ids or group"),
+    "Mark fans as sent to the band's email provider (admins only), so fans.forExport never offers them again. Give ids: the fan ids fans.forExport returned (so someone who signed up since isn't marked). " +
+    "Fans already marked are skipped. Only after the admin says they imported the addresses.",
+  input: strict({ ids: z.array(z.string().min(1)).min(1).max(10_000) }),
   async run(ctx, i) {
     await requireFanAdmin(ctx);
-    const targets = i.group
-      ? (await unsynced(ctx)).filter((g) => g.group.toLowerCase() === i.group!.toLowerCase()).flatMap((g) => g.fans.map((f) => f.id))
-      : [...new Set(i.ids!)];
-    const marked: Record<string, number> = {};
-    let skipped = 0;
+    const targets = [...new Set(i.ids)];
+    let marked = 0, skipped = 0;
     // Chunked: one transaction per 200 fans stays well under Firestore's write limit (each fan also writes a history entry).
     for (let at = 0; at < targets.length; at += 200) {
-      await run(ctx, async (w) => {
-        for (const id of targets.slice(at, at + 200)) {
-          const f = await requireFan(w, id);
-          if (f.bandzoogle?.addedAt) { skipped++; continue; }
-          const group = groupOf((f.cities ?? []) as CityLike[]);
-          await w.update("fans", id, { bandzoogle: { addedAt: w.now, group } });
-          marked[group] = (marked[group] ?? 0) + 1;
-        }
+      const done = await run(ctx, async (w) => {
+        const todo: string[] = [];
+        const chunk = targets.slice(at, at + 200);
+        for (const id of chunk) if (!(await requireFan(w, id)).sentAt) todo.push(id);
+        for (const id of todo) await w.update("fans", id, { sentAt: w.now });
+        return { marked: todo.length, skipped: chunk.length - todo.length };
       });
+      marked += done.marked; skipped += done.skipped;
     }
-    return { marked: Object.values(marked).reduce((n, x) => n + x, 0), skipped, groups: marked };
+    return { marked, skipped };
   },
 });
 
-export const fanCommands = [fansAdd, fansUpdate, fansRemove, fansList, fansCounts, fansNear, fansNewSince, fansForBandzoogle, fansMarkSynced];
+export const fanCommands = [fansAdd, fansUpdate, fansRemove, fansList, fansCounts, fansNear, fansNewSince, fansForExport, fansMarkSent];

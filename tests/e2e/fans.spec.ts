@@ -1,7 +1,8 @@
+import { readFile } from "node:fs/promises";
 import { test, expect, type Browser, type Page } from "@playwright/test";
 import { A } from "./env";
 
-// The seeded artist has Fans on and four fans: Ann (already in Bandzoogle), Bo, Cy, Dee. Each test makes its own fans with unique emails.
+// The seeded artist has Fans on and four fans: Ann (already sent), Bo, Cy, Dee. Each test makes its own fans with unique emails.
 // The nav test switches the module off and back on, so this file runs one test at a time.
 test.describe.configure({ mode: "serial" });
 
@@ -48,8 +49,8 @@ test("admin sees the totals, counts by city and show, and the fan list", async (
   await expect(page.getByTestId("fans-by-city")).toContainText("No city");
   await expect(page.getByTestId("fans-by-show")).toContainText("Creamery Arts Center");
   await expect(rowOf(page, "ann@example.com")).toBeVisible();
-  await expect(rowOf(page, "ann@example.com").getByTestId("fan-bandzoogle")).not.toHaveText("Not yet");
-  await expect(rowOf(page, "bo@example.com").getByTestId("fan-bandzoogle")).toHaveText("Not yet");
+  await expect(rowOf(page, "ann@example.com").getByTestId("fan-sent")).not.toHaveText("Not yet");
+  await expect(rowOf(page, "bo@example.com").getByTestId("fan-sent")).toHaveText("Not yet");
   await expect(rowOf(page, "dee@example.com").getByTestId("fan-cities")).toHaveText("No city");
 });
 
@@ -102,28 +103,34 @@ test("admin adds a fan with Add (Cancel clears the draft), edits the first name 
   await expect(rowOf(page, email)).toHaveCount(0);
 });
 
-test("Send to Bandzoogle: Copy puts the addresses on the clipboard; Mark as added removes the group", async ({ browser }) => {
-  const email = `zoo-${uniq()}@example.com`;
-  const city = `Zooville ${uniq()}`; // a city of its own, so its group holds only this fan
+test("Export new fans: Copy and Download give the CSV; Mark as sent empties it", async ({ browser }) => {
+  const email = `export-${uniq()}@example.com`;
   const admin = await as(browser, "rudy");
   const page = admin.page;
   await admin.ctx.grantPermissions(["clipboard-read", "clipboard-write"]);
   await openFans(page);
-  await addFan(page, { email, city: `${city}, MT` });
-  await page.getByTestId("bandzoogle-open").click();
-  const group = page.locator(`[data-testid="bandzoogle-group"][data-group="${city}, MT"]`);
-  await expect(group).toBeVisible();
-  await expect(group).toContainText(email);
-  await expect(page.getByTestId("bandzoogle-group").filter({ hasText: "ann@example.com" })).toHaveCount(0); // already added fans never appear
-  await group.getByTestId("bandzoogle-copy").click();
-  await expect(group.getByTestId("bandzoogle-copy")).toHaveText("Copied");
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(email);
-  await group.getByTestId("bandzoogle-mark").click();
-  await expect(group).toHaveCount(0);
-  await page.getByTestId("bandzoogle-done").click();
-  await expect(rowOf(page, email).getByTestId("fan-bandzoogle")).not.toHaveText("Not yet");
-  await page.getByTestId("bandzoogle-open").click();
-  await expect(page.locator(`[data-testid="bandzoogle-group"][data-group="${city}, MT"]`)).toHaveCount(0);
+  await addFan(page, { email, firstName: "Expo" });
+  await page.getByTestId("fan-export-open").click();
+  const csv = page.getByTestId("fan-export-csv");
+  await expect(csv).toContainText(`${email},Expo`);
+  await expect(csv).toContainText("email_address,first_name");
+  await expect(csv).not.toContainText("ann@example.com"); // already sent fans never appear
+  const text = (await csv.textContent())!;
+  await page.getByTestId("fan-export-copy").click();
+  await expect(page.getByTestId("fan-export-copy")).toHaveText("Copied");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(text);
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByTestId("fan-export-download").click()]);
+  expect(download.suggestedFilename()).toBe("new-fans.csv");
+  expect(await readFile(await download.path(), "utf8")).toBe(text);
+  await page.getByTestId("fan-export-mark").click();
+  await expect(page.getByTestId("fan-export-empty")).toBeVisible();
+  await page.getByTestId("fan-export-done").click();
+  await expect(rowOf(page, email).getByTestId("fan-sent")).not.toHaveText("Not yet");
+  await expect(page.getByTestId("fans-not-sent")).toHaveText("0");
+  // The nav test and the banner test need some unsent fans again.
+  await addFan(page, { email: `after-${uniq()}@example.com` });
+  await addFan(page, { email: `after-${uniq()}@example.com` });
+  await addFan(page, { email: `after-${uniq()}@example.com` });
   await admin.close();
 });
 
@@ -136,7 +143,7 @@ test("member sees counts but no email, and no admin buttons", async ({ browser }
   await expect(page.getByTestId("fans-by-show")).toContainText("Creamery Arts Center");
   await expect(page.getByTestId("fan-row")).toHaveCount(0);
   await expect(page.getByTestId("fan-add")).toHaveCount(0);
-  await expect(page.getByTestId("bandzoogle-open")).toHaveCount(0);
+  await expect(page.getByTestId("fan-export-open")).toHaveCount(0);
   await expect(page.locator("body")).not.toContainText("@example.com");
   await hugo.close();
 });
@@ -148,7 +155,7 @@ test("the Fans nav item and its badge show for admins; the item is gone when the
   // Fans sits last, so on a narrow bar it can be inside More
   if (!(await item.count())) await page.getByTestId("more-toggle").click();
   await expect(item).toBeVisible();
-  await expect(item.getByTestId("nav-fans-badge")).toBeVisible(); // Bo, Cy and Dee are not in Bandzoogle
+  await expect(item.getByTestId("nav-fans-badge")).toBeVisible(); // Bo, Cy and Dee haven't been sent
   const badge = Number(await item.getByTestId("nav-fans-badge").textContent());
   expect(badge).toBeGreaterThanOrEqual(3);
 
@@ -183,7 +190,7 @@ test("the Fans nav item and its badge show for admins; the item is gone when the
   await expect(back).toBeVisible();
 });
 
-test("a show with new fans shows the banner; members see the count, admins the Send link", async ({ browser }) => {
+test("a show with new fans shows the banner; members see the count, admins the Export link", async ({ browser }) => {
   const email = `banner-${uniq()}@example.com`;
   const admin = await as(browser, "rudy");
   const page = admin.page;
@@ -203,15 +210,15 @@ test("a show with new fans shows the banner; members see the count, admins the S
   const banner = page.getByTestId("show-fans-banner");
   await expect(banner).toBeVisible();
   await expect(banner).toContainText("Creamery Arts Center");
-  await expect(banner.getByTestId("show-fans-send")).toBeVisible();
-  await banner.getByTestId("show-fans-send").click();
-  await expect(page.getByTestId("bandzoogle-dialog")).toBeVisible();
-  await expect(page.getByTestId("bandzoogle-group").filter({ hasText: email })).toHaveCount(1);
+  await expect(banner.getByTestId("show-fans-export")).toBeVisible();
+  await banner.getByTestId("show-fans-export").click();
+  await expect(page.getByTestId("fan-export-dialog")).toBeVisible();
+  await expect(page.getByTestId("fan-export-csv")).toContainText(email);
 
   const hugo = await as(browser, "hugo");
   await openCreamery(hugo.page);
   await expect(hugo.page.getByTestId("show-fans-banner")).toBeVisible();
-  await expect(hugo.page.getByTestId("show-fans-send")).toHaveCount(0);
+  await expect(hugo.page.getByTestId("show-fans-export")).toHaveCount(0);
   await hugo.close();
   await admin.close();
 });

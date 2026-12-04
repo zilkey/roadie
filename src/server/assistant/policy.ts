@@ -68,7 +68,7 @@ export const ALWAYS_CONFIRM: readonly string[] = [
   "stats.pull",                                                                          // calls out
   "musicians.archive", "musicians.removeFromBand",                                      // someone leaves the band
   "artists.removeSongField", "artists.removeShowField",                                  // deletes every value
-  "fans.markSynced",                                                                     // marks addresses as done in Bandzoogle for good (fans.remove asks too: *.remove)
+  "fans.markSent",                                                                       // marks addresses as sent for good (fans.remove asks too: *.remove)
   "songs.merge",                                                                         // folds duplicate songs into one: their files, setlists, rehearsals and release tracks move
   "venues.mergeInto",                                                                    // moves every band's shows, pitches and notes, then archives a room
   "tours.book", "tours.removeItem",                                                      // books a show (and can drop other options); takes a show or pitch off a tour (tours.remove asks too: *.remove)
@@ -107,7 +107,7 @@ export const BULK_LIMIT = 5;
 const ONE_RECORD_LISTS = new Set(["shows.setChecklists", "shows.setFields", "shows.setExpenses", "rehearsals.setExpenses", "checklistTemplates.create", "checklistTemplates.update", "checklistTemplates.reorder", "setlistTemplates.update", "setlistTemplates.create", "setlists.setItems", "setlists.seed", "artists.update", "rehearsals.create", "rehearsals.update", "rehearsals.importSetlist", "songs.create", "files.attach", "releases.create", "releases.tracks.add", "releases.tracks.update", "releases.tracks.reorder", "releases.files.attach", "releases.files.copyToFolder", "tours.create", "tours.update", "tours.addPitch", "posts.updateDraft", "shows.posters.attach", "stagePlots.updateInputs", "stagePlots.reorderInputs", "stagePlots.move", "stagePlots.addItems", "stagePlots.removeItems", "stagePlots.setMonitors"]);
 
 /** Reads never ask, whatever they are given. */
-const READ_ONLY = new Set(["checklistTemplates.list", "records.get", "records.list", "shows.list", "search", "availability.check", "stats.movement", "stats.current", "pitches.needingFollowUp", "songs.missingFiles", "receipts.search", "drive.search", "expenses.estimateGas", "geo.autocomplete", "people.list", "help.explain", "setlists.printLink", "setlists.printPrefs", "setlists.showTransitions", "stagePlots.list", "stagePlots.get", "stagePlots.staleShows", "stagePlots.engineerLink", "fans.list", "fans.counts", "fans.near", "fans.newSince", "fans.forBandzoogle", "shows.calendarPreview", "rehearsals.calendarPreview", "tours.list", "tours.get", "tours.summary", "posts.photos", "posts.list", "posts.get", "venueEvents.find", "site.status", "site.pages", "site.read", "site.versions"]);
+const READ_ONLY = new Set(["checklistTemplates.list", "records.get", "records.list", "shows.list", "search", "availability.check", "stats.movement", "stats.current", "pitches.needingFollowUp", "songs.missingFiles", "receipts.search", "drive.search", "expenses.estimateGas", "geo.autocomplete", "people.list", "help.explain", "setlists.printLink", "setlists.printPrefs", "setlists.showTransitions", "stagePlots.list", "stagePlots.get", "stagePlots.staleShows", "stagePlots.engineerLink", "fans.list", "fans.counts", "fans.near", "fans.newSince", "fans.forExport", "shows.calendarPreview", "rehearsals.calendarPreview", "tours.list", "tours.get", "tours.summary", "posts.photos", "posts.list", "posts.get", "venueEvents.find", "site.status", "site.pages", "site.read", "site.versions"]);
 
 /** Commands that only read. Everything else may write (the taint rule in tools.ts asks first for all of them). */
 export const isReadOnly = (name: string) => READ_ONLY.has(name);
@@ -220,7 +220,7 @@ const SUMMARY: Record<string, (i: Record<string, any>, before?: Before) => strin
   "pitches.sendEmail": () => "Send an email from Gmail",
   "email.send": () => "Send an email from Gmail",
   "availability.ask": () => "Ask musicians if they can play (sends an email)",
-  "fans.markSynced": (i) => (i.group ? `Mark every fan in "${i.group}" as added to Bandzoogle: they won't be offered again` : `Mark ${Array.isArray(i.ids) ? i.ids.length : "these"} fans as added to Bandzoogle: they won't be offered again`),
+  "fans.markSent": (i) => `Mark ${Array.isArray(i.ids) ? i.ids.length : "these"} fan${Array.isArray(i.ids) && i.ids.length === 1 ? "" : "s"} as sent to the email provider: they won't be offered for export again`,
   "fans.remove": () => "Delete this fan and their history for good (it can't be undone)",
   "availability.remind": () => "Email a reminder to musicians who haven't answered",
   "stagePlots.shareLink": (i) => `${i.rotate ? "Make a new" : "Turn on the"} public engineer link${i.label ? ` for the stage plot ${i.label}` : ""}: anyone with it can see the plot, no login${i.rotate ? " (the old link stops working)" : ""}`,
