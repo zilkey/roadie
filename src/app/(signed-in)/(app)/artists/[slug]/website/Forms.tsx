@@ -8,25 +8,29 @@ import { parseSignupPaste } from "@/lib/signupForm";
 interface Message { id: string; name: string; email: string; message: string; at: string; state: "pending" | "sent" | "failed" | "spam"; to: string | null; error: string | null }
 interface Forms {
   contactEmail: string | null; sendsFrom: string | null; hasContact: boolean; hasSignup: boolean;
-  signup: "provider" | "link" | "roadie" | "off"; signupHost: string | null; messages: Message[];
+  signup: "kit" | "provider" | "link" | "roadie" | "off"; signupHost: string | null; messages: Message[];
+  kit: { account: string; forms: { id: number; name: string }[]; formId: number | null; webhooks: boolean; webhookError: string | null } | null;
 }
 
 const when = (iso: string) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 const signupText = (f: Forms) =>
-  f.signup === "provider" ? `Signups go straight to ${f.signupHost}.`
+  f.signup === "kit" ? "Signups are saved to your fan list in Roadie (Fans) and added to Kit right away."
+    : f.signup === "provider" ? `Signups go straight to ${f.signupHost}.`
     : f.signup === "link" ? `The signup button opens ${f.signupHost}.`
       : f.signup === "roadie" ? "Signups are saved to your fan list in Roadie (Fans), which you can export. Connect an email provider to send newsletters."
         : "No signup yet: turn on the fan list, or connect an email provider.";
 
 /**
- * Website › Forms (docs/designs/sites/forms-email.md): where contact messages are emailed (saved as you leave the box), the list
- * provider's form (written to the draft's site.json, so it goes live with the next publish), and the messages received.
+ * Website › Forms (docs/designs/sites/forms-email.md): where contact messages are emailed (saved as you leave the box), the Kit
+ * connection (at once), another list provider's form (written to the draft's site.json, so it goes live with the next publish),
+ * and the messages received.
  */
 export function SiteForms({ onDraftChange }: { onDraftChange: () => void }) {
   const [forms, setForms] = useState<Forms | null>(null);
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [to, setTo] = useState("");
   const [paste, setPaste] = useState("");
+  const [apiKey, setApiKey] = useState("");
   const [note, setNote] = useState<string | null>(null);
   const [pasteErr, setPasteErr] = useState<string | null>(null);
   const cmd = useCommand();
@@ -43,6 +47,11 @@ export function SiteForms({ onDraftChange }: { onDraftChange: () => void }) {
     if (!forms || to.trim().toLowerCase() === (forms.contactEmail ?? "")) return;
     setNote(null);
     if (await cmd.call("site.settings.update", { contactEmail: to.trim() })) { setNote("Saved."); await load(); }
+  }
+
+  async function kit(name: string, input: object, done: string) {
+    setNote(null);
+    if (await cmd.call(name, input)) { setNote(done); setApiKey(""); await load(); onDraftChange(); }
   }
 
   /** Change one key of the draft's site.json, keeping the rest. */
@@ -80,14 +89,37 @@ export function SiteForms({ onDraftChange }: { onDraftChange: () => void }) {
       <div className="grid gap-1 text-sm">
         <b>Mailing list</b>
         <span data-testid="site-signup-state">{signupText(forms)}</span>
-        <label className="grid gap-1">Email provider&apos;s form code (Kit: your form › Embed › HTML)
+        {forms.kit ? (
+          <div className="grid gap-2" data-testid="site-kit">
+            <span>Connected to Kit: <b>{forms.kit.account}</b></span>
+            <label className="grid gap-1">Confirmation email for new signups
+              <select className="select" value={forms.kit.formId ?? ""} disabled={cmd.busy} data-testid="site-kit-form"
+                onChange={(e) => void kit("site.kit.setForm", { formId: e.target.value ? Number(e.target.value) : null }, "Saved.")}>
+                <option value="">None: add them to the list at once</option>
+                {forms.kit.forms.map((f) => <option key={f.id} value={f.id}>From the Kit form “{f.name}”</option>)}
+              </select>
+            </label>
+            {forms.kit.webhooks
+              ? <span className="s" data-testid="site-kit-webhooks">Updates from Kit are on: confirmations, unsubscribes, bounces and complaints show on Fans.</span>
+              : <div className="err" role="alert">Updates from Kit are off: {forms.kit.webhookError} Disconnect and connect again.</div>}
+            <div><button type="button" className="btn text" data-testid="site-kit-disconnect" disabled={cmd.busy} onClick={() => void kit("site.kit.disconnect", {}, "Kit disconnected.")}>Disconnect Kit</button></div>
+          </div>
+        ) : (
+          <>
+            <label className="grid gap-1">Kit API key (Kit: Settings › Developer › v4 keys)
+              <input className="input" type="password" autoComplete="off" value={apiKey} data-testid="site-kit-key" onChange={(e) => setApiKey(e.target.value)} />
+            </label>
+            <div><button type="button" className="btn ghost" data-testid="site-kit-connect" disabled={cmd.busy || !apiKey.trim()} onClick={() => void kit("site.kit.connect", { apiKey: apiKey.trim() }, "Kit connected.")}>Connect Kit</button></div>
+          </>
+        )}
+        {!forms.kit && <><label className="grid gap-1">Or another provider&apos;s form code
           <textarea className="input" rows={3} value={paste} data-testid="site-signup-paste" onChange={(e) => setPaste(e.target.value)} />
         </label>
         {pasteErr && <div className="err" role="alert">{pasteErr}</div>}
         <div className="flex flex-wrap gap-2">
           <button type="button" className="btn ghost" data-testid="site-signup-connect" disabled={cmd.busy || !paste.trim()} onClick={connect}>Connect</button>
           {forms.signup === "provider" && <button type="button" className="btn text" data-testid="site-signup-disconnect" disabled={cmd.busy} onClick={() => void saveConfig((c) => { delete c.signupForm; }, "Disconnected. Publish to change the site.")}>Disconnect</button>}
-        </div>
+        </div></>}
       </div>
 
       {note && <div className="ok" role="status" data-testid="site-forms-done">{note}</div>}

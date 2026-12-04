@@ -5,7 +5,7 @@
 // A running `npm run dev:all` is never reused or touched.
 import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
-import { APP, AUTH, CAL, DRIVE, EIA, FAKE_PORT_OFFSET, FIRESTORE, GMAIL, META, ORS, SPOTIFY } from "./tests/e2e/env";
+import { APP, AUTH, CAL, DRIVE, EIA, FAKE_PORT_OFFSET, FIRESTORE, GMAIL, KIT, META, ORS, SPOTIFY } from "./tests/e2e/env";
 
 /** "-2" for shard 2; empty when Playwright is run by hand without scripts/e2e.ts. */
 const SHARD = process.env.E2E_SHARD ? `-${process.env.E2E_SHARD}` : "";
@@ -63,6 +63,8 @@ export default defineConfig({
         META_APP_ID: "fake-meta-app", META_CONFIG_ID: "fake-meta-config", META_APP_SECRET: "fake-meta-secret", META_TOKEN_KEY: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
         META_GRAPH_URL: META, META_IG_URL: `${META}/ig`, META_DIALOG_URL: `${META}/dialog/oauth`,
         APP_URL: APP,
+        // Kit against fakes/fake-kit; KIT_TOKEN_KEY encrypts the stored API key.
+        KIT_BASE_URL: KIT, KIT_TOKEN_KEY: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
         // Venue calendars (#60) are read from made-up files, never the network: see fixtureFetch in src/server/events/fetch.ts.
         VENUE_EVENTS_FIXTURES: path.join(process.cwd(), "fixtures", "calendars"),
         // Booking's Venue calendars tab pages by 2 here, so the three fixture shows span two pages.

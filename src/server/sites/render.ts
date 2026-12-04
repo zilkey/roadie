@@ -14,7 +14,11 @@ export interface SiteFile { path: string; kind: SiteFileKind; body: string }
 export interface PublicShow { date: string; name: string; place?: string; ticketUrl?: string; time?: string }
 export interface PublicLink { key: string; label: string; url: string }
 /** Where the forms post (docs/designs/sites/forms-email.md): the app's endpoints. `list` only when the artist's fan list is on. */
-export interface FormActions { contact: string; list?: string }
+export interface FormActions {
+  contact: string; list?: string;
+  /** Kit is connected: the signup posts to Roadie, which adds the address to Kit. "confirm": Kit emails a confirmation link first. */
+  kit?: "confirm" | "direct";
+}
 export interface BlockData { artistName: string; shows: PublicShow[]; links: PublicLink[]; forms?: FormActions }
 
 export interface RenderOpts {
@@ -98,7 +102,7 @@ function contactBlock(d: BlockData, preview: boolean, use: FormUse) {
     + `${honeypot}<button type="submit">Send</button></form>`;
 }
 
-/** First match wins: the provider's form; a link to a hosted signup page; Roadie's own list; nothing. */
+/** First match wins: with Kit connected, Roadie's form (which passes it on to Kit); the provider's form; a link to a hosted signup page; Roadie's own list; nothing. */
 function signupBlock(cfg: SiteConfig, d: BlockData, preview: boolean, use: FormUse) {
   const label = esc(cfg.signupLabel || "Join the mailing list");
   const link = cfg.signupUrl ? `<a class="roadie-signup-button" href="${preview ? "#" : esc(cfg.signupUrl)}" rel="noopener">${label}</a>` : "";
@@ -106,6 +110,11 @@ function signupBlock(cfg: SiteConfig, d: BlockData, preview: boolean, use: FormU
     `<div class="roadie-signup"><form class="roadie-form roadie-signup-form" method="post" action="${preview ? "#" : esc(action)}" accept-charset="utf-8">`
     + `<label>Email<input type="email" name="${esc(field)}" required maxlength="254" autocomplete="email"></label>${extra}`
     + `<button type="submit" class="roadie-signup-button">${label}</button></form>${under}</div>`;
+  const own = (list: string) => {
+    use.roadie.push(list);
+    return form(list, "email", `${honeypot}<p class="roadie-form-note">${esc(consentText(d.artistName))}</p>`, "");
+  };
+  if (d.forms?.kit && d.forms.list) return own(d.forms.list);
   const p = cfg.signupForm;
   if (p) {
     use.provider.push(p.action);
@@ -114,11 +123,7 @@ function signupBlock(cfg: SiteConfig, d: BlockData, preview: boolean, use: FormU
     return form(p.action, p.emailField, hidden, under);
   }
   if (cfg.signupUrl) return `<div class="roadie-signup">${link}</div>`;
-  if (d.forms?.list) {
-    use.roadie.push(d.forms.list);
-    return form(d.forms.list, "email", `${honeypot}<p class="roadie-form-note">${esc(consentText(d.artistName))}</p>`, "");
-  }
-  return "";
+  return d.forms?.list ? own(d.forms.list) : "";
 }
 
 /** form-action: 'none' with no form; else the site itself (the thank-you redirect) and each place a form posts. */
@@ -275,7 +280,9 @@ export function renderSite(input: RenderInput, opts: RenderOpts): Rendered {
   const posts = [...use.roadie];
   for (const t of THANKS) {
     if (by.has(t.path) || !posts.some((a) => a.endsWith(t.action))) continue;
-    add({ ...input, files: [...input.files, { path: t.path, kind: "page", body: t.body }] }, t.path);
+    // With Kit's confirmation on, the signup isn't finished until they click the emailed link.
+    const body = t.action === "/signup" && input.data.forms?.kit === "confirm" ? thanks("Check your email", "Click the link we sent to finish signing up.") : t.body;
+    add({ ...input, files: [...input.files, { path: t.path, kind: "page", body }] }, t.path);
   }
   if (!by.has("404.html")) {
     files["/404.html"] = { text: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Not found</title>${by.get("style.css") ? `<link rel="stylesheet" href="/style.css">` : ""}</head><body><main style="padding:4rem 1rem;text-align:center"><h1>Page not found</h1><p><a href="/">Go to the home page</a></p></main></body></html>\n`, type: "text/html; charset=utf-8" };

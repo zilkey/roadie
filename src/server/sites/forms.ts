@@ -18,6 +18,7 @@ import { gmailClient } from "../integrations/gmail";
 import { hostingClient } from "../integrations/hosting";
 import { clientIp, ipKey, USAGE } from "../usage";
 import { citiesFor, upsertFan } from "../fans";
+import { sendFanToKit } from "../kit/signup";
 import { appUrl } from "@/lib/app-url";
 import { roleIn } from "@/schema/users";
 import { consentText, HONEYPOT, parseConfig } from "./render";
@@ -36,7 +37,7 @@ export const ContactBody = z.object({
 export const SiteSignupBody = z.object({ email });
 
 export interface Visitor { origin: string | null; forwardedFor: string | null; now?: Date }
-export interface FormResult { artistName: string; redirect: string | null; home: string }
+export interface FormResult { artistName: string; redirect: string | null; home: string; /** Signup: Kit has emailed a confirmation link. */ confirm?: boolean }
 
 const parse = <T>(schema: z.ZodType<T>, fields: Record<string, string>): T => {
   const r = schema.safeParse(fields);
@@ -152,7 +153,10 @@ export async function contact(artistId: string, fields: Record<string, string>, 
   return done();
 }
 
-/** Signup onto Roadie's own fan list, used when the site names no list provider. Roadie only collects; it never sends to the list. */
+/**
+ * Signup onto the fan list: used when the site names no list provider, or the artist has Kit connected, in which case the address
+ * also goes to Kit right away (src/server/kit/signup.ts). Roadie itself never sends to the list.
+ */
 export async function subscribe(artistId: string, fields: Record<string, string>, v: Visitor): Promise<FormResult> {
   const now = v.now ?? new Date();
   const { site, artist, ctx, name } = await open(artistId);
@@ -164,9 +168,11 @@ export async function subscribe(artistId: string, fields: Record<string, string>
   if ((await bump(dayId(artistId, now), "signups", now)) > LIMITS.signupsDay) throw new AppError("limit_reached", "This form has had too many signups today. Please try again tomorrow.", 429);
   const r = await done();
   const writer = { ...ctx, uid: "public:site", role: "member" as const, via: "app" as const, runId: newRunId(), now };
-  await upsertFan(writer, {
+  const page = r.redirect ? new URL(r.redirect).origin : r.home;
+  const { id } = await upsertFan(writer, {
     artistId, email: b.email, cities: await citiesFor(writer, undefined), showIds: [], source: "list",
-    consent: { text: consentText(name), at: now.toISOString(), page: r.redirect ? new URL(r.redirect).origin : r.home },
+    consent: { text: consentText(name), at: now.toISOString(), page },
   });
-  return r;
+  const kit = await sendFanToKit(writer, id, page);
+  return { ...r, confirm: kit.connected && kit.ok && kit.confirm };
 }

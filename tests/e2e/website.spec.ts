@@ -67,3 +67,21 @@ test("forms: where contact mail goes saves as you leave the box; a pasted provid
   await page.getByTestId("site-signup-disconnect").click();
   await expect(page.getByTestId("site-signup-state")).not.toContainText("kit.com");
 });
+
+test("forms: connecting Kit with an API key shows the account, the confirming form and the webhooks", async ({ page }) => {
+  await signInAs(page, "rudy");
+  await page.getByTestId("more-toggle").click();
+  await page.getByTestId("more-website").click();
+  await page.getByTestId("site-kit-key").fill("kit_e2e_key_123");
+  await page.getByTestId("site-kit-connect").click();
+  await expect(page.getByTestId("site-kit")).toContainText("Connected to Kit: Fake Kit account");
+  await expect(page.getByTestId("site-kit-webhooks")).toContainText("Updates from Kit are on");
+  await expect(page.getByTestId("site-signup-state")).toContainText("added to Kit right away");
+  await expect(page.getByTestId("site-kit-form")).toHaveValue("501");
+  await page.getByTestId("site-kit-form").selectOption("");
+  await expect(page.getByTestId("site-forms-done")).toHaveText("Saved.");
+  await page.reload();
+  await expect(page.getByTestId("site-kit-form")).toHaveValue("");
+  await page.getByTestId("site-kit-disconnect").click();
+  await expect(page.getByTestId("site-kit-key")).toBeVisible();
+});

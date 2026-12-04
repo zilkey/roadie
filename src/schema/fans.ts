@@ -29,8 +29,17 @@ export const Fan = entity({
   /** What they agreed to, set on their FIRST join through the public page only. Paper signups have none. */
   consent: z.strictObject({ text: z.string(), at: z.string(), page: z.string().max(300) }).optional(),
   lastSeenAt: ts,
-  /** Set by fans.markSent once the address is in the band's email provider: never offered for export again. */
+  /** Set once the address is in the band's email provider (a website signup Kit took, or fans.markSent): never offered for export again. */
   sentAt: ts.optional(),
+  /** What Kit says about them (docs/designs/sites/forms-email.md), from the signup and from Kit's webhooks. */
+  kit: z.strictObject({
+    state: z.enum(["inactive", "active", "cancelled", "bounced", "complained"]).optional(),
+    /** When Kit's state was learned (ISO): an older webhook event never replaces it. */
+    at: z.string().optional(),
+    id: z.number().int().optional(),
+    /** Why the last signup didn't reach Kit; cleared when it does. */
+    error: z.string().max(300).optional(),
+  }).optional(),
 });
 export const FanInput = Fan.omit(serverMask);
 export type Fan = z.infer<typeof Fan>;

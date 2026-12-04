@@ -248,3 +248,13 @@ The card says "Working" when Instagram answers, and "Sign in again" with Meta's 
 **Posting:** Meta fetches the photo from a signed link on our server (`/api/posts/media/{id}`, good for an hour), so it can only be tried for real on production: localhost isn't reachable from Meta. Dev and tests use `fakes/fake-meta` (`META_GRAPH_URL`, `META_IG_URL`, `META_DIALOG_URL` and a made-up `META_CONFIG_ID` in `.env.development` and `playwright.config.ts`); its `/__scenario` picks the token kind. Instagram takes JPEGs only, up to 8 MB; the API can't delete a published post, so delete test posts in the Instagram app.
 
 **Found on the way:** (add here: which token kind a real connect returns, its `expires_in` and `debug_token`, whether Business Verification was needed, and dashboard steps that didn't match the docs.)
+
+## Kit (artists' mailing lists)
+
+One secret for the platform, set before deploying: `KIT_TOKEN_KEY` encrypts each artist's own Kit API key and webhook secret.
+
+```sh
+openssl rand -base64 32 | npx firebase apphosting:secrets:set KIT_TOKEN_KEY --project roadie-prod-iab --data-file -
+```
+
+Each artist connects their own account under Website › Forms ([designs/sites/forms-email.md](designs/sites/forms-email.md)). Dev and tests use `fakes/fake-kit`.

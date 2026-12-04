@@ -2,7 +2,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useArtist, useArtistRouter as useRouter } from "@/lib/artist";
-import { useFanCounts, useFanList, useFansOn } from "@/lib/fans-client";
+import { announceFansChanged, useFanCounts, useFanList, useFansOn } from "@/lib/fans-client";
+import { ErrorBox, useCommand } from "@/components/ui";
 import { AddFan } from "./AddFan";
 import { ExportDialog } from "./ExportDialog";
 import { FanList } from "./FanList";
@@ -46,6 +47,9 @@ export function FansTab() {
   const [adding, setAdding] = useState(false);
   const openAdd = useCallback(() => setAdding(true), []);
   const [exporting, setExporting] = useState(false);
+  const retry = useCommand();
+  const failed = fans?.filter((f) => f.kit?.error).length ?? 0;
+  async function retryKit() { await retry.call("fans.retryKit", {}); announceFansChanged(); }
   // The show page's banner links here with ?export=1.
   useEffect(() => { if (admin && sp.get("export") === "1") setExporting(true); }, [admin, sp]);
   const closeExport = () => { setExporting(false); if (sp.get("export")) router.replace("/fans?tab=fans"); };
@@ -69,6 +73,13 @@ export function FansTab() {
           <button type="button" className="btn acc" onClick={() => setExporting(true)} data-testid="fan-export-open">Export new fans{counts ? ` · ${counts.notSent}` : ""}</button>
         </div>
       ) : <p className="s">Counts only. Admins see the addresses.</p>}
+      {admin && failed > 0 && (
+        <div className="card" data-testid="fans-kit-failed">
+          <span>{failed} {failed === 1 ? "signup" : "signups"} didn&apos;t reach Kit.</span>
+          <div><button type="button" className="btn outline sm" disabled={retry.busy} onClick={() => void retryKit()} data-testid="fans-kit-retry">Send to Kit again</button></div>
+          <ErrorBox error={retry.error} />
+        </div>
+      )}
       {admin && <AddFan open={adding} onOpen={openAdd} onClose={() => setAdding(false)} />}
       {!counts ? <span className="s">Loading…</span> : (
         <>

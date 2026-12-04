@@ -1,6 +1,6 @@
 # Sites: the contact form and the mailing-list signup
 
-Status: built 2026-12-03. Part of [Sites](README.md); it fills in Decision 6 and adds a contact form.
+Status: built 2026-12-03; the Kit connection (direct signup and webhooks) added the same day. Part of [Sites](README.md); it fills in Decision 6 and adds a contact form.
 
 ## What an artist gets
 
@@ -19,7 +19,10 @@ contact:  visitor → POST app.myroadie.online/api/site-forms/{artistId}/contact
                     → spam checks → Firestore (sites/{a}/siteMessages) → Gmail → the artist's inbox
                     → 303 back to the site's /message-sent page
 
-signup, with a provider:  visitor → POST straight to the provider (Kit) → confirmation email → the provider's list
+signup, Kit connected:    visitor → POST app.myroadie.online/api/site-forms/{artistId}/signup
+                                    → spam checks → fans → Kit API (subscriber + form) → 303 to /subscribed
+          later:          Kit → POST app.myroadie.online/api/kit-webhooks/{artistId} → the fan's Kit state
+signup, another provider: visitor → POST straight to the provider → confirmation email → the provider's list
 signup, without one:      visitor → POST app.myroadie.online/api/site-forms/{artistId}/signup
                                     → spam checks → Roadie's fan list (fans) → 303 to /subscribed
 ```
@@ -53,7 +56,11 @@ already holds each artist's settings and can already send mail from their own Gm
 
 Roadie isn't tied to Kit. Any provider that takes a plain form `POST` works.
 
-**Setting it up (any artist).** Make a form in Kit, copy its HTML embed code, paste it into Website › Forms, and
+**Connecting Kit (the usual way).** An admin copies a v4 API key from Kit (Settings › Developer) into Website › Forms and
+presses Connect Kit. Roadie checks the key, reads the account's forms and registers its webhook. No publish is needed when
+the site already posts to Roadie; a site with a pasted form or link switches on its next publish or automatic refresh.
+
+**Pasting a form (any provider).** Make a form there, copy its HTML embed code, paste it into Website › Forms, and
 Publish. The paste is read in the browser; only the action URL, the email field's name and any hidden fields are
 saved, in the draft's `site.json`:
 
@@ -63,14 +70,45 @@ saved, in the draft's `site.json`:
 
 **What `<roadie-signup>` renders**, first match wins:
 
-1. `signupForm` set → a form posting to the provider, with the provider's hosted page linked underneath.
-2. `signupUrl` set → the older button linking to a hosted signup page.
-3. Neither, and the artist's fan list is on (`artists.features.fans`) → a form posting to Roadie. The address goes on
-   the fan list (`fans`), which the Fans page shows and which can be exported and imported into a provider.
-4. Otherwise nothing.
+1. Kit connected and the artist's fan list is on → a form posting to Roadie, which passes the address to Kit.
+2. `signupForm` set → a form posting to the provider, with the provider's hosted page linked underneath.
+3. `signupUrl` set → the older button linking to a hosted signup page.
+4. The artist's fan list is on (`artists.features.fans`) → a form posting to Roadie. The address goes on the fan list
+   (`fans`), which the Fans page shows and which can be exported and imported into a provider.
+5. Otherwise nothing.
 
-Case 3 doesn't change Decision 6: Roadie collects, as the show signup page already does, and never sends to the list.
-It means no signup is lost before the provider account exists.
+Case 4 doesn't change Decision 6: Roadie collects, as the show signup page already does, and never sends to the list.
+
+## The Kit connection
+
+**Why through Roadie.** The signup lands in Fans and in Kit at once, with its consent record. The cost: signups need the
+app to be up (a pasted form doesn't).
+
+**The signup.** The fan is saved first. Then, server side (`src/server/kit/signup.ts`):
+
+1. `POST /v4/subscribers` (an upsert; an address Kit already has keeps its state), `state: "inactive"` when a confirming
+   form is chosen, else `"active"`.
+2. With a form chosen, `POST /v4/forms/{formId}/subscribers/{id}`, which sends that form's confirmation email. One form in
+   the account is picked on connect; Website › Forms changes it, including to "None". Leave the form's confirmation email
+   on and auto-confirm off. Kit documents the email for its bulk endpoint, not this one, so check it with a real address
+   after changing forms.
+3. Success sets `fans.sentAt` (never offered for export again) and `fans.kit` (`state`, `id`, `at`).
+4. Any failure (down, rate limit, revoked key, deleted form) leaves `sentAt` unset and records `fans.kit.error`. The
+   visitor still sees success. The Fans page offers "Send to Kit again" (`fans.retryKit`, 40 at a time), a repeat signup
+   retries too, and the CSV export includes them.
+
+**Webhooks.** Connect registers one endpoint with Kit's signed-webhooks API (`POST /v4/webhook_endpoints`):
+
+- URL: `https://app.myroadie.online/api/kit-webhooks/{artistId}`.
+- Events: `subscriber.activated`, `subscriber.unsubscribed`, `subscriber.bounced`, `subscriber.complained`.
+- Kit returns a signing secret once. Only that artist's endpoint has it, so only their Kit account can post: Roadie
+  verifies `X-Kit-Signature` (HMAC-SHA256 of `"{t}.{raw body}"`, 5-minute tolerance). A bad signature is 401, an artist
+  with no webhook is 404.
+- Each event sets the matching fan's `kit.state` (active, cancelled, bounced, complained) and `sentAt` if unset. An
+  address that isn't a fan is ignored. An event older than the fan's `kit.at` is skipped, so retries are harmless.
+- Disconnect removes the endpoint from Kit and forgets the key. Fans stay.
+
+The show signup page (`/f/{slug}`) and paper sheets don't go to Kit on their own; the CSV export covers them.
 
 ## Consent and double opt-in
 
@@ -122,16 +160,19 @@ Nothing else changes: `script-src 'none'`, no inline script.
 | Setting | Where it lives | Takes effect |
 | --- | --- | --- |
 | Where contact messages go | `sites/{artistId}.forms.contactEmail`, `site.settings.update` | at once |
-| The signup form (provider) | `site.json` `signupForm`, `site.write` | next publish |
+| The Kit connection and its confirming form | `kitConnections/{artistId}`, `site.kit.*` | at once |
+| The signup form (another provider) | `site.json` `signupForm`, `site.write` | next publish |
 
 Both are in the app under Website › Forms, for admins, person only. Nothing is an env var. `site.messages` (the list of
 received messages) is person only too: visitors' text never reaches Roadie's assistant or MCP.
 
 ## Secrets
 
-**None added.** A provider's form URL is public (it's in the page). Gmail uses the existing grants
-(`GOOGLE_TOKEN_KEY`, `GOOGLE_OAUTH_CLIENT_SECRET` in Secret Manager). A later `ListProvider` adapter that reads Kit
-counts would add an encrypted per-artist API key, as Decision 6 says.
+- **`KIT_TOKEN_KEY`** (Secret Manager): 32 bytes, base64. It encrypts (AES-256-GCM) each artist's Kit API key and webhook
+  signing secret in `kitConnections/{artistId}`. That collection is server only: no client rule, and no command returns
+  either value. The Kit key belongs to the artist's own account; there is no platform Kit key and no env fallback.
+- A provider's pasted form URL is public (it's in the page). Gmail uses the existing grants (`GOOGLE_TOKEN_KEY`,
+  `GOOGLE_OAUTH_CLIENT_SECRET`).
 
 ## Rendering note
 

@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { signKit, validSignature } from "@/server/kit/webhook";
 import { prepareSource, renderSite, renderPage, type SiteFile, type BlockData } from "@/server/sites/render";
 import { parseSignupPaste } from "@/lib/signupForm";
 
@@ -68,4 +69,15 @@ test("parseSignupPaste: Kit's embed code, a Kit address, Mailchimp's hidden fiel
   for (const bad of ["", "https://example.com/join", '<form action="http://x.example"><input type="email" name="e"></form>', '<form action="https://x.example"><input name="q"></form>']) {
     assert.ok("error" in parseSignupPaste(bad), bad);
   }
+});
+
+test("Kit signatures: HMAC of \"t.body\", either of two v1 entries, within five minutes", () => {
+  const now = Date.now(), t = Math.floor(now / 1000), body = "{\"events\":[]}";
+  const good = signKit("whsec_a", t, body);
+  assert.equal(validSignature("whsec_a", `t=${t},v1=${good}`, body, now), true);
+  assert.equal(validSignature("whsec_a", `t=${t},v1=${signKit("whsec_old", t, body)},v1=${good}`, body, now), true);
+  assert.equal(validSignature("whsec_b", `t=${t},v1=${good}`, body, now), false);
+  assert.equal(validSignature("whsec_a", `t=${t},v1=${good}`, `${body} `, now), false);
+  assert.equal(validSignature("whsec_a", `t=${t},v1=${good}`, body, now + 301_000), false);
+  assert.equal(validSignature("whsec_a", null, body, now), false);
 });

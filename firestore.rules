@@ -42,7 +42,7 @@ service cloud.firestore {
     // Per-user prefs (hidden nav sections and their order), id = uid: only their owner reads.
     match /userPrefs/{uid}        { allow read: if signedIn() && me() == uid; }
     // Server only, no rule on purpose: users/{uid}/private, googleGrants, invites, shortcutTokens, mutations, routeCache, geocodes,
-    // metaConnections, stagePlotTokens, assistantStops, ledger, platform, platformUsers, platformArtists, sharedEditRequests, usage.
+    // metaConnections, kitConnections, stagePlotTokens, assistantStops, ledger, platform, platformUsers, platformArtists, sharedEditRequests, usage.
 
     // ---------- Shared directories ----------
     match /venues/{id}            { allow read: if shared(); }

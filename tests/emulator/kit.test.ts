@@ -1,0 +1,209 @@
+import { test, before, after, beforeEach } from "node:test";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import assert from "node:assert/strict";
+import { startAll } from "../../fakes/run-all";
+import { registry } from "@/server/commands/registry";
+import { newRunId, type Ctx } from "@/server/ctx";
+import { db } from "@/server/db";
+import { firestore } from "@/server/admin";
+import { resetFakeHosting, fakeServe } from "@/server/integrations/hosting";
+import { createSiteDoc } from "@/server/sites/store";
+import { subscribe } from "@/server/sites/forms";
+import { signKit } from "@/server/kit/webhook";
+import { POST as webhook } from "@/app/api/kit-webhooks/[artistId]/route";
+import { isEligible } from "@/server/assistant/policy";
+import { resetEmulators, makeUser, makeArtist, TEST_ARTIST } from "./helpers";
+
+// docs/designs/sites/forms-email.md, "The Kit connection": website signups go into Kit, Kit's webhooks come back. Kit is fakes/fake-kit.
+
+let ctx: Ctx;
+let stop: () => Promise<void>;
+let dir: string;
+let kitUrl: string;
+before(async () => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), "fakes-"));
+  const s = await startAll({ dataDir: dir, ephemeral: true });
+  stop = s.close;
+  kitUrl = s.running["fake-kit"].url;
+  process.env.KIT_BASE_URL = kitUrl;
+  process.env.KIT_TOKEN_KEY = Buffer.alloc(32, 5).toString("base64");
+  process.env.GMAIL_BASE_URL = s.running["fake-gmail"].url;
+  process.env.APP_URL = "https://app.example.com";
+});
+after(async () => { await stop(); fs.rmSync(dir, { recursive: true, force: true }); });
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+const cmd = async (name: string, input: unknown, c: Ctx = ctx) => {
+  const x = registry[name];
+  return (await x.run(c, x.input.parse(input))) as Record<string, any>;
+};
+const kit = async (): Promise<any> => (await fetch(`${kitUrl}/__state`)).json();
+const tell = (what: string, body: unknown) => fetch(`${kitUrl}/${what}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+const visitor = { origin: "https://ingrid.web.app", forwardedFor: null };
+const fan = async () => (await db.list(ctx, "fans"))[0] as any;
+const stored = async () => (await firestore().doc(`kitConnections/${TEST_ARTIST}`).get()).data() as any;
+const KEY = "kit_test_key_123";
+
+beforeEach(async () => {
+  await resetEmulators();
+  resetFakeHosting();
+  await tell("__reset", {});
+  await makeArtist("Ingrid Avison", "ingrid-avison");
+  const a = await makeUser("ingrid@example.com", "admin", { name: "Ingrid" });
+  ctx = { uid: a.uid, role: "admin", artistId: TEST_ARTIST, via: "app", runId: newRunId() };
+  await db.update(ctx, "artists", TEST_ARTIST, { features: { fans: true, sites: true } });
+  await createSiteDoc(TEST_ARTIST, "Ingrid Avison", { project: "demo", liveSite: "ingrid", stagingSite: "ingrid-staging" }, a.uid);
+});
+
+test("connect: the key is stored encrypted, the one form confirms, and the webhooks are registered once", async () => {
+  const out = await cmd("site.kit.connect", { apiKey: KEY });
+  assert.deepEqual(out, { account: "Fake Kit account", forms: [{ id: 501, name: "Website signup" }], formId: 501, webhooks: true, webhookError: null });
+  const doc = await stored();
+  assert.doesNotMatch(JSON.stringify(doc), new RegExp(`${KEY}|whsec_`));
+  const [hook] = (await kit()).webhooks;
+  assert.equal(hook.url, `https://app.example.com/api/kit-webhooks/${TEST_ARTIST}`);
+  assert.deepEqual(hook.events, ["subscriber.activated", "subscriber.unsubscribed", "subscriber.bounced", "subscriber.complained"]);
+  await cmd("site.kit.connect", { apiKey: KEY });
+  assert.equal((await kit()).webhooks.length, 1);
+  const forms = await cmd("site.forms", {});
+  assert.equal(forms.signup, "kit");
+  assert.doesNotMatch(JSON.stringify(forms), new RegExp(`${KEY}|whsec_`));
+  await cmd("site.kit.disconnect", {});
+  assert.equal((await kit()).webhooks.length, 0);
+  assert.equal(await stored(), undefined);
+});
+
+test("connect refuses a key Kit doesn't know, and an artist whose fan list is off", async () => {
+  await tell("__fail", { path: "/v4/account", status: 401 });
+  await assert.rejects(cmd("site.kit.connect", { apiKey: KEY }), /Kit didn't accept that key/);
+  await tell("__fail", {});
+  await db.update(ctx, "artists", TEST_ARTIST, { features: { sites: true } });
+  await assert.rejects(cmd("site.kit.connect", { apiKey: KEY }), /fan list/);
+  assert.equal(await stored(), undefined);
+});
+
+test("a website signup goes into Kit right then, lands in Fans, and is not offered for export", async () => {
+  await cmd("site.kit.connect", { apiKey: KEY });
+  const r = await subscribe(TEST_ARTIST, { email: "A@Example.com" }, visitor);
+  assert.equal(r.redirect, "https://ingrid.web.app/subscribed");
+  assert.equal(r.confirm, true);
+  const [sub] = (await kit()).subscribers;
+  assert.deepEqual([sub.email_address, sub.state, sub.forms], ["a@example.com", "inactive", [501]]);
+  const f = await fan();
+  assert.ok(f.sentAt);
+  assert.deepEqual([f.kit.state, f.kit.id, f.kit.error], ["inactive", sub.id, undefined]);
+  assert.equal((await cmd("fans.forExport", {})).total, 0);
+  assert.deepEqual((await cmd("fans.list", {})).fans[0].kit, { state: "inactive", error: null });
+});
+
+test("with no confirming form the subscriber is added as active", async () => {
+  await cmd("site.kit.connect", { apiKey: KEY });
+  await cmd("site.kit.setForm", { formId: null });
+  const r = await subscribe(TEST_ARTIST, { email: "a@example.com" }, visitor);
+  assert.equal(r.confirm, false);
+  const [sub] = (await kit()).subscribers;
+  assert.deepEqual([sub.state, sub.forms], ["active", []]);
+  await assert.rejects(cmd("site.kit.setForm", { formId: 999 }), /no such form/);
+});
+
+test("Kit failing keeps the fan, in the export, and a retry sends it", async () => {
+  await cmd("site.kit.connect", { apiKey: KEY });
+  await tell("__fail", { path: "/v4/forms/", status: 429 });
+  const r = await subscribe(TEST_ARTIST, { email: "a@example.com" }, visitor);
+  assert.ok(r.redirect);
+  assert.equal(r.confirm, false);
+  let f = await fan();
+  assert.equal(f.sentAt, undefined);
+  assert.match(f.kit.error, /429/);
+  assert.equal((await cmd("fans.forExport", {})).total, 1);
+  assert.deepEqual(await cmd("fans.retryKit", {}), { sent: 0, failed: 1, left: 0 });
+  await tell("__fail", {});
+  assert.deepEqual(await cmd("fans.retryKit", {}), { sent: 1, failed: 0, left: 0 });
+  f = await fan();
+  assert.ok(f.sentAt);
+  assert.equal(f.kit.error, undefined);
+  assert.equal((await kit()).subscribers.length, 1);
+});
+
+test("marking an exported fan as sent clears its Kit failure", async () => {
+  await cmd("site.kit.connect", { apiKey: KEY });
+  await tell("__fail", { path: "/v4/subscribers", status: 500 });
+  await subscribe(TEST_ARTIST, { email: "a@example.com" }, visitor);
+  await cmd("fans.markSent", { ids: (await cmd("fans.forExport", {})).ids });
+  const f = await fan();
+  assert.ok(f.sentAt);
+  assert.equal(f.kit.error, undefined);
+});
+
+test("with no Kit connected a signup stays in Roadie only", async () => {
+  await subscribe(TEST_ARTIST, { email: "a@example.com" }, visitor);
+  const f = await fan();
+  assert.equal(f.sentAt, undefined);
+  assert.equal(f.kit, undefined);
+  assert.equal((await kit()).subscribers.length, 0);
+});
+
+async function deliver(type: string, email: string, o: { created?: string; secret?: string; t?: number; artist?: string } = {}) {
+  const body = JSON.stringify({ delivery_id: 1, events: [{ id: "e1", type, created: o.created ?? new Date(Date.now() + 1000).toISOString(), data: { subscriber: { id: 7, email_address: email } } }] });
+  const t = o.t ?? Math.floor(Date.now() / 1000);
+  const secret = o.secret ?? (await kit()).webhooks[0]?.secret ?? "none";
+  const artistId = o.artist ?? TEST_ARTIST;
+  return webhook(new Request(`http://x/api/kit-webhooks/${artistId}`, { method: "POST", body, headers: { "content-type": "application/json", "x-kit-signature": `t=${t},v1=${signKit(secret, t, body)}` } }),
+    { params: Promise.resolve({ artistId }) });
+}
+
+test("webhooks change the matching fan's Kit state; older events and strangers are ignored", async () => {
+  await cmd("site.kit.connect", { apiKey: KEY });
+  await subscribe(TEST_ARTIST, { email: "a@example.com" }, visitor);
+  assert.equal((await deliver("subscriber.activated", "A@example.com")).status, 200);
+  assert.equal((await fan()).kit.state, "active");
+  assert.equal((await deliver("subscriber.unsubscribed", "a@example.com", { created: new Date(Date.now() + 5000).toISOString() })).status, 200);
+  assert.equal((await fan()).kit.state, "cancelled");
+  // a late retry of the earlier event changes nothing
+  assert.deepEqual(await (await deliver("subscriber.activated", "a@example.com", { created: new Date().toISOString() })).json(), { ok: true, changed: 0 });
+  assert.equal((await fan()).kit.state, "cancelled");
+  for (const [type, state] of [["subscriber.bounced", "bounced"], ["subscriber.complained", "complained"]]) {
+    await deliver(type, "a@example.com", { created: new Date(Date.now() + 60_000 + (state === "complained" ? 1000 : 0)).toISOString() });
+    assert.equal((await fan()).kit.state, state);
+  }
+  assert.deepEqual(await (await deliver("subscriber.unsubscribed", "nobody@example.com")).json(), { ok: true, changed: 0 });
+  assert.equal((await db.list(ctx, "fans")).length, 1);
+});
+
+test("an unsubscribe in Kit of a fan not yet sent keeps them out of the export", async () => {
+  await subscribe(TEST_ARTIST, { email: "a@example.com" }, visitor);
+  await cmd("site.kit.connect", { apiKey: KEY });
+  await deliver("subscriber.unsubscribed", "a@example.com");
+  assert.equal((await cmd("fans.forExport", {})).total, 0);
+});
+
+test("only this artist's signing secret is accepted, and only fresh", async () => {
+  await cmd("site.kit.connect", { apiKey: KEY });
+  await subscribe(TEST_ARTIST, { email: "a@example.com" }, visitor);
+  assert.equal((await deliver("subscriber.unsubscribed", "a@example.com", { secret: "whsec_someone_else" })).status, 401);
+  assert.equal((await deliver("subscriber.unsubscribed", "a@example.com", { t: Math.floor(Date.now() / 1000) - 3600 })).status, 401);
+  assert.equal((await deliver("subscriber.unsubscribed", "a@example.com", { artist: "someone-else" })).status, 404);
+  assert.equal((await fan()).kit.state, "inactive");
+});
+
+test("published: with Kit connected the signup posts to Roadie even where a form was pasted", async () => {
+  await cmd("site.write", { path: "index.html", body: "<h1>Hi</h1><roadie-signup></roadie-signup>" });
+  await cmd("site.write", { path: "site.json", body: JSON.stringify({ title: "x", signupForm: { action: "https://app.kit.com/forms/1/subscriptions", emailField: "email_address" } }) });
+  await cmd("site.publish", { site: "live" });
+  assert.match((await fakeServe("ingrid", "/"))!, /app\.kit\.com\/forms\/1\/subscriptions/);
+  await cmd("site.kit.connect", { apiKey: KEY });
+  await cmd("site.publish", { site: "live" });
+  const home = (await fakeServe("ingrid", "/"))!;
+  assert.match(home, new RegExp(`action="https://app\\.example\\.com/api/site-forms/${TEST_ARTIST}/signup"`));
+  assert.doesNotMatch(home, /app\.kit\.com/);
+  assert.match((await fakeServe("ingrid", "/subscribed"))!, /Check your email/);
+});
+
+test("Roadie and MCP never get the Kit commands", () => {
+  for (const n of ["site.kit.connect", "site.kit.setForm", "site.kit.disconnect", "fans.retryKit"]) {
+    assert.equal(isEligible(n, "admin"), false, n);
+    assert.equal(registry[n].roles.includes("mcp"), false, n);
+  }
+});

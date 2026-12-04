@@ -9,6 +9,7 @@ import { bandsintownEligible } from "@/lib/bandsintown";
 import { publicShowName } from "@/lib/shows";
 import { ARTIST_LINKS } from "@/schema/artists";
 import { appUrl } from "@/lib/app-url";
+import { getKit } from "../kit/connection";
 import type { BlockData, PublicShow } from "./render";
 
 export async function blockData(ctx: Ctx): Promise<BlockData & { today: string }> {
@@ -34,6 +35,10 @@ export async function blockData(ctx: Ctx): Promise<BlockData & { today: string }
     .map(([key, label]) => ({ key, label, url: links[key] as string }));
   const base = `${appUrl()}/api/site-forms/${encodeURIComponent(ctx.artistId)}`;
   const fans = (artist?.features as { fans?: boolean } | undefined)?.fans === true;
-  const forms = { contact: `${base}/contact`, ...(fans ? { list: `${base}/signup` } : {}) };
+  const kit = fans ? await getKit(ctx.artistId) : null;
+  const forms = {
+    contact: `${base}/contact`, ...(fans ? { list: `${base}/signup` } : {}),
+    ...(kit ? { kit: kit.formId === null ? "direct" as const : "confirm" as const } : {}),
+  };
   return { artistName: (artist?.publicName as string) || (artist?.name as string) || "", shows: pub, links: out, forms, today };
 }

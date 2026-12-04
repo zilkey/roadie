@@ -13,6 +13,8 @@ import {
   artistShows, canSeeFans, citiesFor, countableShow, deleteFan, loadFans, requireFan, requireFanAdmin, showLabel, upsertFan,
 } from "../fans";
 import { geocodeCity, geocodeText } from "../geocode";
+import { getKit } from "../kit/connection";
+import { sendFanToKit } from "../kit/signup";
 import { dateInZone } from "@/lib/timezone";
 import { zoneOf } from "../zone";
 import { NO_CITY, cityLabel, fanCsv, haversineMiles, mergeCities, sameCity, type CityLike } from "@/lib/fans";
@@ -30,6 +32,7 @@ const present = (f: Doc) => ({
   cities: ((f.cities ?? []) as CityLike[]).map((c) => ({ city: c.city, ...(c.state ? { state: c.state } : {}) })),
   showIds: (f.showIds ?? []) as string[], source: f.source as string, addedAt: iso(f.createdAt), lastSeenAt: iso(f.lastSeenAt),
   sentAt: iso(f.sentAt),
+  kit: f.kit ? { state: (f.kit.state ?? null) as string | null, error: (f.kit.error ?? null) as string | null } : null,
 });
 
 const cityInput = { city: z.string().trim().min(1).max(80), state: z.string().trim().max(40).optional() };
@@ -108,7 +111,7 @@ export const fansRemove = defineCommand({
 export const fansList = defineCommand({
   name: "fans.list", roles: [...ADMIN_ONLY],
   description:
-    "List fans with their email, first name, cities, shows, source (list|paper), when they were added and sentAt (when they were sent to the band's email provider, else null) (admins only; everyone else uses fans.counts). " +
+    "List fans with their email, first name, cities, shows, source (list|paper), when they were added, sentAt (when they were sent to the band's email provider, else null) and kit (when the band has Kit connected: state active, inactive = hasn't confirmed, cancelled = unsubscribed, bounced or complained; error = the signup didn't reach Kit) (admins only; everyone else uses fans.counts). " +
     "Optional filters, ANDed: showId, city (\"Boise\" or \"Boise, ID\", any case), notSent. Newest first, up to limit (default 200); count is every match.",
   input: strict({
     showId: z.string().min(1).optional(), city: z.string().trim().min(1).optional(), notSent: z.boolean().optional(),
@@ -238,10 +241,14 @@ export const fansMarkSent = defineCommand({
     // Chunked: one transaction per 200 fans stays well under Firestore's write limit (each fan also writes a history entry).
     for (let at = 0; at < targets.length; at += 200) {
       const done = await run(ctx, async (w) => {
-        const todo: string[] = [];
+        const todo: Doc[] = [];
         const chunk = targets.slice(at, at + 200);
-        for (const id of chunk) if (!(await requireFan(w, id)).sentAt) todo.push(id);
-        for (const id of todo) await w.update("fans", id, { sentAt: w.now });
+        for (const id of chunk) { const f = await requireFan(w, id); if (!f.sentAt) todo.push(f); }
+        for (const f of todo) {
+          // Imported by hand, so a failed Kit signup no longer needs a retry.
+          const { error, ...kit } = (f.kit ?? {}) as { error?: string };
+          await w.update("fans", f.id, { sentAt: w.now, ...(error ? { kit } : {}) });
+        }
         return { marked: todo.length, skipped: chunk.length - todo.length };
       });
       marked += done.marked; skipped += done.skipped;
@@ -250,4 +257,22 @@ export const fansMarkSent = defineCommand({
   },
 });
 
-export const fanCommands = [fansAdd, fansUpdate, fansRemove, fansList, fansCounts, fansNear, fansNewSince, fansForExport, fansMarkSent];
+/** Two Kit calls a fan, and Kit allows 120 a minute. */
+const RETRY_BATCH = 40;
+export const fansRetryKit = defineCommand({
+  name: "fans.retryKit", roles: ["admin"], input: strict({}),
+  description: "Send again the website signups that didn't reach Kit (admins, person only). Returns {sent, failed, left}.",
+  async run(ctx) {
+    await requireFanAdmin(ctx);
+    if (!(await getKit(ctx.artistId))) throw new AppError("invalid_input", "Kit isn't connected (Website › Forms).", 400);
+    const failed = (await loadFans(ctx)).filter((f) => f.kit?.error);
+    let sent = 0, again = 0;
+    for (const f of failed.slice(0, RETRY_BATCH)) {
+      const r = await sendFanToKit(ctx, f.id);
+      if (r.connected && r.ok) sent++; else again++;
+    }
+    return { sent, failed: again, left: Math.max(0, failed.length - RETRY_BATCH) };
+  },
+});
+
+export const fanCommands = [fansRetryKit, fansAdd, fansUpdate, fansRemove, fansList, fansCounts, fansNear, fansNewSince, fansForExport, fansMarkSent];

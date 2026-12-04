@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 /**
  * Where the e2e run's own servers live. Tests never share ports, data or a Next build with `npm run dev:all`
- * (emulators 8280/9319, Next 3100, fakes 3201-3208), so a test run can't touch dev data. Keep in sync with
+ * (emulators 8280/9319, Next 3100, fakes 3201-3209), so a test run can't touch dev data. Keep in sync with
  * firebase.test.json and the `test:emulator` script in package.json.
  * `npm run e2e` (scripts/e2e.ts) runs the specs in shards; shard n uses these ports + 1000 x n, with its own emulators, fakes and Next build.
  * Every port is its dev port + TEST_PORT_OFFSET (10 by default). A worktree claims its own offset with
@@ -22,6 +22,7 @@ export const SPOTIFY = `http://${at(3205)}`;
 export const ORS = `http://${at(3206)}`;
 export const EIA = `http://${at(3207)}`;
 export const META = `http://${at(3208)}`;
+export const KIT = `http://${at(3209)}`;
 /** The seeded artist's URL name (scripts/seed.ts): every band page is under /artists/{slug}. */
 export const ARTIST_SLUG = "nora-quill-band";
 /** A band page of the seeded artist: A("/shows/1") -> "/artists/nora-quill-band/shows/1". */

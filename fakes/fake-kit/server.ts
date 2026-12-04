@@ -1,0 +1,76 @@
+import { createHmac } from "node:crypto";
+import { defineFake, esc, HttpError, runIfMain, type FakeReq, type Route } from "../lib";
+
+/**
+ * Kit's API v4, as much of it as Roadie calls. Any key starting "kit_" is accepted; one account with one form. `POST /__fail`
+ * {path, status} makes matching calls fail until {} clears it; `POST /__forms` {forms} replaces the forms.
+ * `POST /__event` {type, email, created?} delivers a signed event to every registered webhook, as Kit would.
+ */
+interface Sub { id: number; email_address: string; first_name: string | null; state: string; forms: number[] }
+interface State {
+  subscribers: Sub[]; forms: { id: number; name: string; archived: boolean }[];
+  webhooks: { id: number; name: string; url: string; events: string[]; secret: string }[];
+  fail: { path: string; status: number } | null; next: number;
+}
+
+const initial = (): State => ({ subscribers: [], forms: [{ id: 501, name: "Website signup", archived: false }], webhooks: [], fail: null, next: 1 });
+
+/** Every v4 call: the key (checked by the header being sent, see below) and the injected failure. */
+const v4 = (h: (req: FakeReq, s: State) => unknown) => (req: FakeReq, s: State) => {
+  if (s.fail && req.path.startsWith(s.fail.path)) throw new HttpError(s.fail.status, "Injected failure");
+  return h(req, s);
+};
+
+const routes: Route<State>[] = [
+  ["GET", "/v4/account", v4(() => ({ account: { name: "Fake Kit account" } }))],
+  ["GET", "/v4/forms", v4((_r, s) => ({ forms: s.forms }))],
+  ["POST", "/v4/subscribers", v4(({ body }, s) => {
+    const email = String(body.email_address ?? "").toLowerCase();
+    if (!email.includes("@")) throw new HttpError(422, "Email address is invalid");
+    let sub = s.subscribers.find((x) => x.email_address === email);
+    const created = !sub;
+    if (!sub) { sub = { id: s.next++, email_address: email, first_name: body.first_name ?? null, state: body.state ?? "active", forms: [] }; s.subscribers.push(sub); }
+    else if (body.first_name) sub.first_name = body.first_name;
+    return { status: created ? 201 : 200, json: { subscriber: sub } };
+  })],
+  ["POST", "/v4/forms/:form/subscribers/:id", v4(({ params }, s) => {
+    const sub = s.subscribers.find((x) => x.id === Number(params.id));
+    const form = s.forms.find((f) => f.id === Number(params.form));
+    if (!sub) throw new HttpError(404, "Not found");
+    if (!form) throw new HttpError(422, "Form is archived or deleted");
+    if (!sub.forms.includes(form.id)) sub.forms.push(form.id);
+    return { status: 201, json: { subscriber: sub } };
+  })],
+  ["GET", "/v4/webhook_endpoints", v4((_r, s) => ({ webhook_endpoints: s.webhooks.map(({ secret: _secret, ...w }) => w) }))],
+  ["POST", "/v4/webhook_endpoints", v4(({ body }, s) => {
+    const id = s.next++;
+    const w = { id, name: String(body.name ?? ""), url: String(body.url), events: body.events as string[], secret: `whsec_fake_${id}` };
+    s.webhooks.push(w);
+    return { status: 201, json: { webhook_endpoint: w } };
+  })],
+  ["DELETE", "/v4/webhook_endpoints/:id", v4(({ params }, s) => {
+    s.webhooks = s.webhooks.filter((w) => w.id !== Number(params.id));
+    return {};
+  })],
+  ["GET", "/__state", (_r, s) => s],
+  ["POST", "/__fail", ({ body }, s) => { s.fail = body.path ? { path: body.path, status: Number(body.status ?? 500) } : null; return {}; }],
+  ["POST", "/__forms", ({ body }, s) => { s.forms = body.forms; return {}; }],
+  ["POST", "/__event", async ({ body }, s) => {
+    const sub = s.subscribers.find((x) => x.email_address === String(body.email).toLowerCase());
+    const raw = JSON.stringify({ delivery_id: s.next++, events: [{ id: `evt-${s.next++}`, type: body.type, created: body.created ?? new Date().toISOString(), data: { subscriber: { id: sub?.id ?? 0, email_address: body.email } } }] });
+    const t = Math.floor(Date.now() / 1000);
+    const statuses = [];
+    for (const w of s.webhooks) {
+      const res = await fetch(w.url, { method: "POST", body: raw, headers: { "content-type": "application/json", "x-kit-signature": `t=${t},v1=${createHmac("sha256", w.secret).update(`${t}.${raw}`).digest("hex")}` } });
+      statuses.push(res.status);
+    }
+    return { statuses };
+  }],
+];
+
+export const fakeKit = defineFake<State>({
+  name: "fake-kit", defaultPort: 3209, initial, routes,
+  page: (s) => `<h3>Subscribers</h3><table><tr><th>Email</th><th>State</th></tr>${s.subscribers.map((x) => `<tr><td>${esc(x.email_address)}</td><td>${esc(x.state)}</td></tr>`).join("")}</table>
+<h3>Webhooks</h3><ul>${s.webhooks.map((w) => `<li>${esc(w.url)}</li>`).join("")}</ul>`,
+});
+runIfMain(import.meta, fakeKit);

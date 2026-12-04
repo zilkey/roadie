@@ -32,7 +32,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ artistI
     if (r.redirect) return new Response(null, { status: 303, headers: { location: r.redirect, "cache-control": "no-store" } });
     return form === "contact"
       ? page(200, "Message sent", `Thanks for writing to ${r.artistName}.`, r.home)
-      : page(200, "You’re on the list", `Thanks for signing up with ${r.artistName}.`, r.home);
+      : r.confirm ? page(200, "Check your email", `Click the link we sent to finish signing up with ${r.artistName}.`, r.home)
+        : page(200, "You’re on the list", `Thanks for signing up with ${r.artistName}.`, r.home);
   } catch (e) {
     if (e instanceof AppError) return page(e.status, "That didn’t go through", e.message);
     console.error(e);

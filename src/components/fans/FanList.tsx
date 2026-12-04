@@ -9,6 +9,16 @@ import type { SaveState } from "@/lib/autosave";
 
 const dateOf = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "");
 
+const KIT_STATE: Record<string, string> = { inactive: "Not confirmed", cancelled: "Unsubscribed", bounced: "Bounced", complained: "Marked as spam" };
+
+/** Sent to the email provider, and what Kit says since. */
+function Sent({ fan }: { fan: FanRow }) {
+  if (fan.kit?.error) return <span className="chip" title={fan.kit.error}>Didn&apos;t reach Kit</span>;
+  const state = fan.kit?.state ? KIT_STATE[fan.kit.state] : undefined;
+  if (state) return <span className="chip">{state}</span>;
+  return fan.sentAt ? <>{dateOf(fan.sentAt)}</> : <span className="s">Not yet</span>;
+}
+
 /** The first name, edited in place: saved 800ms after typing stops and on blur, as the other record pages do. */
 function NameCell({ fan }: { fan: FanRow }) {
   const [v, setV] = useState(fan.firstName ?? "");
@@ -59,7 +69,7 @@ export function FanList({ fans, showLabels }: { fans: FanRow[]; showLabels: Map<
               <td data-testid="fan-cities">{f.cities.map(cityLabel).join(" · ") || <span className="s">No city</span>}</td>
               <td className="s">{f.showIds.map((s) => showLabels.get(s) ?? "Deleted show").join(" · ") || "—"}</td>
               <td><span className="chip">{f.source === "paper" ? "Paper" : "Online"}</span></td>
-              <td data-testid="fan-sent">{f.sentAt ? dateOf(f.sentAt) : <span className="s">Not yet</span>}</td>
+              <td data-testid="fan-sent"><Sent fan={f} /></td>
               <td className="act"><button type="button" className="btn outline danger sm" aria-label={`Delete ${f.email}`} data-testid="fan-delete" onClick={() => { setError(null); setGone(f); }}>Delete</button></td>
             </tr>
           ))}

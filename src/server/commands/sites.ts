@@ -13,6 +13,7 @@ import { sitePath, siteTarget, urlOfPage } from "@/schema/sites";
 import { blockData } from "../sites/blocks";
 import { blockInputsOf, parseConfig, prepareSource, renderPage } from "../sites/render";
 import { sendingMailboxes } from "../sites/forms";
+import { connectKit, disconnectKit, getKit, setKitForm } from "../kit/connection";
 import { db } from "../db";
 import { promoteStaging, publishDraft, reconcile, rollbackTo } from "../sites/publish";
 import {
@@ -247,16 +248,52 @@ export const siteForms = defineCommand({
     const cfg = parseConfig(draft.find((f) => f.path === "site.json")?.body);
     const artist = await db.get(ctx, "artists", ctx.artistId);
     const uses = (tag: string) => draft.some((f) => (f.kind === "page" || f.kind === "partial") && f.body.includes(`<${tag}`));
-    const signup = cfg.signupForm ? "provider" : cfg.signupUrl ? "link" : (artist?.features as { fans?: boolean } | undefined)?.fans === true ? "roadie" : "off";
+    const fans = (artist?.features as { fans?: boolean } | undefined)?.fans === true;
+    const kit = await getKit(ctx.artistId);
+    const signup = kit && fans ? "kit" : cfg.signupForm ? "provider" : cfg.signupUrl ? "link" : fans ? "roadie" : "off";
     return {
       contactEmail: site.forms?.contactEmail ?? null,
       sendsFrom: (await sendingMailboxes(ctx.artistId))[0] ?? null,
       hasContact: uses("roadie-contact"), hasSignup: uses("roadie-signup"),
-      signup: signup as "provider" | "link" | "roadie" | "off",
+      signup: signup as "kit" | "provider" | "link" | "roadie" | "off",
+      kit,
       signupHost: cfg.signupForm ? new URL(cfg.signupForm.action).hostname : cfg.signupUrl ? new URL(cfg.signupUrl).hostname : null,
       messages: (await listMessages(ctx.artistId, 50)).map((m) => ({ id: m.id, name: m.name, email: m.email, message: m.message, at: new Date(m.at).toISOString(), state: m.state, to: m.to ?? null, error: m.error ?? null })),
     };
   },
 });
 
-export const siteCommands = [siteStatus, sitePages, siteRead, siteWrite, siteEdit, siteRemove, sitePreview, siteVersions, sitePublish, sitePromote, siteRollback, siteReconcile, siteSettings, siteForms];
+export const siteKitConnect = defineCommand({
+  name: "site.kit.connect", roles: [...PERSON], input: strict({ apiKey: z.string().trim().min(8, "Paste your Kit API key").max(200).regex(/^\S+$/, "A key has no spaces") }),
+  description: "Connect the band's Kit account with its API key (admins, person only): website signups then go into Kit, and Kit's unsubscribes and bounces show on Fans.",
+  async run(ctx, { apiKey }) {
+    requireAdmin(ctx);
+    await requireSite(ctx);
+    const artist = await db.get(ctx, "artists", ctx.artistId);
+    if ((artist?.features as { fans?: boolean } | undefined)?.fans !== true) throw new AppError("invalid_input", "Turn on the fan list in Artist settings first: signups are kept there too.", 400);
+    return connectKit(ctx.artistId, apiKey, ctx.uid);
+  },
+});
+
+export const siteKitForm = defineCommand({
+  name: "site.kit.setForm", roles: [...PERSON], input: strict({ formId: z.number().int().positive().nullable() }),
+  description: "Which Kit form emails new website signups its confirmation link (admins, person only); null adds them to Kit without one.",
+  async run(ctx, { formId }) {
+    requireAdmin(ctx);
+    await requireSite(ctx);
+    return setKitForm(ctx.artistId, formId);
+  },
+});
+
+export const siteKitDisconnect = defineCommand({
+  name: "site.kit.disconnect", roles: [...PERSON], input: strict({}),
+  description: "Disconnect Kit (admins, person only): remove Roadie's webhook from Kit and forget the API key. Fans stay.",
+  async run(ctx) {
+    requireAdmin(ctx);
+    await requireSite(ctx);
+    await disconnectKit(ctx.artistId);
+    return { disconnected: true };
+  },
+});
+
+export const siteCommands = [siteKitConnect, siteKitForm, siteKitDisconnect, siteStatus, sitePages, siteRead, siteWrite, siteEdit, siteRemove, sitePreview, siteVersions, sitePublish, sitePromote, siteRollback, siteReconcile, siteSettings, siteForms];
