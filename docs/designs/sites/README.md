@@ -412,6 +412,9 @@ blocks would show now with what they showed when each site's current version was
 
 ## Decision 6: the list provider
 
+The contact form and the signup form are designed in [forms-email.md](forms-email.md) (built 2026-12-03). It picks
+Kit as the provider, and says where it differs from this section.
+
 Roadie never stores, sends to or exports the provider's list.
 
 - **Phase 4 (Ingrid): a plain signup form.** `<roadie-signup>` renders a plain
