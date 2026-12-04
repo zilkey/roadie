@@ -49,3 +49,21 @@ test("preview the draft, publish to staging, promote, roll back", async ({ page 
   await expect(page.getByTestId("site-done")).toContainText("rolls live back");
   await expect(page.getByTestId("site-paused")).toBeVisible();
 });
+
+test("forms: where contact mail goes saves as you leave the box; a pasted provider form is connected", async ({ page }) => {
+  await signInAs(page, "rudy");
+  await page.getByTestId("more-toggle").click();
+  await page.getByTestId("more-website").click();
+  const forms = page.getByTestId("site-forms");
+  await expect(forms).toBeVisible();
+  await page.getByTestId("site-contact-email").fill("booking@example.com");
+  await page.getByTestId("site-contact-email").blur();
+  await expect(page.getByTestId("site-forms-done")).toHaveText("Saved.");
+  await page.getByTestId("site-signup-paste").fill('<form action="https://app.kit.com/forms/42/subscriptions" method="post"><input type="text" name="email_address"></form>');
+  await page.getByTestId("site-signup-connect").click();
+  await expect(page.getByTestId("site-signup-state")).toHaveText("Signups go straight to app.kit.com.");
+  await page.reload();
+  await expect(page.getByTestId("site-contact-email")).toHaveValue("booking@example.com");
+  await page.getByTestId("site-signup-disconnect").click();
+  await expect(page.getByTestId("site-signup-state")).not.toContainText("kit.com");
+});

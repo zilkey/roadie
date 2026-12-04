@@ -156,6 +156,7 @@ const ROUTES: Record<string, string> = {
   "shortcut/now": "shortcut token", "shortcut/rehearsals": "shortcut token", "shortcut/rehearsals/[id]/songs": "shortcut token",
   "availability/[id]/[musicianId]/[token]": "the ask's artistId, after the token hash check",
   "plot/[id]/[token]": "the plot's artistId, after the token check",
+  "site-forms/[artistId]/[form]": "none: a visitor's form post names the artist; it must have a site and not be suspended (src/server/sites/forms.ts)",
   "public/[slug]/signup": "the slug's artist", "public/[slug]/list": "the slug's artist",
   "posts/thumb/[artistId]/[fileId]": "the HMAC's artistId", "posts/media/[postId]/[index]": "the HMAC's artistId (resolveSigned)",
   "google/callback": "the signed state's artistId", "meta/callback": "the signed state's artistId",

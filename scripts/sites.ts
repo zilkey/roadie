@@ -7,6 +7,7 @@
  *   npx tsx scripts/sites.ts promote --artist <id>
  *   npx tsx scripts/sites.ts status  --artist <id>
  *
+ * Publishing to real Hosting points the site's forms at APP_URL (default https://app.myroadie.online).
  * Against prod: GCLOUD_PROJECT=roadie-prod-iab SITES_HOSTING_PROJECT=roadie-prod-iab GOOGLE_APPLICATION_CREDENTIALS=.secrets/<key>.json.
  * Without SITES_HOSTING_PROJECT the in-memory fake Hosting answers (nothing is published). The folder holds index.html, other
  * pages, partials/header.html, partials/footer.html, style.css, site.json and img/… (see the site.write command's help).
@@ -48,6 +49,8 @@ function walk(dir: string): string[] {
 
 async function main() {
   useProdKey();
+  // The forms on a published page post to the app.
+  if (process.env.SITES_HOSTING_PROJECT) process.env.APP_URL ??= "https://app.myroadie.online";
   const artist = await db.get(importCtx(artistId!), "artists", artistId!);
   if (!artist) throw new Error(`No artist ${artistId}`);
   const api = hostingClient();

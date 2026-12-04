@@ -13,7 +13,9 @@ import { SiteConfig, kindOfPath, urlOfPage, type SiteFileKind, type SiteTarget }
 export interface SiteFile { path: string; kind: SiteFileKind; body: string }
 export interface PublicShow { date: string; name: string; place?: string; ticketUrl?: string; time?: string }
 export interface PublicLink { key: string; label: string; url: string }
-export interface BlockData { artistName: string; shows: PublicShow[]; links: PublicLink[] }
+/** Where the forms post (docs/designs/sites/forms-email.md): the app's endpoints. `list` only when the artist's fan list is on. */
+export interface FormActions { contact: string; list?: string }
+export interface BlockData { artistName: string; shows: PublicShow[]; links: PublicLink[]; forms?: FormActions }
 
 export interface RenderOpts {
   mode: "public" | "preview";
@@ -54,7 +56,7 @@ export function parseConfig(body: string | undefined): SiteConfig {
 }
 
 /** The hash of exactly the data the blocks use: a refresh rebuilds only when it changes (Decision 5). */
-export const blockInputsOf = (d: BlockData) => sha256(JSON.stringify({ shows: d.shows, links: d.links, name: d.artistName }));
+export const blockInputsOf = (d: BlockData) => sha256(JSON.stringify({ shows: d.shows, links: d.links, name: d.artistName, forms: d.forms }));
 
 const MIME: Record<string, string> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif", svg: "image/svg+xml" };
 export const mimeOf = (path: string) => MIME[path.split(".").pop()!.toLowerCase()] ?? "application/octet-stream";
@@ -76,16 +78,68 @@ function linksBlock(d: BlockData, preview: boolean) {
   return `<ul class="roadie-links">${d.links.map((l) => `<li><a class="roadie-link roadie-link-${esc(l.key.toLowerCase())}" href="${preview ? "#" : esc(l.url)}" rel="noopener">${esc(l.label)}</a></li>`).join("")}</ul>`;
 }
 
-function signupBlock(cfg: SiteConfig, preview: boolean) {
-  if (!cfg.signupUrl) return "";
-  return `<div class="roadie-signup"><a class="roadie-signup-button" href="${preview ? "#" : esc(cfg.signupUrl)}" rel="noopener">${esc(cfg.signupLabel || "Join the mailing list")}</a></div>`;
+/** What the forms on a page post to, for the CSP's form-action. */
+export interface FormUse { /** The app's endpoints (contact, Roadie's list). */ roadie: string[]; /** The list provider's form. */ provider: string[] }
+
+/** A field no person sees: a bot that fills every box gives itself away. */
+export const HONEYPOT = "website";
+const honeypot = `<div style="position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden" aria-hidden="true"><label>Leave this empty<input type="text" name="${HONEYPOT}" tabindex="-1" autocomplete="off"></label></div>`;
+export const consentText = (artistName: string) => `Get emails from ${artistName} about shows and music. Unsubscribe any time.`;
+/** Plain defaults for the forms, at no specificity, so the site's own CSS wins. */
+const FORM_CSS = `:where(.roadie-form){display:grid;gap:12px;max-width:30rem;margin:16px auto;text-align:left}:where(.roadie-form label){display:grid;gap:4px}:where(.roadie-form input,.roadie-form textarea){font:inherit;padding:10px 12px;border:1px solid #bbb;background:#fff;color:#111;width:100%;box-sizing:border-box}:where(.roadie-form button){font:inherit;font-weight:700;padding:12px 28px;border:0;background:#222;color:#fff;cursor:pointer;justify-self:start}:where(.roadie-form-note){font-size:.85em;opacity:.8;margin:0}`;
+
+function contactBlock(d: BlockData, preview: boolean, use: FormUse) {
+  if (!d.forms) return "";
+  use.roadie.push(d.forms.contact);
+  return `<form class="roadie-form roadie-contact" method="post" action="${preview ? "#" : esc(d.forms.contact)}" accept-charset="utf-8">`
+    + `<label>Name<input type="text" name="name" required maxlength="100" autocomplete="name"></label>`
+    + `<label>Email<input type="email" name="email" required maxlength="254" autocomplete="email"></label>`
+    + `<label>Message<textarea name="message" required maxlength="5000" rows="6"></textarea></label>`
+    + `${honeypot}<button type="submit">Send</button></form>`;
+}
+
+/** First match wins: the provider's form; a link to a hosted signup page; Roadie's own list; nothing. */
+function signupBlock(cfg: SiteConfig, d: BlockData, preview: boolean, use: FormUse) {
+  const label = esc(cfg.signupLabel || "Join the mailing list");
+  const link = cfg.signupUrl ? `<a class="roadie-signup-button" href="${preview ? "#" : esc(cfg.signupUrl)}" rel="noopener">${label}</a>` : "";
+  const form = (action: string, field: string, extra: string, under: string) =>
+    `<div class="roadie-signup"><form class="roadie-form roadie-signup-form" method="post" action="${preview ? "#" : esc(action)}" accept-charset="utf-8">`
+    + `<label>Email<input type="email" name="${esc(field)}" required maxlength="254" autocomplete="email"></label>${extra}`
+    + `<button type="submit" class="roadie-signup-button">${label}</button></form>${under}</div>`;
+  const p = cfg.signupForm;
+  if (p) {
+    use.provider.push(p.action);
+    const hidden = Object.entries(p.hidden ?? {}).map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`).join("");
+    const under = cfg.signupUrl ? `<p class="roadie-form-note"><a href="${preview ? "#" : esc(cfg.signupUrl)}" rel="noopener">Or use the signup page</a></p>` : "";
+    return form(p.action, p.emailField, hidden, under);
+  }
+  if (cfg.signupUrl) return `<div class="roadie-signup">${link}</div>`;
+  if (d.forms?.list) {
+    use.roadie.push(d.forms.list);
+    return form(d.forms.list, "email", `${honeypot}<p class="roadie-form-note">${esc(consentText(d.artistName))}</p>`, "");
+  }
+  return "";
+}
+
+/** form-action: 'none' with no form; else the site itself (the thank-you redirect) and each place a form posts. */
+export function formActionSources(use: FormUse): string[] {
+  const origins = new Set<string>();
+  for (const a of [...use.roadie, ...use.provider]) {
+    try {
+      const u = new URL(a);
+      origins.add(u.origin);
+      // Browsers check a post's redirects too: Kit still answers from either of its two hosts.
+      if (/(^|\.)(kit|convertkit)\.com$/.test(u.hostname)) { origins.add("https://app.kit.com"); origins.add("https://app.convertkit.com"); }
+    } catch { /* not a URL: nothing to allow */ }
+  }
+  return origins.size ? ["'self'", ...[...origins].sort()] : ["'none'"];
 }
 
 /** The fixed security headers (Security: Site headers), plus staging's noindex. */
-export function securityHeaders(target: SiteTarget): Record<string, string> {
+export function securityHeaders(target: SiteTarget, formActions: string[] = ["'none'"]): Record<string, string> {
   const csp = [
     "default-src 'none'", "script-src 'none'", "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com", "font-src 'self' https://fonts.gstatic.com",
-    "img-src 'self' data:", `frame-src ${EMBED_HOSTS.map((h) => `https://${h}`).join(" ")}`, "form-action 'none'", "base-uri 'none'", "object-src 'none'", "frame-ancestors 'none'",
+    "img-src 'self' data:", `frame-src ${EMBED_HOSTS.map((h) => `https://${h}`).join(" ")}`, `form-action ${formActions.join(" ")}`, "base-uri 'none'", "object-src 'none'", "frame-ancestors 'none'",
   ].join("; ");
   return {
     "Content-Security-Policy": csp, "X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin-when-cross-origin",
@@ -93,12 +147,12 @@ export function securityHeaders(target: SiteTarget): Record<string, string> {
   };
 }
 
-function hostingConfig(cfg: SiteConfig, target: SiteTarget): HostingConfig {
+function hostingConfig(cfg: SiteConfig, target: SiteTarget, formActions: string[]): HostingConfig {
   return {
     cleanUrls: true, trailingSlashBehavior: "REMOVE",
     redirects: (cfg.redirects ?? []).map((r) => ({ glob: r.from, statusCode: 301, location: r.to })),
     headers: [
-      { glob: "**", headers: securityHeaders(target) },
+      { glob: "**", headers: securityHeaders(target, formActions) },
       { glob: "**/*.@(jpg|jpeg|png|webp|gif|svg)", headers: { "Cache-Control": "public, max-age=86400" } },
     ],
   };
@@ -118,8 +172,15 @@ function pageParts(src: string): PageParts & { removed: string[] } {
 
 export interface RenderInput { files: SiteFile[]; data: BlockData }
 
+const thanks = (title: string, text: string) => `<title>${title}</title><div style="max-width:40rem;margin:0 auto;padding:4rem 1rem;text-align:center"><h1>${title}</h1><p>${text}</p><p><a href="/">Back to the home page</a></p></div>`;
+/** The pages Roadie's endpoints redirect to, by the endpoint that does. */
+export const THANKS = [
+  { path: "message-sent.html", action: "/contact", body: thanks("Message sent", "Thanks for writing. You’ll hear back by email.") },
+  { path: "subscribed.html", action: "/signup", body: thanks("You’re on the list", "Thanks for signing up.") },
+];
+
 /** One page, assembled (header + page + footer) with the generated nodes. */
-export function renderPage(input: RenderInput, path: string, opts: RenderOpts): { html: string; removed: string[] } {
+export function renderPage(input: RenderInput, path: string, opts: RenderOpts): { html: string; removed: string[]; forms: FormUse } {
   const by = new Map(input.files.map((f) => [f.path, f]));
   const page = by.get(path);
   if (!page || page.kind !== "page") throw new Error(`No page ${path}`);
@@ -141,7 +202,10 @@ export function renderPage(input: RenderInput, path: string, opts: RenderOpts): 
   let usedShows = false, usedLinks = false;
   root.find("roadie-shows").each((_, el) => { usedShows = true; $(el).replaceWith(showsBlock(input.data, Number($(el).attr("limit") ?? 20), preview)); });
   root.find("roadie-links").each((_, el) => { usedLinks = true; $(el).replaceWith(linksBlock(input.data, preview)); });
-  root.find("roadie-signup").each((_, el) => { $(el).replaceWith(signupBlock(cfg, preview)); });
+  const forms: FormUse = { roadie: [], provider: [] };
+  root.find("roadie-signup").each((_, el) => { $(el).replaceWith(signupBlock(cfg, input.data, preview, forms)); });
+  root.find("roadie-contact").each((_, el) => { $(el).replaceWith(contactBlock(input.data, preview, forms)); });
+  const formStyle = forms.roadie.length || forms.provider.length ? `<style>${FORM_CSS}</style>` : "";
 
   // Images: public files are served at /img/…; the preview shows them through signed app links.
   root.find("img[src], source[src], video[poster]").each((_, el) => {
@@ -184,11 +248,11 @@ export function renderPage(input: RenderInput, path: string, opts: RenderOpts): 
     description ? `<meta property="og:description" content="${esc(description)}">` : "", ogImage ? `<meta property="og:image" content="${esc(ogImage)}">` : "",
     `<meta name="twitter:card" content="${ogImage ? "summary_large_image" : "summary"}">`,
     by.get("img/favicon.png") ? `<link rel="icon" href="/img/favicon.png">` : "",
-    fonts, style,
+    fonts, formStyle, style,
     ...ld.map((j) => `<script type="application/ld+json">${jsonLd(j)}</script>`),
   ].filter(Boolean).join("\n");
   const html = `<!doctype html>\n<html lang="en">\n<head>\n${head}\n</head>\n<body class="page-${esc(path.replace(/\.html$/, ""))}">\n${root.html()}\n</body>\n</html>\n`;
-  return { html, removed };
+  return { html, removed, forms };
 }
 
 /** Every file of a version: pages, style.css, images, sitemap.xml, robots.txt and the Hosting config. */
@@ -199,10 +263,19 @@ export function renderSite(input: RenderInput, opts: RenderOpts): Rendered {
   const files: Rendered["files"] = {};
   const removed: Record<string, string[]> = {};
   const pages = input.files.filter((f) => f.kind === "page").sort((a, b) => a.path.localeCompare(b.path));
-  for (const p of pages) {
-    const r = renderPage(input, p.path, { ...opts, mode: "public" });
-    files[`/${p.path}`] = { text: r.html, type: "text/html; charset=utf-8" };
-    if (r.removed.length) removed[p.path] = r.removed;
+  const use: FormUse = { roadie: [], provider: [] };
+  const add = (from: RenderInput, path: string) => {
+    const r = renderPage(from, path, { ...opts, mode: "public" });
+    files[`/${path}`] = { text: r.html, type: "text/html; charset=utf-8" };
+    use.roadie.push(...r.forms.roadie); use.provider.push(...r.forms.provider);
+    if (r.removed.length) removed[path] = r.removed;
+  };
+  for (const p of pages) add(input, p.path);
+  // Where a form sends the visitor afterwards, in the site's own header and style, unless the author wrote that page.
+  const posts = [...use.roadie];
+  for (const t of THANKS) {
+    if (by.has(t.path) || !posts.some((a) => a.endsWith(t.action))) continue;
+    add({ ...input, files: [...input.files, { path: t.path, kind: "page", body: t.body }] }, t.path);
   }
   if (!by.has("404.html")) {
     files["/404.html"] = { text: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Not found</title>${by.get("style.css") ? `<link rel="stylesheet" href="/style.css">` : ""}</head><body><main style="padding:4rem 1rem;text-align:center"><h1>Page not found</h1><p><a href="/">Go to the home page</a></p></main></body></html>\n`, type: "text/html; charset=utf-8" };
@@ -212,12 +285,12 @@ export function renderSite(input: RenderInput, opts: RenderOpts): Rendered {
   for (const f of input.files) if (f.kind === "image") files[`/${f.path}`] = { asset: f.body, type: mimeOf(f.path) };
   const lastmod = opts.today ? `<lastmod>${opts.today}</lastmod>` : "";
   files["/sitemap.xml"] = {
-    text: `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${pages.filter((p) => p.path !== "404.html").map((p) => `  <url><loc>https://${host}${urlOfPage(p.path)}</loc>${lastmod}</url>`).join("\n")}\n</urlset>\n`,
+    text: `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${pages.filter((p) => p.path !== "404.html" && !THANKS.some((t) => t.path === p.path)).map((p) => `  <url><loc>https://${host}${urlOfPage(p.path)}</loc>${lastmod}</url>`).join("\n")}\n</urlset>\n`,
     type: "application/xml",
   };
   // Never `Disallow`: that would hide staging's noindex header from crawlers.
   files["/robots.txt"] = { text: `User-agent: *\nAllow: /\n\nSitemap: https://${host}/sitemap.xml\n`, type: "text/plain" };
-  return { files, config: hostingConfig(cfg, opts.target), blockInputs: blockInputsOf(input.data), removed };
+  return { files, config: hostingConfig(cfg, opts.target, formActionSources(use)), blockInputs: blockInputsOf(input.data), removed };
 }
 
 /** Validate a draft write: the kind from its path, sanitized HTML, a parseable site.json. Returns the body to store. */
@@ -236,7 +309,7 @@ export function prepareSource(path: string, body: string): { kind: SiteFileKind;
   }
   if (kind === "image") throw new Error("Images are added with site.uploadImage");
   const s = sanitizeHtml(body);
-  if (s.unknownBlocks.length) throw new Error(`Unknown block ${s.unknownBlocks.map((b) => `<${b}>`).join(", ")}: use <roadie-shows>, <roadie-links> or <roadie-signup>`);
+  if (s.unknownBlocks.length) throw new Error(`Unknown block ${s.unknownBlocks.map((b) => `<${b}>`).join(", ")}: use <roadie-shows>, <roadie-links>, <roadie-signup> or <roadie-contact>`);
   // Keep the author's source as written (sanitized at render too), but refuse nothing that the sanitizer can fix: store the clean form.
   return { kind, body: s.html, removed: s.removed };
 }

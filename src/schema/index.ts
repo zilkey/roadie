@@ -40,7 +40,7 @@ import { McpTokenInput } from "./mcpTokens";
 import { ShortcutTokenInput } from "./shortcutTokens";
 import { InviteInput } from "./invites";
 import { AssistantThread } from "./assistant";
-import { SiteInput, SitePageInput, SiteSourceInput, SiteAssetInput, SiteVersionInput } from "./sites";
+import { SiteInput, SitePageInput, SiteSourceInput, SiteAssetInput, SiteVersionInput, SiteMessageInput } from "./sites";
 import { artistIdsOf } from "./users";
 import { e164, lowerEmail, matchKeyFor } from "./normalize";
 
@@ -166,6 +166,7 @@ export const collections: Record<string, CollectionDef> = {
   siteSources: { input: SiteSourceInput, immutable: true },
   siteAssets: { input: SiteAssetInput, immutable: true },
   siteVersions: { input: SiteVersionInput },
+  siteMessages: { input: SiteMessageInput },
 };
 
 /** "pitches/abc/comments" -> "comments"; "venues" -> "venues". */

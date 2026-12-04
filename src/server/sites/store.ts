@@ -14,7 +14,7 @@ import type { Ctx } from "../ctx";
 import { pathOf } from "@/schema/owners";
 import { SCHEMA_VERSION } from "@/schema/common";
 import type { SiteFile } from "./render";
-import type { SiteTarget, SiteVersion } from "@/schema/sites";
+import type { SiteMessage, SiteTarget, SiteVersion } from "@/schema/sites";
 
 export const pageIdOf = (path: string) => createHash("sha256").update(path).digest("hex").slice(0, 40);
 export const sourceHash = (f: { path: string; kind: string; body: string }) => (f.kind === "image" ? f.body : createHash("sha256").update(`${f.kind}\n${f.path}\n${f.body}`).digest("hex"));
@@ -27,6 +27,7 @@ export interface SiteDoc extends DocumentData {
   refreshPaused?: { live?: boolean; staging?: boolean };
   lease?: { token: string; by: string; until: number } | null;
   checkedAt?: number; lastError?: string;
+  forms?: { contactEmail?: string };
 }
 
 /** The common fields every raw site write carries (commonShape), so a restore validates them like any record. */
@@ -48,6 +49,7 @@ export async function refs(artistId: string) {
     versions: fs.collection(pathOf("siteVersions", { artistId, parent })),
     sources: fs.collection(pathOf("siteSources", { artistId, parent })),
     assets: fs.collection(pathOf("siteAssets", { artistId, parent })),
+    messages: fs.collection(pathOf("siteMessages", { artistId, parent })),
   };
 }
 
@@ -176,6 +178,29 @@ export async function listVersions(artistId: string, limit = 50): Promise<SiteVe
 export async function getVersion(artistId: string, n: number): Promise<SiteVersion | null> {
   const s = await (await refs(artistId)).versions.doc(String(n)).get();
   return s.exists ? ({ ...(s.data() as SiteVersion), id: s.id }) : null;
+}
+
+// ---------- contact messages (docs/designs/sites/forms-email.md) ----------
+
+/** Keep a message under `id`; false when it's already there (the same words from the same address today). */
+export async function createMessage(artistId: string, id: string, m: Omit<SiteMessage, "id">): Promise<boolean> {
+  const ref = (await refs(artistId)).messages.doc(id);
+  try {
+    await ref.create(stampSystem(m, { id, by: "system", runId: `site-form-${id}` }));
+    return true;
+  } catch (e) {
+    if ((e as { code?: number }).code === 6) return false; // ALREADY_EXISTS
+    throw e;
+  }
+}
+
+export async function settleMessage(artistId: string, id: string, patch: Partial<Pick<SiteMessage, "state" | "to" | "error">>) {
+  await (await refs(artistId)).messages.doc(id).update({ ...patch, updatedAt: Timestamp.now() });
+}
+
+export async function listMessages(artistId: string, limit = 50): Promise<SiteMessage[]> {
+  const s = await (await refs(artistId)).messages.orderBy("at", "desc").limit(limit).get();
+  return s.docs.map((d) => ({ ...(d.data() as SiteMessage), id: d.id }));
 }
 
 export const pointerOf = (site: SiteDoc, target: SiteTarget) => (target === "live" ? site.liveVersion : site.stagingVersion);

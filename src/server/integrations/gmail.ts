@@ -9,7 +9,7 @@ import { IntegrationError, jsonClient } from "./http";
 import { googleJson, useRealGoogle } from "./google";
 import { accessTokenForEmail } from "../google/grants";
 
-export interface MailInput { account: string; to: string[]; cc?: string[]; subject: string; body: string; /** Sent as multipart/alternative next to `body` (the plain text). Sanitize it first (src/lib/email-html.ts). */ html?: string; threadId?: string }
+export interface MailInput { account: string; to: string[]; cc?: string[]; /** Where Reply goes, when not the sender. */ replyTo?: string; subject: string; body: string; /** Sent as multipart/alternative next to `body` (the plain text). Sanitize it first (src/lib/email-html.ts). */ html?: string; threadId?: string }
 export interface MailMessage {
   id: string; threadId: string; account: string; direction: "sent" | "received";
   from: string; /** Display name from the From header, "" when none. */ fromName: string; to: string[]; cc: string[]; subject: string; body: string; /** The text/html part as sent (not sanitized), when there is one. */ html?: string; date: string;
@@ -50,7 +50,7 @@ export function gmailClient(baseUrl?: string): GmailService {
 export function fakeGmailClient(baseUrl: string): GmailService {
   const call = jsonClient("gmail", baseUrl);
   const named = (m: MailMessage): MailMessage => ({ ...m, fromName: m.fromName ?? "" });
-  const wire = (i: MailInput) => ({ from: i.account, to: i.to, cc: i.cc ?? [], subject: i.subject, body: i.body, ...(i.html ? { html: i.html } : {}), threadId: i.threadId });
+  const wire = (i: MailInput) => ({ from: i.account, to: i.to, cc: i.cc ?? [], subject: i.subject, body: i.body, ...(i.replyTo ? { replyTo: i.replyTo } : {}), ...(i.html ? { html: i.html } : {}), threadId: i.threadId });
   return {
     send: (i) => call<MailMessage>("POST", "/messages/send", { body: wire(i) }).then(named),
     createDraft: (i) => call("POST", "/drafts", { body: wire(i) }),
@@ -125,7 +125,7 @@ const b64Lines = (s: string) => Buffer.from(s, "utf8").toString("base64").match(
 /** An RFC 2822 message, base64url as Gmail's `raw` wants it: text/plain, or multipart/alternative (plain text, then HTML) when `html` is given. */
 export function rawMessage(i: MailInput, reply?: { messageId: string; references: string }): string {
   const head = [
-    `To: ${i.to.join(", ")}`, ...(i.cc?.length ? [`Cc: ${i.cc.join(", ")}`] : []), `Subject: ${headerText(i.subject)}`,
+    `To: ${i.to.join(", ")}`, ...(i.cc?.length ? [`Cc: ${i.cc.join(", ")}`] : []), ...(i.replyTo ? [`Reply-To: ${i.replyTo.replace(/[\r\n,<>]+/g, "")}`] : []), `Subject: ${headerText(i.subject)}`,
     ...(reply?.messageId ? [`In-Reply-To: ${reply.messageId}`, `References: ${[reply.references, reply.messageId].filter(Boolean).join(" ")}`] : []),
     "MIME-Version: 1.0",
   ];

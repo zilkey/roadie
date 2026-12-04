@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { AdminOnly } from "@/components/Guard";
 import { Dialog, ErrorBox, PageTitle, useCommand } from "@/components/ui";
 import { runCommand } from "@/lib/commands";
+import { SiteForms } from "./Forms";
 
 /** What site.status returns (src/server/commands/sites.ts). */
 interface Version { n: number; site: "live" | "staging"; kind: string; state: string; by: string; at: string; note: string | null; current: boolean; fromVersion: number | null; rebuildable: boolean; error: string | null; files: number }
@@ -131,6 +132,7 @@ function WebsiteBody() {
             <iframe title="Website preview" data-testid="site-preview" sandbox="allow-popups" srcDoc={html} style={{ width: "100%", height: "100%", border: 0, borderRadius: 8 }} />
           </div>}
       <p className="s">Ask Roadie to change the site (&ldquo;make the bio shorter&rdquo;, &ldquo;put the next three shows on the home page&rdquo;): it edits the draft, and nothing goes public until you publish.</p>
+      <SiteForms onDraftChange={() => { void load(); void loadPreview(); }} />
 
       <Dialog open={!!confirm} onClose={() => setConfirm(null)} title={confirm?.kind === "rollback" ? `Roll back to version ${confirm.v.n}?` : confirm?.kind === "promote" ? "Promote staging to the live site?" : confirm?.kind === "staging" ? "Publish the draft to staging?" : "Publish the draft to the live site?"} testid="site-confirm">
         {confirm && confirm.kind !== "rollback" && confirm.kind !== "promote" && (

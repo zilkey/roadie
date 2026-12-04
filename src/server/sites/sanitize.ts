@@ -6,8 +6,8 @@
 import * as cheerio from "cheerio";
 import type { AnyNode, Element } from "domhandler";
 
-/** The three data blocks a page may hold (Decision 4). An unknown roadie-* tag fails validation. */
-export const BLOCKS = ["roadie-shows", "roadie-links", "roadie-signup"] as const;
+/** The data and form blocks a page may hold (Decision 4). An unknown roadie-* tag fails validation. */
+export const BLOCKS = ["roadie-shows", "roadie-links", "roadie-signup", "roadie-contact"] as const;
 
 const ELEMENTS = new Set([
   "a", "abbr", "address", "article", "aside", "b", "blockquote", "br", "caption", "cite", "code", "col", "colgroup", "dd", "del",

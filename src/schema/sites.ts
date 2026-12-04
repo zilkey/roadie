@@ -45,6 +45,12 @@ export const SiteConfig = z.object({
   /** Where <roadie-signup> sends people (the list provider's hosted signup page). */
   signupUrl: z.string().url().optional(),
   signupLabel: z.string().max(60).optional(),
+  /** The list provider's own form (docs/designs/sites/forms-email.md): <roadie-signup> posts straight to it. */
+  signupForm: z.object({
+    action: z.string().url().max(500).startsWith("https://", "The form address must start with https://"),
+    emailField: z.string().regex(/^[A-Za-z0-9_.\[\]-]{1,60}$/),
+    hidden: z.record(z.string().regex(/^[A-Za-z0-9_.\[\]-]{1,60}$/), z.string().max(300)).optional(),
+  }).optional(),
   /** 301s from old URLs (Bandzoogle's) to the new ones. */
   redirects: z.array(z.object({ from: z.string().regex(/^\/[^\s]*$/), to: z.string().min(1) })).max(200).optional(),
   /** The image social cards use (a draft image path, img/…). */
@@ -62,6 +68,8 @@ export const SiteInput = z.object({
   stagingVersion: z.number().int().optional(),
   nextN: z.number().int().min(1),
   autoRefresh: z.boolean(),
+  /** Website › Forms: where contact messages are emailed (unset = the sending mailbox). */
+  forms: z.object({ contactEmail: z.string().email().optional() }).optional(),
   refreshPaused: z.object({ live: z.boolean().optional(), staging: z.boolean().optional() }).optional(),
   lease: z.object({ token: z.string(), by: z.string(), until: z.number() }).nullable().optional(),
   /** When the last reconcile or refresh ran, and what it found (shown on the Website page). */
@@ -85,6 +93,22 @@ export const SiteAssetInput = z.object({
   artistId: z.string().min(1), type: z.string().min(1), size: z.number().int(), data: z.custom<Uint8Array>((v) => v instanceof Uint8Array, "bytes"),
   name: z.string().optional(),
 });
+
+/** sites/{a}/siteMessages/{id}: one contact-form message from a visitor, server-written (docs/designs/sites/forms-email.md). */
+export const SiteMessageInput = z.object({
+  artistId: z.string().min(1),
+  name: z.string().min(1).max(100),
+  email: z.string().email().max(254),
+  message: z.string().min(1).max(5000),
+  /** The site address it was sent from, when the browser said. */
+  from: z.string().max(300).optional(),
+  at: z.number(),
+  /** sent: emailed to `to`. failed: stored only, `error` says why. spam: stored only (too many links). */
+  state: z.enum(["pending", "sent", "failed", "spam"]),
+  to: z.string().max(254).optional(),
+  error: z.string().max(400).optional(),
+});
+export type SiteMessage = z.infer<typeof SiteMessageInput> & { id: string };
 
 export const SITE_VERSION_KINDS = ["publish", "promote", "rollback", "refresh", "reconcile"] as const;
 /** sites/{a}/siteVersions/{n}: one release to one Hosting site. */

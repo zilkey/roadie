@@ -1,0 +1,112 @@
+"use client";
+import { useCallback, useEffect, useState } from "react";
+import { ErrorBox, useCommand } from "@/components/ui";
+import { runCommand } from "@/lib/commands";
+import { parseSignupPaste } from "@/lib/signupForm";
+
+/** What site.forms returns (src/server/commands/sites.ts). */
+interface Message { id: string; name: string; email: string; message: string; at: string; state: "pending" | "sent" | "failed" | "spam"; to: string | null; error: string | null }
+interface Forms {
+  contactEmail: string | null; sendsFrom: string | null; hasContact: boolean; hasSignup: boolean;
+  signup: "provider" | "link" | "roadie" | "off"; signupHost: string | null; messages: Message[];
+}
+
+const when = (iso: string) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+const signupText = (f: Forms) =>
+  f.signup === "provider" ? `Signups go straight to ${f.signupHost}.`
+    : f.signup === "link" ? `The signup button opens ${f.signupHost}.`
+      : f.signup === "roadie" ? "Signups are saved to your fan list in Roadie (Fans), which you can export. Connect an email provider to send newsletters."
+        : "No signup yet: turn on the fan list, or connect an email provider.";
+
+/**
+ * Website › Forms (docs/designs/sites/forms-email.md): where contact messages are emailed (saved as you leave the box), the list
+ * provider's form (written to the draft's site.json, so it goes live with the next publish), and the messages received.
+ */
+export function SiteForms({ onDraftChange }: { onDraftChange: () => void }) {
+  const [forms, setForms] = useState<Forms | null>(null);
+  const [loadErr, setLoadErr] = useState<string | null>(null);
+  const [to, setTo] = useState("");
+  const [paste, setPaste] = useState("");
+  const [note, setNote] = useState<string | null>(null);
+  const [pasteErr, setPasteErr] = useState<string | null>(null);
+  const cmd = useCommand();
+
+  const load = useCallback(async () => {
+    try {
+      const f = await runCommand<Forms>("site.forms", {});
+      setForms(f); setTo(f.contactEmail ?? ""); setLoadErr(null);
+    } catch (e) { setLoadErr((e as Error).message); }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+
+  async function saveTo() {
+    if (!forms || to.trim().toLowerCase() === (forms.contactEmail ?? "")) return;
+    setNote(null);
+    if (await cmd.call("site.settings.update", { contactEmail: to.trim() })) { setNote("Saved."); await load(); }
+  }
+
+  /** Change one key of the draft's site.json, keeping the rest. */
+  async function saveConfig(change: (c: Record<string, unknown>) => void, done: string) {
+    setNote(null);
+    let config: Record<string, unknown> = {};
+    try { config = JSON.parse((await runCommand<{ body: string }>("site.read", { path: "site.json" })).body); } catch { /* no site.json yet */ }
+    change(config);
+    if (await cmd.call("site.write", { path: "site.json", body: JSON.stringify(config) })) { setNote(done); setPaste(""); await load(); onDraftChange(); }
+  }
+  function connect() {
+    const r = parseSignupPaste(paste);
+    if ("error" in r) { setPasteErr(r.error); return; }
+    setPasteErr(null);
+    void saveConfig((c) => { c.signupForm = r; delete c.signupUrl; }, "Connected. Publish to put it on the site.");
+  }
+
+  if (loadErr) return <div className="err" role="alert">{loadErr}</div>;
+  if (!forms) return null;
+  return (
+    <section className="card grid gap-4" data-testid="site-forms">
+      <h2 className="font-semibold">Forms</h2>
+
+      <div className="grid gap-1">
+        <label className="grid gap-1 text-sm">Email contact messages to
+          <input className="input" type="email" value={to} placeholder={forms.sendsFrom ?? "you@example.com"} data-testid="site-contact-email"
+            onChange={(e) => setTo(e.target.value)} onBlur={() => void saveTo()} onKeyDown={(e) => { if (e.key === "Enter") void saveTo(); }} />
+        </label>
+        <p className="s">
+          {forms.sendsFrom ? `Sent from ${forms.sendsFrom}; Reply answers the visitor.` : "No admin has connected Gmail (Settings › Google), so messages are only listed here."}
+          {!forms.hasContact && " No page has a contact form yet: ask Roadie to add one."}
+        </p>
+      </div>
+
+      <div className="grid gap-1 text-sm">
+        <b>Mailing list</b>
+        <span data-testid="site-signup-state">{signupText(forms)}</span>
+        <label className="grid gap-1">Email provider&apos;s form code (Kit: your form › Embed › HTML)
+          <textarea className="input" rows={3} value={paste} data-testid="site-signup-paste" onChange={(e) => setPaste(e.target.value)} />
+        </label>
+        {pasteErr && <div className="err" role="alert">{pasteErr}</div>}
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="btn ghost" data-testid="site-signup-connect" disabled={cmd.busy || !paste.trim()} onClick={connect}>Connect</button>
+          {forms.signup === "provider" && <button type="button" className="btn text" data-testid="site-signup-disconnect" disabled={cmd.busy} onClick={() => void saveConfig((c) => { delete c.signupForm; }, "Disconnected. Publish to change the site.")}>Disconnect</button>}
+        </div>
+      </div>
+
+      {note && <div className="ok" role="status" data-testid="site-forms-done">{note}</div>}
+      <ErrorBox error={cmd.error} />
+
+      <div className="grid gap-2 text-sm">
+        <b>Messages</b>
+        {forms.messages.length === 0 ? <p className="s">None yet.</p> : (
+          <ul className="grid gap-2" data-testid="site-messages">
+            {forms.messages.map((m) => (
+              <li key={m.id} className="grid gap-1 border-b border-divider pb-2">
+                <span><b>{m.name}</b> · <a href={`mailto:${m.email}`}>{m.email}</a> <span className="text-muted">· {when(m.at)}</span></span>
+                <span className="whitespace-pre-wrap break-words">{m.message}</span>
+                <span className="text-muted">{m.state === "sent" ? `Emailed to ${m.to}` : m.state === "spam" ? "Looks like spam: not emailed" : m.state === "failed" ? `Not emailed: ${m.error}` : "Sending"}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </section>
+  );
+}

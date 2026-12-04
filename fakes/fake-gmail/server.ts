@@ -3,7 +3,7 @@ import { matches } from "./query";
 
 export interface GMessage {
   id: string; threadId: string; account: string; direction: "sent" | "received";
-  from: string; /** Display name of the sender; missing on messages written before it existed. */ fromName?: string; to: string[]; cc: string[]; subject: string; body: string; html?: string; date: string;
+  from: string; /** Display name of the sender; missing on messages written before it existed. */ fromName?: string; to: string[]; cc: string[]; subject: string; body: string; html?: string; replyTo?: string; date: string;
   /** Only on search results: a draft, or scheduled (see GET /messages). */ unsent?: "draft" | "scheduled";
 }
 export interface GDraft { id: string; account: string; to: string[]; cc: string[]; subject: string; body: string; html?: string; threadId?: string; date: string; messageId?: string; /** Gmail's Schedule send: out of Drafts, waiting to go. */ scheduled?: boolean; /** When a scheduled draft goes. */ sendAt?: string }
@@ -30,7 +30,7 @@ const routes: Route<GmailState>[] = [
     if (!to.length) return { status: 400, json: { error: { code: 400, message: "Missing field: to" } } };
     const id = `m${++s.seq}`;
     const threadId = body.threadId ? need(s.messages.find((m) => m.threadId === body.threadId), "Thread").threadId : `t${++s.seq}`;
-    const m: GMessage = { id, threadId, account: body.from, direction: "sent", from: body.from, fromName: "", to, cc: list(body.cc), subject: body.subject, body: body.body ?? "", ...(body.html ? { html: String(body.html) } : {}), date: new Date().toISOString() };
+    const m: GMessage = { id, threadId, account: body.from, direction: "sent", from: body.from, fromName: "", to, cc: list(body.cc), subject: body.subject, body: body.body ?? "", ...(body.html ? { html: String(body.html) } : {}), ...(body.replyTo ? { replyTo: String(body.replyTo) } : {}), date: new Date().toISOString() };
     s.messages.push(m);
     return { json: m }; // wrapped: a bare object with an `html` key would be taken for an HTML page
   }],

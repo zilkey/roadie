@@ -74,7 +74,7 @@ after(async () => { await env?.cleanup(); });
 test("the test covers every kind that moves and has a browser rule", () => {
   const moving = Object.keys(OWNERS).filter(movesUnderArtist);
   // The website kinds have no browser rule: the site.* commands read and write them.
-  const covered = new Set([...BAND, ...OWN, ...ADMIN, "comments", "entries", "activity", "tracks", "sites", "sitePages", "siteSources", "siteAssets", "siteVersions"]);
+  const covered = new Set([...BAND, ...OWN, ...ADMIN, "comments", "entries", "activity", "tracks", "sites", "sitePages", "siteSources", "siteAssets", "siteVersions", "siteMessages"]);
   assert.deepEqual(moving.filter((k) => !covered.has(k)), []);
 });
 

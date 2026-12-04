@@ -24,6 +24,8 @@ export interface Build { hostingVersion: string; outputs: Record<string, string>
 /** Render, then create and finalize a Hosting version on that site. Uploads only what Hosting doesn't have. */
 export async function buildVersion(a: { site: SiteDoc; target: SiteTarget; files: SiteFile[]; data: BlockData & { today?: string }; api?: HostingApi }): Promise<Build> {
   const api = a.api ?? hostingClient();
+  // A form on a public page posts to the app: never publish one pointing at a developer's machine.
+  if (api.real && a.data.forms && !a.data.forms.contact.startsWith("https://")) throw new AppError("config", "Set APP_URL to the app's https address before publishing: the site's forms post to it.", 500);
   const r = renderSite({ files: a.files, data: a.data }, { mode: "public", target: a.target, defaultHost: api.hostOf(a.site.hosting.liveSite), today: a.data.today });
   const assets = await loadAssets(a.site.artistId, Object.values(r.files).flatMap((f) => ("asset" in f ? [f.asset] : [])));
   const blobs = new Map<string, Buffer>();

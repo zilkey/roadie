@@ -11,10 +11,12 @@ import type { Ctx } from "../ctx";
 import { hostingClient } from "../integrations/hosting";
 import { sitePath, siteTarget, urlOfPage } from "@/schema/sites";
 import { blockData } from "../sites/blocks";
-import { blockInputsOf, prepareSource, renderPage } from "../sites/render";
+import { blockInputsOf, parseConfig, prepareSource, renderPage } from "../sites/render";
+import { sendingMailboxes } from "../sites/forms";
+import { db } from "../db";
 import { promoteStaging, publishDraft, reconcile, rollbackTo } from "../sites/publish";
 import {
-  draftFile, draftFiles, getVersion, listVersions, loadSources, removeDraft, requireSite, siteTx, sourceHash, writeDraft,
+  deleteField, draftFile, draftFiles, getVersion, listMessages, listVersions, loadSources, removeDraft, requireSite, siteTx, sourceHash, writeDraft,
   type SiteDoc,
 } from "../sites/store";
 import { signUrl } from "../signedUrl";
@@ -29,7 +31,7 @@ function requireAdmin(ctx: Ctx) {
 }
 function refuseConfigFromAi(ctx: Ctx, path: string) {
   if (path === "site.json" && (ctx.via === "assistant" || ctx.via === "mcp" || ctx.role === "mcp")) {
-    throw new AppError("forbidden", "site.json (the signup link, redirects and domain) is changed by a person, in Settings › Website.", 403);
+    throw new AppError("forbidden", "site.json (the signup form, redirects and domain) is changed by a person, in Settings › Website.", 403);
   }
 }
 
@@ -100,7 +102,7 @@ export const siteRead = defineCommand({
 
 const BODY_HELP =
   "Pages are HTML fragments (no <html>/<head>/<body>); a page may start with <title> and <meta name=\"description\">. Data blocks: <roadie-shows limit=\"10\"></roadie-shows> (upcoming public shows), " +
-  "<roadie-links></roadie-links> (the band's links), <roadie-signup></roadie-signup> (the mailing-list button). No scripts, forms, on* attributes or @import: they're removed. " +
+  "<roadie-links></roadie-links> (the band's links), <roadie-signup></roadie-signup> (the mailing-list signup), <roadie-contact></roadie-contact> (the contact form, emailed to the band). Never write a <form>: use these blocks. No scripts, forms, on* attributes or @import: they're removed. " +
   "Embeds: <iframe> from Spotify, YouTube, Bandcamp or SoundCloud only. Images: <img src=\"/img/name.jpg\">. Changes go to the draft only; a person publishes.";
 
 export const siteWrite = defineCommand({
@@ -221,14 +223,40 @@ export const siteReconcile = defineCommand({
 });
 
 export const siteSettings = defineCommand({
-  name: "site.settings.update", roles: [...PERSON], input: strict({ autoRefresh: z.boolean() }),
-  description: "Turn the automatic show-list refresh on or off (admins, person only).",
-  async run(ctx, { autoRefresh }) {
+  name: "site.settings.update", roles: [...PERSON], input: strict({ autoRefresh: z.boolean().optional(), contactEmail: z.union([z.string().trim().toLowerCase().max(254).pipe(z.string().email()), z.literal("")]).optional() }),
+  description: "The website's settings (admins, person only): the automatic show-list refresh, and where contact-form messages are emailed (\"\" = the mailbox that sends them).",
+  async run(ctx, { autoRefresh, contactEmail }) {
     requireAdmin(ctx);
     await requireSite(ctx);
-    await siteTx(ctx.artistId, async (tx, _s, r) => { tx.update(r.site, { autoRefresh }); });
-    return { autoRefresh };
+    const patch = {
+      ...(autoRefresh === undefined ? {} : { autoRefresh }),
+      ...(contactEmail === undefined ? {} : { "forms.contactEmail": contactEmail || deleteField() }),
+    };
+    if (Object.keys(patch).length) await siteTx(ctx.artistId, async (tx, _s, r) => { tx.update(r.site, patch); });
+    return { autoRefresh, contactEmail };
   },
 });
 
-export const siteCommands = [siteStatus, sitePages, siteRead, siteWrite, siteEdit, siteRemove, sitePreview, siteVersions, sitePublish, sitePromote, siteRollback, siteReconcile, siteSettings];
+export const siteForms = defineCommand({
+  name: "site.forms", roles: [...PERSON], input: strict({}),
+  description: "The website's forms (admins, person only): where contact messages go, which mailbox sends them, where signups go, and the latest messages. Never offered to the assistant or MCP: the messages are visitors' own words.",
+  async run(ctx) {
+    requireAdmin(ctx);
+    const site = await requireSite(ctx);
+    const draft = await draftFiles(ctx);
+    const cfg = parseConfig(draft.find((f) => f.path === "site.json")?.body);
+    const artist = await db.get(ctx, "artists", ctx.artistId);
+    const uses = (tag: string) => draft.some((f) => (f.kind === "page" || f.kind === "partial") && f.body.includes(`<${tag}`));
+    const signup = cfg.signupForm ? "provider" : cfg.signupUrl ? "link" : (artist?.features as { fans?: boolean } | undefined)?.fans === true ? "roadie" : "off";
+    return {
+      contactEmail: site.forms?.contactEmail ?? null,
+      sendsFrom: (await sendingMailboxes(ctx.artistId))[0] ?? null,
+      hasContact: uses("roadie-contact"), hasSignup: uses("roadie-signup"),
+      signup: signup as "provider" | "link" | "roadie" | "off",
+      signupHost: cfg.signupForm ? new URL(cfg.signupForm.action).hostname : cfg.signupUrl ? new URL(cfg.signupUrl).hostname : null,
+      messages: (await listMessages(ctx.artistId, 50)).map((m) => ({ id: m.id, name: m.name, email: m.email, message: m.message, at: new Date(m.at).toISOString(), state: m.state, to: m.to ?? null, error: m.error ?? null })),
+    };
+  },
+});
+
+export const siteCommands = [siteStatus, sitePages, siteRead, siteWrite, siteEdit, siteRemove, sitePreview, siteVersions, sitePublish, sitePromote, siteRollback, siteReconcile, siteSettings, siteForms];

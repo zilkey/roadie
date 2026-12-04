@@ -87,6 +87,7 @@ export const SAMPLES: Record<ArtistKind, Sample> = {
   sitePages: { path: (r) => `sites/${r.artistId}/sitePages`, id: () => "page-index", data: () => ({ path: "index.html", kind: "page", body: "<h1>Hi</h1>" }) },
   siteSources: { path: (r) => `sites/${r.artistId}/siteSources`, id: () => "src-index", data: () => ({ path: "index.html", kind: "page", body: "<h1>Hi</h1>" }) },
   siteAssets: { path: (r) => `sites/${r.artistId}/siteAssets`, id: () => "asset-1", data: () => ({ type: "image/png", size: 3, data: new Uint8Array([1, 2, 3]) }) },
+  siteMessages: { path: (r) => `sites/${r.artistId}/siteMessages`, id: () => "msg-1", data: () => ({ name: "A fan", email: "fan@example.com", message: "Hi", at: 1, state: "sent" }) },
   siteVersions: {
     path: (r) => `sites/${r.artistId}/siteVersions`, id: () => "1",
     data: (r) => ({ n: 1, site: "staging", state: "done", kind: "publish", sources: { "index.html": "src-index" }, blockInputs: "x", outputs: {}, hostingVersion: "sites/x/versions/v1", leaseToken: "t", by: r.adminUid, at: 1 }),

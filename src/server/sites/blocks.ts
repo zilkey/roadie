@@ -8,6 +8,7 @@ import { dateInZone } from "@/lib/timezone";
 import { bandsintownEligible } from "@/lib/bandsintown";
 import { publicShowName } from "@/lib/shows";
 import { ARTIST_LINKS } from "@/schema/artists";
+import { appUrl } from "@/lib/app-url";
 import type { BlockData, PublicShow } from "./render";
 
 export async function blockData(ctx: Ctx): Promise<BlockData & { today: string }> {
@@ -31,5 +32,8 @@ export async function blockData(ctx: Ctx): Promise<BlockData & { today: string }
   const links = artist?.links ?? {};
   const out = ARTIST_LINKS.filter(([k]) => k !== "website" && typeof links[k] === "string" && /^https?:\/\//.test(links[k]))
     .map(([key, label]) => ({ key, label, url: links[key] as string }));
-  return { artistName: (artist?.publicName as string) || (artist?.name as string) || "", shows: pub, links: out, today };
+  const base = `${appUrl()}/api/site-forms/${encodeURIComponent(ctx.artistId)}`;
+  const fans = (artist?.features as { fans?: boolean } | undefined)?.fans === true;
+  const forms = { contact: `${base}/contact`, ...(fans ? { list: `${base}/signup` } : {}) };
+  return { artistName: (artist?.publicName as string) || (artist?.name as string) || "", shows: pub, links: out, forms, today };
 }
