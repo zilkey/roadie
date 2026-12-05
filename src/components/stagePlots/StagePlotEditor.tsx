@@ -40,36 +40,23 @@ function Counter({ label, value, max, busy, onSet, testid }: { label: string; va
   );
 }
 
-/** "Duplicate": a copy under a new name, optionally without some musicians' inputs, mixes and gear (stagePlots.copy with dropMusicianIds). */
-function DuplicateDialog({ plot, who, open, onClose }: { plot: Row<StagePlot>; who: Who; open: boolean; onClose(): void }) {
+/** "Duplicate": an exact copy under a new name: every input, mix, piece of gear and its place on the stage (stagePlots.copy). */
+function DuplicateDialog({ plot, open, onClose }: { plot: Row<StagePlot>; open: boolean; onClose(): void }) {
   const router = useRouter();
   const { call, error, busy } = useCommand();
   const [name, setName] = useState(`${plot.name} copy`);
-  const [drop, setDrop] = useState<string[]>([]);
-  useEffect(() => { if (open) { setName(`${plot.name} copy`); setDrop([]); } }, [open, plot.name]);
+  useEffect(() => { if (open) setName(`${plot.name} copy`); }, [open, plot.name]);
   async function go(e: React.FormEvent) {
     e.preventDefault();
     if (!name.trim()) return;
-    const r = await call("stagePlots.copy", { id: plot.id, name: name.trim(), ...(drop.length ? { dropMusicianIds: drop } : {}) });
+    const r = await call("stagePlots.copy", { id: plot.id, name: name.trim() });
     if (r?.id) { onClose(); router.push(`/stage-plots/${r.id}`); }
   }
   return (
     <Dialog open={open} onClose={onClose} title="Duplicate this plot" testid="plot-duplicate">
       <form className="grid gap-3" onSubmit={go}>
         <label className="grid gap-1"><span className="s">Name</span>
-          <input className="input" value={name} onChange={(e) => setName(e.target.value)} data-testid="dup-name" aria-label="Name of the copy" /></label>
-        {who.length > 0 && (
-          <fieldset className="grid gap-1">
-            <legend className="s">Leave out…</legend>
-            <p className="s m-0">Their inputs, mixes and gear are left off the copy and the channels renumber.</p>
-            {who.map(([id, label]) => (
-              <label key={id} className="flex items-center gap-2">
-                <input type="checkbox" checked={drop.includes(id)} data-testid={`dup-drop-${id}`} onChange={(e) => setDrop(e.target.checked ? [...drop, id] : drop.filter((x) => x !== id))} />
-                <span>{label}</span>
-              </label>
-            ))}
-          </fieldset>
-        )}
+          <input className="input" value={name} onChange={(e) => setName(e.target.value)} data-testid="dup-name" aria-label="Name of the copy" autoFocus /></label>
         <div className="flex gap-2">
           <button className="btn acc" disabled={busy || !name.trim()} data-testid="dup-go">Duplicate</button>
           <button type="button" className="btn ghost" onClick={onClose} data-testid="dup-cancel">Cancel</button>
@@ -160,7 +147,7 @@ function Editor({ plot }: { plot: Row<StagePlot> }) {
         </>} />
       {pdfError && <div className="err" role="alert">{pdfError}</div>}
       <ErrorBox error={more.error} />
-      {admin && <DuplicateDialog plot={plot} who={who} open={duplicating} onClose={() => setDuplicating(false)} />}
+      {admin && <DuplicateDialog plot={plot} open={duplicating} onClose={() => setDuplicating(false)} />}
 
       {admin && (
         <div className="card">

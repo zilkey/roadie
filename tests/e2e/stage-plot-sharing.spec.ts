@@ -131,7 +131,7 @@ test("members see the card only once a plot is picked, and can download but not 
   await expect(page.getByTestId("stage-plot")).toHaveCount(0);
 });
 
-test("editor: the paper pick is remembered, Duplicate leaves a musician out, Archive sends it to the list", async ({ page }) => {
+test("editor: the paper pick is remembered, Duplicate copies every input and its place, Archive sends it to the list", async ({ page }) => {
   const people = await cmd<{ people: { musicianId: string | null; name: string }[] }>("people.list", {});
   const [drummer, other] = people.people.filter((p) => p.musicianId);
   expect(drummer && other).toBeTruthy();
@@ -139,6 +139,9 @@ test("editor: the paper pick is remembered, Duplicate leaves a musician out, Arc
   await cmd("stagePlots.updateInputs", { id: srcId, inputs: [
     { n: 1, source: "Kick", musicianId: drummer.musicianId }, { n: 2, source: "Snare", musicianId: drummer.musicianId }, { n: 3, source: "Vox", musicianId: other.musicianId },
   ] });
+  const src = await cmd<{ inputs: { id: string }[] }>("stagePlots.get", { id: srcId });
+  await cmd("stagePlots.move", { id: srcId, moves: [{ id: src.inputs[0].id, x: 10, y: 4 }, { id: src.inputs[2].id, x: 12, y: 12 }] });
+  await cmd("stagePlots.addItems", { id: srcId, items: [{ type: "kit", x: 10, y: 3 }] });
   try {
     await page.goto("/signin");
     await page.getByTestId("dev-rudy").click();
@@ -153,16 +156,22 @@ test("editor: the paper pick is remembered, Duplicate leaves a musician out, Arc
     await page.reload();
     await expect(page.getByTestId("plot-paper")).toHaveValue("a4");
 
-    // Duplicate without the drummer: the copy has one input and a fresh name.
+    // Duplicate asks only for a name, and the copy has every input, its place and the gear.
     await page.getByTestId("plot-actions").click();
     await page.getByTestId("plot-menu-duplicate").click();
     await expect(page.getByTestId("dup-name")).toHaveValue("Dup test plot copy");
-    await page.getByTestId("dup-name").fill("Dup test plot no drums");
-    await page.getByTestId(`dup-drop-${drummer.musicianId}`).check();
+    await expect(page.getByTestId("plot-duplicate").locator('input[type="checkbox"]')).toHaveCount(0);
+    await page.getByTestId("dup-name").fill("Dup test plot second");
     await page.getByTestId("dup-go").click();
     await expect(page).toHaveURL(new RegExp(`/stage-plots/(?!${srcId}$)[^/]+$`));
-    await expect(page.getByTestId("page-title")).toHaveText("Dup test plot no drums"); // which inputs the copy keeps: tests/emulator/stage-plot-commands.test.ts
+    await expect(page.getByTestId("page-title")).toHaveText("Dup test plot second");
+    await expect(page.getByTestId("ch-row")).toHaveCount(3);
     const copyId = page.url().split("/").pop()!;
+    const copy = await cmd<{ inputs: { source?: string; x?: number; y?: number; musicianId?: string }[]; items: { type: string }[] }>("stagePlots.get", { id: copyId });
+    expect(copy.inputs.map((i) => [i.source, i.x, i.y, i.musicianId])).toEqual([
+      ["Kick", 10, 4, drummer.musicianId], ["Snare", undefined, undefined, drummer.musicianId], ["Vox", 12, 12, other.musicianId],
+    ]);
+    expect(copy.items.map((i) => i.type)).toEqual(["kit"]);
 
     // Archive the copy (confirm first): back to the list, and it is gone.
     page.once("dialog", (d) => void d.accept());
