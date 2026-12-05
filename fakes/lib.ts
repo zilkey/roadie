@@ -103,6 +103,9 @@ export function defineFake<S>(def: FakeDef<S>) {
         send(status, "application/json", JSON.stringify({ error: { code: status, message: (e as Error).message } }));
       }
     });
+    // Node closes an idle kept-alive connection after 5 seconds. A test client that reuses it at that moment gets ECONNRESET
+    // (a spec that polls a fake between slow UI steps). Keep idle connections open far longer than any gap in a test.
+    server.keepAliveTimeout = 10 * 60_000;
     await new Promise<void>((ok, fail) => { server.once("error", fail); server.listen(opts.port ?? def.defaultPort + Number(process.env.FAKE_PORT_OFFSET ?? 0), opts.host ?? "127.0.0.1", ok); });
     const port = (server.address() as { port: number }).port;
     return { port, url: `http://127.0.0.1:${port}`, close: () => new Promise((ok) => { server.closeAllConnections(); server.close(() => ok()); }) };

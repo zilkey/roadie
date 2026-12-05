@@ -43,8 +43,8 @@ function usePitchAsks(pitchId: string) {
  * The pitch's "Dates & shows" body, admins only: Who's free (people down, possible dates across, where dates are added and
  * removed) and the always-open Ask who's free form for any of those dates.
  */
-export function PitchDates({ pitchId, dates, onDatesChange, onBlur, personnel, place: placeName, musicians }: {
-  pitchId: string; dates: string[]; onDatesChange(dates: string[]): void; onBlur(): void; personnel: string[]; place: string; musicians: Row<Musician>[];
+export function PitchDates({ pitchId, dates, onDatesChange, onBlur, personnel, place: placeName, town, musicians }: {
+  pitchId: string; dates: string[]; onDatesChange(dates: string[]): void; onBlur(): void; personnel: string[]; place: string; town?: string; musicians: Row<Musician>[];
 }) {
   const { asks, answer, asked } = usePitchAsks(pitchId);
   const zone = useZone();
@@ -134,7 +134,7 @@ export function PitchDates({ pitchId, dates, onDatesChange, onBlur, personnel, p
       </div>
       <MyDates pitchId={pitchId} dates={dates} />
       <div className="d-sep" />
-      <AskAboutDates pitchId={pitchId} cols={cols} defaultIds={personnel} place={placeName} musicians={musicians} />
+      <AskAboutDates pitchId={pitchId} cols={cols} defaultIds={personnel} place={placeName} town={town} musicians={musicians} />
     </>
   );
 }
@@ -164,7 +164,7 @@ function MyDates({ pitchId, dates }: { pitchId: string; dates: string[] }) {
 }
 
 /** Ask who's free about any of the pitch's dates: one message, one link per person for every date picked. */
-function AskAboutDates({ pitchId, cols, defaultIds, place: placeName, musicians }: { pitchId: string; cols: string[]; defaultIds: string[]; place: string; musicians: Row<Musician>[] }) {
+function AskAboutDates({ pitchId, cols, defaultIds, place: placeName, town, musicians }: { pitchId: string; cols: string[]; defaultIds: string[]; place: string; town?: string; musicians: Row<Musician>[] }) {
   const { call, error, busy } = useCommand();
   const zone = useZone();
   const groupUrl = useArtist().doc?.signalGroupUrl;
@@ -184,7 +184,8 @@ function AskAboutDates({ pitchId, cols, defaultIds, place: placeName, musicians 
   const channel: Channel = groupUrl ? (draft.value.channel ?? lastChannel ?? "email") : "email";
   const set = (v: Partial<typeof draft.value>) => draft.setValue({ ...draft.value, ...v });
   const [result, setResult] = useState<SentResult | null>(null);
-  const defaultMsg = `We have an option for a show at ${placeName} on ${askDatesPhrase(on)}. Can you play? Tap your answer for each date:`;
+  // The town ("in Longmont, CO") is there when the venue or festival has one.
+  const defaultMsg = `We have an option for a show at ${placeName}${town ? ` in ${town}` : ""} on ${askDatesPhrase(on)}. Can you play? Tap your answer for each date:`;
   // A typed message follows the picked dates: the dates it was typed with are swapped for today's. If they were
   // rewritten by hand, it's left as typed and a note offers the standard message instead. (Drafts from before
   // msgOn: a "[date]" in them means it was typed with none.)

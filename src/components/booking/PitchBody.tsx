@@ -14,13 +14,13 @@ import { SaveStatus } from "@/components/SaveStatus";
 import { DraftNote } from "@/components/drafts/UnfinishedCard";
 import { useCollection, useDoc, type Row } from "@/lib/firestore-hooks";
 import { BackLink, ConfigurationPicker, StatusPill, hrefFor, useNotFound, type PitchRow } from "@/components/booking/common";
-import { STATUSES, STATUS_LABEL, isActive, sortedDates, type Status } from "@/lib/booking";
+import { STATUSES, STATUS_LABEL, cityState, isActive, sortedDates, type Status } from "@/lib/booking";
 import { PitchTourCard } from "@/components/tours/PitchTourCard";
 import { EmailCard } from "@/components/booking/EmailCard";
 import { BookedItForm } from "@/components/booking/BookedItForm";
 import { MemberDates, PitchDates } from "@/components/shows/PitchAvailability";
 import { fmtLong, showName } from "@/lib/shows";
-import { emailThreadId, roleIn, type Activity, type EmailThread, type Comment, type Musician, type Show, type User } from "@/schema";
+import { emailThreadId, roleIn, type Activity, type Edition, type EmailThread, type Comment, type Festival, type Musician, type Show, type User, type Venue } from "@/schema";
 
 type Stamp = { toMillis(): number };
 const ms = (t?: unknown) => (t as Stamp | undefined)?.toMillis?.() ?? 0;
@@ -36,6 +36,11 @@ export function PitchBody({ id, embedded = false, booking: extBooking, setBookin
   const { doc: p, loading } = useDoc<PitchRow>("pitches", id);
   // Its campaign's page (#82), or Ongoing: where the crumbs and Back go.
   const { doc: campaign } = useDoc<Campaign>("campaigns", p?.campaignId ?? "", { skip: !p?.campaignId });
+  // Where the show would be ("Longmont, CO"), for the Ask who's free message: the venue's town, or the festival's. A promoter has none.
+  const { doc: venue } = useDoc<Venue>("venues", p?.target.id ?? "", { skip: p?.target.kind !== "venue" });
+  const { doc: edition } = useDoc<Edition>("editions", p?.target.id ?? "", { skip: p?.target.kind !== "edition" });
+  const { doc: festival } = useDoc<Festival>("festivals", edition?.festivalId ?? "", { skip: !edition?.festivalId });
+  const town = cityState(venue?.address ?? festival?.address);
   const home = campaignCrumb(campaign, isActive(p?.status ?? "toPitch"));
   const users = useCollection<User>("users").rows ?? [];
   const musicians = useCollection<Musician>("musicians").rows ?? [];
@@ -180,7 +185,7 @@ export function PitchBody({ id, embedded = false, booking: extBooking, setBookin
           </div>
         )}
         <PitchDates pitchId={id} dates={dateRows ?? sortedDates(p.dates)} onDatesChange={editDates} onBlur={() => void as.flush()}
-          personnel={people} place={p.target.name} musicians={musicians} />
+          personnel={people} place={p.target.name} town={town} musicians={musicians} />
       </section>
 
       <PitchTourCard pitchId={id} tourId={p.tourId} />

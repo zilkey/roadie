@@ -605,6 +605,20 @@ export const rehearsalsUpdate = defineCommand({
     return w.update("rehearsals", id, { ...rest, songs: placed.songs, ...(placed.agenda !== undefined ? { agenda: placed.agenda } : {}) });
   }),
 });
+export const rehearsalsSetComing = defineCommand({
+  name: "rehearsals.setComing",
+  roles: ["admin", "member"],
+  description: "Say whether you yourself are coming to a rehearsal (signed in): puts you on or takes you off its personnel. Only for the person asking; an admin changes anyone else with rehearsals.update.",
+  input: z.strictObject({ id: z.string().min(1), coming: z.boolean() }),
+  run: (ctx, { id, coming }) => run(ctx, async (w) => {
+    const me = ctx.musicianId;
+    if (!me) throw new AppError("forbidden", "Your login isn't linked to anyone in the band", 403);
+    const cur = await w.get("rehearsals", id);
+    if (!cur || cur.deletedAt) throw new AppError("not_found", "Rehearsal not found", 404);
+    const others = ((cur.personnel ?? []) as string[]).filter((x) => x !== me);
+    return w.update("rehearsals", id, { personnel: coming ? [...others, me] : others });
+  }),
+});
 export const rehearsalsSetLocation = defineCommand({
   name: "rehearsals.setLocation",
   roles: ["admin", "mcp"],
@@ -678,6 +692,6 @@ export const rehearsalsCalendar = defineCommand({
 export const musicCommands = [
   driveSearch, driveFix, filesAttach, filesUpdate, filesRemove, filesCheck, filesShareWithBand, filesCopyToBand, filesDocText,
   songsCreate, songsUpdate, songsRemove, setlistTemplatesCreate, setlistTemplatesUpdate, setlistTemplatesRemove, setlistsSetItems, setlistsSeed, setlistsRemove,
-  rehearsalsCreate, rehearsalsUpdate, rehearsalsSetLocation, rehearsalsImportSetlist, rehearsalsRemove, rehearsalsCalendarPreview, rehearsalsCalendar, rehearsalsCalendarLink,
+  rehearsalsCreate, rehearsalsUpdate, rehearsalsSetComing, rehearsalsSetLocation, rehearsalsImportSetlist, rehearsalsRemove, rehearsalsCalendarPreview, rehearsalsCalendar, rehearsalsCalendarLink,
 ];
 export type { Bandmate };

@@ -2,7 +2,7 @@
 import { Metronome } from "@/components/music/Metronome";
 import { BackLink } from "@/components/BackLink";
 import { draftPath } from "@/schema/drafts";
-import Link, { useArtistRouter as useRouter, useZone } from "@/lib/artist";
+import Link, { useArtist, useArtistRouter as useRouter, useZone } from "@/lib/artist";
 import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { RehearsalLocationField, placeOf, type Place } from "@/components/rehearsals/RehearsalLocationField";
@@ -199,7 +199,9 @@ function ExistingRehearsal({ id, m, admin }: { id: string; m: Music; admin: bool
   const files = m.files.filter((f) => f.rehearsalId === existing.id);
   const activeMusicians = m.musicians.filter((x) => x.active);
   const fullBand = activeMusicians.length > 0 && activeMusicians.every((x) => form.personnel.includes(x.id));
-  const toggleMember = (mid: string) => change({ ...form, personnel: form.personnel.includes(mid) ? form.personnel.filter((i) => i !== mid) : [...form.personnel, mid] });
+  // A member ticks only their own box (rehearsals.setComing); an admin's ticks autosave with the rest of the form.
+  const { musicianId } = useArtist();
+  const toggleMember = (mid: string) => !admin ? void call("rehearsals.setComing", { id: existing.id, coming: !form.personnel.includes(mid) }) : change({ ...form, personnel: form.personnel.includes(mid) ? form.personnel.filter((i) => i !== mid) : [...form.personnel, mid] });
   const addSong = (sid: string) => { change({ ...form, ran: { ...form.ran, [sid]: "" }, agenda: [...form.agenda, { songId: sid }] }); flush(); };
   const removeSong = (sid: string) => {
     const { [sid]: _gone, ...rest } = form.ran;
@@ -304,7 +306,7 @@ function ExistingRehearsal({ id, m, admin }: { id: string; m: Music; admin: bool
                   <span className="min-w-0 font-semibold">{x.name}{x.instruments.length > 0 && <span className="d-muted font-normal"> · {x.instruments.join(", ")}</span>}</span>
                 </span>
                 <label className="flex min-h-[44px] items-center gap-1.5 text-sm">
-                  <input type="checkbox" checked={form.personnel.includes(x.id)} disabled={!admin} onChange={() => toggleMember(x.id)} data-testid="reh-member-coming" />Coming
+                  <input type="checkbox" checked={form.personnel.includes(x.id)} disabled={admin ? false : busy || x.id !== musicianId} onChange={() => toggleMember(x.id)} data-testid="reh-member-coming" />Coming
                 </label>
               </li>
             ))}

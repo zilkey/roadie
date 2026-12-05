@@ -179,6 +179,22 @@ test("rehearsal notes edit in place for an admin and read as plain text for a me
   await hugo.close();
 });
 
+/** A member ticks only their own Coming box, and it saves; everyone else's box is off limits. Restores the seeded tick. */
+test("a member unticks and ticks their own Coming box on a rehearsal, and nobody else's", async ({ browser }) => {
+  const hugo = await as(browser, "hugo");
+  await openRehearsal(hugo.page, "Oct 29");
+  const row = (name: string) => hugo.page.getByTestId("reh-member-row").filter({ hasText: name }).getByTestId("reh-member-coming");
+  await expect(row("Hugo")).toBeChecked();
+  await expect(row("Nora")).toBeDisabled();
+  await row("Hugo").click();
+  await expect(row("Hugo")).not.toBeChecked();
+  await hugo.page.reload();
+  await expect(row("Hugo")).not.toBeChecked();
+  await row("Hugo").click();
+  await expect(row("Hugo")).toBeChecked();
+  await hugo.close();
+});
+
 /** An admin drags a song by its grip to reorder the rehearsal's songs; the order saves. A member gets no grip. Restores the seeded order. */
 test("an admin reorders a rehearsal's songs by dragging, and the order sticks", async ({ browser }) => {
   const { page, close } = await as(browser, "rudy");

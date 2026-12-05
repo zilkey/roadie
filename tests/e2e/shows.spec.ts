@@ -144,7 +144,7 @@ test("Ask who's free: the pitch's dates ahead are picked, and Send says why it's
   await expect(page.getByTestId("ask-message")).toHaveValue("Hey all, Marisol in early March. In?");
   await expect(page.getByTestId("ask-message-dates")).toContainText(fmtPitchDate(EARLY));
   await page.getByTestId("ask-message-reset").click();
-  await expect(page.getByTestId("ask-message")).toHaveValue(new RegExp(`show at Marisol' Other Side on ${fmtPitchDate(EARLY)}\\. Can you play\\?`));
+  await expect(page.getByTestId("ask-message")).toHaveValue(new RegExp(`show at Marisol' Other Side in Denver, CO on ${fmtPitchDate(EARLY)}\\. Can you play\\?`));
   await page.getByTestId("pitch-dates-remove-1").click();
   await expect(page.getByTestId("ask-send")).toBeEnabled();
   await expect(page.getByTestId("ask-send-why")).toHaveCount(0);
@@ -168,7 +168,7 @@ test("Ask who's free: one email per person for every date, a sub answers each da
   await expect(page.getByTestId("ask-person-Hugo")).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByTestId("ask-person-Sam")).toHaveAttribute("aria-pressed", "false");
   await page.getByTestId("ask-person-Sam").click();
-  await expect(page.getByTestId("ask-message")).toHaveValue(new RegExp(`show at Creamery Arts Center on ${fmtPitchDate(EARLY)} or ${fmtPitchDate(SEED.creamery1)}\\. Can you play\\?`));
+  await expect(page.getByTestId("ask-message")).toHaveValue(new RegExp(`show at Creamery Arts Center in Boulder, CO on ${fmtPitchDate(EARLY)} or ${fmtPitchDate(SEED.creamery1)}\\. Can you play\\?`));
   await expect(page.getByTestId("ask-send")).toHaveText(/^Send \d+ emails$/);
   // Count by this ask's own subject, so a retry (or another spec's ask about the same venue) can't change the number.
   const ASKED = `${fmtPitchDate(EARLY)} or ${fmtPitchDate(SEED.creamery1)}`;

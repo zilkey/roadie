@@ -425,6 +425,20 @@ test("rehearsals: an agenda mixes text items and songs; songs follow its order, 
   await assert.rejects(cmd("rehearsals.update", { id, patch: { agenda: [{ id: "t3", text: "  " }] } }));
 });
 
+test("rehearsals.setComing: a member puts only themselves on or off a rehearsal", async () => {
+  const { id } = await cmd("rehearsals.create", { date: "2026-10-18", personnel: [ids.nora, ids.rudy] });
+  const member: Ctx = { ...ctx, uid: "m-sam", role: "member", musicianId: ids.sam };
+  const who = async () => (await db.get(SYS, "rehearsals", id))!.personnel;
+  await cmd("rehearsals.setComing", { id, coming: true }, member);
+  assert.deepEqual(await who(), [ids.nora, ids.rudy, ids.sam]);
+  await cmd("rehearsals.setComing", { id, coming: true }, member); // twice is still once
+  assert.deepEqual(await who(), [ids.nora, ids.rudy, ids.sam]);
+  await cmd("rehearsals.setComing", { id, coming: false }, member);
+  assert.deepEqual(await who(), [ids.nora, ids.rudy]);
+  await assert.rejects(cmd("rehearsals.setComing", { id, coming: true }, { ...member, musicianId: undefined }), /isn't linked/);
+  assert.ok(registry["rehearsals.setComing"].roles.includes("member") && !registry["rehearsals.update"].roles.includes("member"));
+});
+
 test("rehearsals: log with songs and notes, attach a recording, last rehearsed, rename sync", async () => {
   const a = (await cmd("songs.create", { title: "Glass Coast", status: "active" })).id;
   const b = (await cmd("songs.create", { title: "Ruby Hill", status: "active" })).id;
@@ -459,7 +473,8 @@ test("only admins (or mcp) may write Music; members have no write commands", () 
   // printing is a read plus personal prefs: members print too
   // files.docText reads a Google Doc's lyrics for the song page; its only write is the cached copy of the doc's text
   // the Show transitions switch is a personal pref: members flip their own
-  const memberOk = new Set(["rehearsals.setExpenses", "setlists.printLink", "setlists.printPrefs", "setlists.setPrintPrefs", "setlists.showTransitions", "setlists.setShowTransitions", "files.docText", "setlists.pdf"]);
+  // rehearsals.setComing is a member saying they'll be there: it changes only their own place on the rehearsal
+  const memberOk = new Set(["rehearsals.setExpenses", "rehearsals.setComing", "setlists.printLink", "setlists.printPrefs", "setlists.setPrintPrefs", "setlists.showTransitions", "setlists.setShowTransitions", "files.docText", "setlists.pdf"]);
   for (const [name, c] of Object.entries(registry)) {
     if (/^(songs|files|setlists|rehearsals|drive)\./.test(name) && !memberOk.has(name)) assert.ok(!c.roles.includes("member"), name);
   }
