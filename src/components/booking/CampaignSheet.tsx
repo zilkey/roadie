@@ -10,7 +10,8 @@ import { campaignArg } from "@/components/booking/FlagCampaign";
 import { faviconUrl, hasMatch, type HasFilter } from "@/lib/campaignTable";
 import { runCommand, runCommandFull } from "@/lib/commands";
 import { toast, UNDO_MS } from "@/components/Toasts";
-import { sheetRows, type RowCache, type SheetRow } from "@/lib/campaignSheet/rows";
+import { sheetRows, type PitchedShow, type RowCache, type SheetRow } from "@/lib/campaignSheet/rows";
+import { useCollection, useDocs } from "@/lib/firestore-hooks";
 import { FILTER_KEYS, OPEN_STATUSES, columnDefs, followUpOf, followUpText, moveSheetColumn, sheetColumns, visibleColumns, type SheetCol, type SheetKey } from "@/lib/campaignSheet/columns";
 import { SaveQueue, cellKey, type CellSave, type SaveJob } from "@/lib/campaignSheet/saves";
 import { BLANK, clearFilter, passes, readFilters, toggleValue, valueCounts, writeFilters, type Filters } from "@/lib/sheet/filter";
@@ -23,10 +24,33 @@ import { MoveToCampaignDialog } from "@/components/booking/MoveToCampaign";
 import { FollowUpDialog } from "@/components/booking/FollowUpDialog";
 import { SheetColumnsDialog } from "@/components/booking/SheetColumns";
 import type { ThreadLike } from "@/lib/emailCells";
-import type { Campaign } from "@/schema";
+import type { Campaign, VenueEvent, VenueEventNote } from "@/schema";
 import type { SheetColumn } from "@/schema/campaigns";
 
 type Booking = ReturnType<typeof useBooking>;
+
+/**
+ * Each pitch's venue-calendar shows (Pitch this), soonest first, with the answer to our ask to open them: the Responses column.
+ * Read only while that column is on screen.
+ */
+function usePitchedShows(artistId: string, on: boolean): ReadonlyMap<string, readonly PitchedShow[]> | undefined {
+  const notes = useCollection<VenueEventNote>("venueEventNotes", { where: [["artistId", "==", artistId]], skip: !on }).rows;
+  const pitched = useMemo(() => (notes ?? []).filter((n) => !!n.pitchId), [notes]);
+  const events = useDocs<VenueEvent>("venueEvents", pitched.map((n) => n.eventId), { skip: !on || pitched.length === 0 }).rows;
+  return useMemo(() => {
+    if (!on || !notes) return undefined;
+    const byId = new Map(events.map((e) => [e.id, e]));
+    const out = new Map<string, PitchedShow[]>();
+    for (const n of pitched) {
+      const e = byId.get(n.eventId);
+      if (!e || e.status === "gone") continue;
+      const name = e.acts.find((a) => a.role === "headliner")?.name ?? e.acts[0]?.name ?? e.title;
+      out.set(n.pitchId!, [...(out.get(n.pitchId!) ?? []), { eventId: e.id, name, date: e.date, ...(n.response ? { response: n.response } : {}) }]);
+    }
+    for (const list of out.values()) list.sort((a, b) => a.date.localeCompare(b.date));
+    return out;
+  }, [on, notes, pitched, events]);
+}
 type Row = SheetRow<PitchRow>;
 type Group = "promoter" | "status" | "none";
 const GROUPS: [Group, string][] = [["promoter", "Promoter"], ["status", "Status"], ["none", "None"]];
@@ -81,16 +105,17 @@ export function CampaignSheet({ b, campaign, camp, live, threads, weKnow, column
   // ---------- rows ----------
   const scope = useCallback((p: PitchRow) => inCampaign(p, campaign, live), [campaign, live]);
   const cache = useRef<RowCache<PitchRow>>(new Map());
-  const rows = useMemo(() => sheetRows<PitchRow>({ ...b, pitches: overlaid }, scope, threads ?? [], today, zone, { weKnow, cache: cache.current }),
-    [b, overlaid, scope, threads, today, zone, weKnow]);
+  const [localCols, setLocalCols] = useState<SheetColumn[] | null>(null);
+  const keys = localCols ?? sheetColumns(camp);
+  const shows = usePitchedShows(artist.artistId, keys.includes("responses"));
+  const rows = useMemo(() => sheetRows<PitchRow>({ ...b, pitches: overlaid }, scope, threads ?? [], today, zone, { weKnow, cache: cache.current, shows }),
+    [b, overlaid, scope, threads, today, zone, weKnow, shows]);
   const byId = useMemo(() => new Map(rows.map((r) => [r.id, r])), [rows]);
 
   // ---------- columns ----------
   const defs = useMemo(() => columnDefs({ configs, venueTypes, zone }), [configs, venueTypes, zone]);
-  const [localCols, setLocalCols] = useState<SheetColumn[] | null>(null);
   const savedCols = JSON.stringify(camp?.sheetColumns ?? null);
   useEffect(() => setLocalCols(null), [savedCols]);
-  const keys = localCols ?? sheetColumns(camp);
   const saveCols = async (next: SheetColumn[]) => {
     if (!camp) return;
     setLocalCols(next);

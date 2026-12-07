@@ -3,11 +3,12 @@
  * The shows table of Venue calendars, shared with a venue's Venue events tab (#82, Jeff 2026-11-12: "look and behave like the
  * Venue calendars table, minus the venue"). Columns: the flag and X (Pitch this / Not a fit, admins), the poster, Show (date and
  * time, and the venue and its city unless `showVenue` is off), Act (the bill with its badges, the title when it says more, the
- * ticket link, the main act's genres, the acts' link icons) and Notes (admins: each act's Solo / Band pill above the show's note).
+ * ticket link, the main act's genres, the acts' link icons) and Notes (admins: each act's Solo / Band pill above the show's note, and
+ * on a pitched show, their response to our ask under it).
  */
 import Link from "@/lib/artist";
 import { hrefFor, type PitchRow } from "@/components/booking/common";
-import { ActLinksLine, HandAdded, EventActs, EventBadges, EventPoster, ShowActions, ShowLineups, ShowNote, TicketLink, type Ev, type LineupAct } from "@/components/booking/VenueEventBits";
+import { ActLinksLine, HandAdded, EventActs, EventBadges, EventPoster, ShowActions, ShowLineups, ShowNote, ShowResponsePick, TicketLink, type Ev, type LineupAct } from "@/components/booking/VenueEventBits";
 import { eventTime, fmtEventDay, showActLinks, titleSaysMore } from "@/lib/venueEvents";
 import type { ArtistLinkKey, VenueEventNote } from "@/schema";
 
@@ -58,7 +59,7 @@ export function CalendarShowsTable({ shows, venues, takes, pitches, today, actGe
                   <HandAdded e={e} admin={admin} />
                   <ActLinksLine groups={showActLinks(e.acts, actLinks)} eventId={e.id} />
                 </td>
-                {admin && <td className="note"><ShowLineups e={e} acts={actLineups} /><ShowNote e={e} take={takes.get(e.id)} /></td>}
+                {admin && <td className="note"><ShowLineups e={e} acts={actLineups} /><ShowNote e={e} take={takes.get(e.id)} /><ShowResponsePick e={e} take={takes.get(e.id)} /></td>}
               </tr>
             );
           })}

@@ -24,6 +24,9 @@ export interface SheetBooking<P extends SheetPitch = SheetPitch> {
   pitches: readonly P[];
 }
 
+/** A venue-calendar show on the pitch (Pitch this), with the answer to our ask to open it. */
+export interface PitchedShow { eventId: string; name: string; date: string; response?: string }
+
 export interface SheetRow<P extends SheetPitch = SheetPitch> {
   /** The pitch id: the row's key everywhere (cells, picks, saves). */
   id: string;
@@ -54,17 +57,20 @@ export interface SheetRow<P extends SheetPitch = SheetPitch> {
   /** Pitched or Talking and gone quiet (the list's yellow row). */
   quiet: boolean;
   cells: EmailCells;
+  /** The shows on the pitch, soonest first (the Responses column). */
+  shows: readonly PitchedShow[];
 }
 
 export type RowCache<P extends SheetPitch = SheetPitch> = Map<string, { sig: string; row: SheetRow<P> }>;
 
+const NO_SHOWS: readonly PitchedShow[] = [];
 const uniq = (xs: (string | undefined)[]) => [...new Set(xs.filter((x): x is string => !!x))];
 const site = (w?: string) => (w?.trim() ? w.trim() : undefined);
 const threadSig = (t: ThreadLike) => [t.id, t.subject, t.firstDate, t.lastDate, t.lastDirection, t.messageCount, t.target.id, (t.pitchIds ?? [t.pitchId]).join("+"),
   (t.removedPitchIds ?? []).join("+"), t.createdAt?.toMillis(), t.lastSeenAt?.toMillis()].join("|");
 
 export function sheetRows<P extends SheetPitch>(b: SheetBooking<P>, scope: (p: P) => boolean, threads: readonly ThreadLike[], today: string, zone: string,
-  opts: { weKnow?: ReadonlySet<string>; cache?: RowCache<P> } = {}): SheetRow<P>[] {
+  opts: { weKnow?: ReadonlySet<string>; cache?: RowCache<P>; shows?: ReadonlyMap<string, readonly PitchedShow[]> } = {}): SheetRow<P>[] {
   const venues = new Map(b.venues.map((v) => [v.id, v]));
   const promoters = new Map(b.promoters.map((p) => [p.id, p]));
   const festivals = new Map(b.festivals.map((f) => [f.id, f]));
@@ -86,7 +92,7 @@ export function sheetRows<P extends SheetPitch>(b: SheetBooking<P>, scope: (p: P
   for (const p of b.pitches) {
     if (!scope(p)) continue;
     const kind = p.target.kind === "promoter" ? "promoter" : p.target.kind === "edition" ? "edition" : "venue";
-    let row: Omit<SheetRow<P>, "cells" | "quiet" | "pitch" | "id">;
+    let row: Omit<SheetRow<P>, "cells" | "quiet" | "pitch" | "id" | "shows">;
     let threadPlace = p.target.id;
     if (kind === "venue") {
       const v = venues.get(p.target.id);
@@ -106,11 +112,12 @@ export function sheetRows<P extends SheetPitch>(b: SheetBooking<P>, scope: (p: P
         appOpens: e?.appOpens, deadline: e?.appDeadline, startDate: e?.startDate, endDate: e?.endDate };
     }
     const mine = [...new Set([...(byPitch.get(p.id) ?? []), ...(byPlace.get(threadPlace) ?? [])])];
-    const sig = JSON.stringify([pitchSig(p), row, mine.map(threadSig), today, zone]);
+    const shows = opts.shows?.get(p.id) ?? NO_SHOWS;
+    const sig = JSON.stringify([pitchSig(p), row, mine.map(threadSig), shows, today, zone]);
     seen.add(p.id);
     const hit = opts.cache?.get(p.id);
     if (hit && hit.sig === sig) { out.push(hit.row); continue; }
-    const full: SheetRow<P> = { id: p.id, pitch: p, ...row, quiet: goneQuiet(p, today, zone), cells: emailCells(p, mine, threadPlace, today, zone) };
+    const full: SheetRow<P> = { id: p.id, pitch: p, ...row, quiet: goneQuiet(p, today, zone), cells: emailCells(p, mine, threadPlace, today, zone), shows };
     opts.cache?.set(p.id, { sig, row: full });
     out.push(full);
   }

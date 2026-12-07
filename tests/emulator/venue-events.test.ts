@@ -244,6 +244,23 @@ describe("venueEvents.setTake", () => {
     assert.ok(n && !n.take, "take cleared");
     assert.equal(n.note, "good room for us");
   });
+  test("response: what they said to our ask to open the show; null clears it, other fields stay", async () => {
+    const { e } = await seedEvent();
+    const id = venueEventNoteId(TEST_ARTIST, e.id);
+    await cmd("venueEvents.setTake", { eventId: e.id, note: "twilights, california", pitchId: "p1" });
+    await cmd("venueEvents.setTake", { eventId: e.id, response: "onList" });
+    let n = (await db.get(SYS, "venueEventNotes", id))!;
+    assert.equal(n.response, "onList");
+    assert.equal(n.note, "twilights, california");
+    assert.equal(n.pitchId, "p1");
+    await cmd("venueEvents.setTake", { eventId: e.id, response: "noLocals" });
+    assert.equal((await db.get(SYS, "venueEventNotes", id))!.response, "noLocals");
+    await cmd("venueEvents.setTake", { eventId: e.id, response: null });
+    n = (await db.get(SYS, "venueEventNotes", id))!;
+    assert.ok(!n.response, "response cleared");
+    assert.equal(n.note, "twilights, california");
+    assert.throws(() => registry["venueEvents.setTake"].input.parse({ eventId: e.id, response: "maybe" }));
+  });
   test("a first call with null leaves the field off", async () => {
     const { e } = await seedEvent();
     await cmd("venueEvents.setTake", { eventId: e.id, take: null, note: "just a note" });

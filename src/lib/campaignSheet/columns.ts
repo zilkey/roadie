@@ -8,6 +8,7 @@ import { STATUSES, STATUS_LABEL, fmtDate, isActive, sortedDates } from "@/lib/bo
 import { dateInZone } from "@/lib/timezone";
 import { gmailDraftLink } from "@/lib/email-compose";
 import { siteHref } from "@/lib/campaignTable";
+import { SHOW_RESPONSES, SHOW_RESPONSE_LABEL, type ShowResponse } from "@/schema/venueEvents";
 import { fmtPhone } from "@/lib/venues";
 import type { SortKind, SortValue } from "@/lib/sheet/sort";
 import type { SheetRow } from "./rows";
@@ -79,6 +80,15 @@ export function followUpOf(r: SheetRow): { state: FollowUpState; date?: string; 
 }
 export const followUpText = (f: ReturnType<typeof followUpOf>) => !f ? "" : f.date ? `${f.state} ${fmtDate(f.date)}` : f.state === "Quiet" && f.days !== undefined ? `Quiet ${f.days} days` : f.state;
 
+const responseLabel = (r?: string) => (r ? SHOW_RESPONSE_LABEL[r as ShowResponse] ?? r : "No response");
+/** The Responses cell: each show on the pitch and what its team said, "Anna Shoemaker: On the list; Rio Romeo: No response". */
+export const responsesText = (r: SheetRow) => r.shows.map((s) => `${s.name}: ${responseLabel(s.response)}`).join("; ");
+/** Sorts by the best answer any of the pitch's shows got (On the list first), then rows with shows but no answer. */
+const responseRank = (r: SheetRow) => {
+  const ranks = r.shows.map((s) => (s.response ? SHOW_RESPONSES.indexOf(s.response as ShowResponse) : SHOW_RESPONSES.length));
+  return ranks.length ? Math.min(...ranks) : null;
+};
+
 /** The registry, one entry per key. */
 export function columnDefs(ctx: ColumnCtx): Record<SheetKey, SheetCol> {
   const config = (id?: string | null) => ctx.configs.find((c) => c.id === id)?.name ?? "";
@@ -131,6 +141,11 @@ export function columnDefs(ctx: ColumnCtx): Record<SheetKey, SheetCol> {
       }, editedOn: fromEmail },
     reply: { key: "reply", label: "Reply", width: 76, ...plain((r) => (r.cells.newReply ? "New" : "")),
       link: (r) => (r.cells.newReply ? thread(r.cells.followUp?.kind === "replied" ? r.cells.followUp.threadId : r.cells.threads[r.cells.threads.length - 1]) : null), editedOn: fromEmail },
+    responses: { key: "responses", label: "Responses", width: 260, kind: "value", value: responseRank, text: responsesText,
+      filter: { values: (r) => [...new Set(r.shows.map((s) => s.response ?? "none"))], label: (v) => responseLabel(v === "none" ? undefined : v),
+        order: (v) => (v === "none" ? SHOW_RESPONSES.length : SHOW_RESPONSES.indexOf(v as ShowResponse)) },
+      link: (r) => (r.kind === "venue" && r.shows.length ? { href: `${placeHref(r)}?tab=events` } : null),
+      editedOn: (r) => ({ label: "Set under each show's note on the venue's Events tab", href: `${placeHref(r)}?tab=events` }) },
     lastContact: { key: "lastContact", label: "Last contact", width: 110, kind: "value", value: (r) => lastContact(r) || null, text: (r) => fmtDate(lastContact(r)),
       editedOn: (r) => ({ label: "Set when you log a call or email on the pitch", href: pitchHref(r) }) },
     appOpens: { key: "appOpens", label: "Applications open", width: 130, kind: "value", value: (r) => r.appOpens?.date ?? null, text: (r) => sure(r.appOpens), link: edition, editedOn: editionOnly },
@@ -161,5 +176,5 @@ export function moveSheetColumn(cols: readonly SheetColumn[], k: SheetColumn, by
 }
 
 /** The columns a sheet can filter (the menus' value lists), and Status's default: the open statuses. */
-export const FILTER_KEYS = ["status", "type", "city", "state", "venueType", "website"] as const;
+export const FILTER_KEYS = ["status", "type", "city", "state", "venueType", "website", "responses"] as const;
 export const OPEN_STATUSES = ["idea", "toPitch", "pitched", "talking"];

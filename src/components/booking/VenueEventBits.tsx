@@ -14,7 +14,7 @@ import { FlagIcon } from "@/components/booking/common";
 import { LinkIcons } from "@/components/booking/LinkIcons";
 import { campaignArg, useFlagCampaign } from "@/components/booking/FlagCampaign";
 import { ONGOING } from "@/lib/campaigns";
-import { LINEUP_LABEL, nextLineup, venueEventNoteId, type Act, type ActDoc, type VenueEvent, type VenueEventNote, type VenueEventSource } from "@/schema";
+import { LINEUP_LABEL, SHOW_RESPONSES, SHOW_RESPONSE_LABEL, nextLineup, venueEventNoteId, type Act, type ShowResponse, type ActDoc, type VenueEvent, type VenueEventNote, type VenueEventSource } from "@/schema";
 import { useCanEditShared } from "@/lib/sharedEdit";
 import { useProfile } from "@/lib/auth";
 
@@ -124,6 +124,27 @@ export function ShowNote({ e, take }: { e: Ev; take?: VenueEventNote }) {
     <div className="note-cell" title={value || undefined} data-testid={`calendar-show-note-${e.id}`}>
       <InlineValue testid={`show-note-${e.id}`} label="Note" kind="textarea" value={value} emptyLabel="Add a note" canEdit enterSaves error={error}
         onSave={async (v) => !!(await call("venueEvents.setTake", { eventId: e.id, note: v || null }))} />
+    </div>
+  );
+}
+
+/**
+ * What the headliner's team said when we asked to open the show (Jeff, 2026-12-07): On the list, Considering, Support set, No
+ * locals, or nothing yet. Only on a show that's on a pitch: that's when we've asked.
+ */
+export function ShowResponsePick({ e, take }: { e: Ev; take?: VenueEventNote }) {
+  const { call, error, busy } = useCommand();
+  if (!take?.pitchId && !take?.response) return null;
+  const value = take?.response ?? "";
+  return (
+    <div className="mt-1" data-testid={`calendar-show-response-${e.id}`}>
+      <select className="select sm !w-auto" value={value} disabled={busy} aria-label="Their response" title="What they said when we asked to open this show"
+        data-testid={`show-response-${e.id}`} data-response={value}
+        onChange={(x) => void call("venueEvents.setTake", { eventId: e.id, response: (x.target.value as ShowResponse) || null })}>
+        <option value="">No response yet</option>
+        {SHOW_RESPONSES.map((r) => <option key={r} value={r}>{SHOW_RESPONSE_LABEL[r]}</option>)}
+      </select>
+      {error && <span className="sub text-red-700">{error}</span>}
     </div>
   );
 }

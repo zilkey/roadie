@@ -11,7 +11,7 @@ CSS selectors while setting a plain page up, and reads the posters of a `posters
 | `venues/{id}.calendar` | The setting (`src/schema/venueEvents.ts`, `VenueCalendar`) | every band user | `venues.setCalendar` (History) |
 | `venueEvents/{venueId}__{hash}` | One show as the calendar lists it: date, times, title, acts, bill detail, image URL, ticket link, status, first/last seen | every band user | the refresh, directly (a copy of a public page; no History) |
 | `venueEventSources/{venueId}` | The last refresh: when, how many, unreadable dates, error | every band user | the refresh, directly |
-| `venueEventNotes/{artistId}__{eventId}` | The band's take on one show: Not a fit, a note, and the pitch it was added to (`pitchId`) | that band's admins | `venueEvents.setTake`, `venueEvents.pitch` / `unpitch` (History) |
+| `venueEventNotes/{artistId}__{eventId}` | The band's take on one show: Not a fit, a note, the pitch it was added to (`pitchId`), and `response`: what the headliner's team said when we asked to open it (On the list, Considering, Support set, No locals) | that band's admins | `venueEvents.setTake`, `venueEvents.pitch` / `unpitch` (History) |
 
 A show added by hand (`venueEvents.add`, `source: "manual"`, for a room that posts only on Instagram or Facebook) is a
 `venueEvents` row like the rest: every band sees it, no refresh marks it gone, and `venueEvents.remove` takes it off (gone).
@@ -36,7 +36,7 @@ are, without schema checks (`SERVER_KEPT` in `src/server/backup.ts`).
   - `venues.setCalendar` (admin): the setting.
   - `venueEvents.refresh` (admin, member): read a venue's calendar now.
   - `venueEvents.preview`, `venueEvents.suggestSelectors` (admin): setup.
-  - `venueEvents.setTake` (admin): Not a fit (null clears it) and a note.
+  - `venueEvents.setTake` (admin): Not a fit (null clears it), a note, and the response to our ask to open the show (null clears it).
   - `venueEvents.pitch` / `venueEvents.unpitch` (admin): we pitch the venue, not the show. Pitch puts the venue on the
     Pitch List (or uses its open pitch), adds the show's date to the pitch and links them; unpitch undoes the link and date.
   - `venueEvents.looked` (admin, member): remembers when the caller last opened Venue calendars, for the New chips.

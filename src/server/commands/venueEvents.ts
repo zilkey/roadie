@@ -15,7 +15,7 @@ import { pathOf } from "@/schema/owners";
 import type { Ctx } from "../ctx";
 import { lookAtCalendars } from "../prefs";
 import { venueZoneOr, zoneOf } from "../zone";
-import { SHOW_TAKES, VenueCalendar, VenueEvent, selectorFields, venueEventNoteId, type Act, type OpenerSlot } from "@/schema";
+import { SHOW_TAKES, VenueCalendar, VenueEvent, selectorFields, showResponse, venueEventNoteId, type Act, type OpenerSlot } from "@/schema";
 import { firestore } from "../admin";
 import { dateInZone } from "@/lib/timezone";
 import { sortedDates } from "@/lib/booking";
@@ -106,11 +106,13 @@ async function requireEvent(ctx: Ctx, eventId: string) {
 
 export const venueEventsSetTake = defineCommand({
   name: "venueEvents.setTake", roles: [...TAKE_ROLES],
-  description: "This band's take on one of a venue's shows: notFit (null clears it), and a note. Private to the band. We pitch the venue, not the show: venueEvents.pitch adds the show to the venue's pitch.",
-  input: z.strictObject({ eventId: z.string().min(1), take: z.enum(SHOW_TAKES).nullable().optional(), note: z.string().nullable().optional(), pitchId: z.string().nullable().optional() }),
-  run: (ctx, { eventId, take, note, pitchId }) => run(ctx, async (w) => {
+  description: "This band's take on one of a venue's shows: notFit (null clears it), a note, and response: what the headliner's team or the room said when we asked to open it " +
+    "(onList: on their support list for later shows; considering: still sorting support, they'll come back; supportSet: support already booked; noLocals: no local opener on this show; null clears it). " +
+    "Private to the band. We pitch the venue, not the show: venueEvents.pitch adds the show to the venue's pitch.",
+  input: z.strictObject({ eventId: z.string().min(1), take: z.enum(SHOW_TAKES).nullable().optional(), note: z.string().nullable().optional(), response: showResponse.nullable().optional(), pitchId: z.string().nullable().optional() }),
+  run: (ctx, { eventId, take, note, response, pitchId }) => run(ctx, async (w) => {
     const ev = await requireEvent(ctx, eventId);
-    return setEventNote(w, ev, { ...(take !== undefined ? { take } : {}), ...(note !== undefined ? { note: note?.trim() || null } : {}), ...(pitchId !== undefined ? { pitchId } : {}) });
+    return setEventNote(w, ev, { ...(take !== undefined ? { take } : {}), ...(note !== undefined ? { note: note?.trim() || null } : {}), ...(response !== undefined ? { response } : {}), ...(pitchId !== undefined ? { pitchId } : {}) });
   }),
 });
 
@@ -235,7 +237,7 @@ export const venueEventsFind = defineCommand({
     "Filters: venueId, q (matches the title, an act or the venue's name), from/to (YYYY-MM-DD), take (notFit = we marked it Not a fit; pitched = we pitched the venue for it, " +
     "with Pitch this: that is how the band says a show is a good fit; none = neither), openerSlot (true = marked as having an opener slot to pitch). " +
     "Returns count (every match), totals over the matches (venues, notFit, pitched, openerSlot), and rows soonest first: id (the eventId the other venueEvents commands take), " +
-    "venueId, venue, date, start, doors, title, acts (name, role headliner/support), openerSlot (open, by guess or person), status, ticketUrl, and this band's take, note and pitchId. " +
+    "venueId, venue, date, start, doors, title, acts (name, role headliner/support), openerSlot (open, by guess or person), status, ticketUrl, and this band's take, note, pitchId and response (what they said to our ask to open it). " +
     "Act names come from the venue's own listing and may carry tour names or extra words.",
   input: z.strictObject({
     venueId: z.string().min(1).optional(), q: z.string().min(1).optional(),
@@ -284,6 +286,7 @@ export const venueEventsFind = defineCommand({
           ...(e.openerSlot ? { openerSlot: { open: (e.openerSlot as OpenerSlot).open, by: (e.openerSlot as OpenerSlot).by } } : {}),
           status: e.status, ...(e.ticketUrl ? { ticketUrl: e.ticketUrl } : {}),
           ...(n?.take === "notFit" ? { take: "notFit" } : {}), ...(n?.note ? { note: n.note } : {}), ...(n?.pitchId ? { pitchId: n.pitchId } : {}),
+          ...(n?.response ? { response: n.response } : {}),
         };
       }),
     };

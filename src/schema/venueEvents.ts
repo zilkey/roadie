@@ -147,11 +147,24 @@ export const EVENT_TAKES = ["notFit", "interested", "pitched"] as const;
 /** The takes the commands set. */
 export const SHOW_TAKES = ["notFit"] as const;
 
+/**
+ * What the headliner's team (or the room) answered when we asked to open a pitched show (Jeff, 2026-12-07). onList: they put us
+ * on their support list for later shows; considering: still working out support, they'll come back; supportSet: support is
+ * already booked; noLocals: no local opener (or no opener at all) on this show. Missing: no answer yet.
+ */
+export const showResponse = z.enum(["onList", "considering", "supportSet", "noLocals"]);
+export type ShowResponse = z.infer<typeof showResponse>;
+export const SHOW_RESPONSE_LABEL: Record<ShowResponse, string> = { onList: "On the list", considering: "Considering", supportSet: "Support set", noLocals: "No locals" };
+/** Best first: what a sheet sorts by. */
+export const SHOW_RESPONSES: readonly ShowResponse[] = showResponse.options;
+
 /** One band's take on a venue's show: `venueEventNotes/{artistId}__{eventId}`. */
 export const VenueEventNote = entity({
   artistId: id, venueId: id, eventId: id,
   take: z.enum(EVENT_TAKES).optional(),
   note: z.string().optional(),
+  /** The answer to our ask to open this show (showResponse). */
+  response: showResponse.optional(),
   pitchId: id.optional(),
 });
 export const VenueEventNoteInput = VenueEventNote.omit(serverMask);

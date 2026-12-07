@@ -95,3 +95,29 @@ test("Phone: a venue's booking contact's, else the room's own line, else any con
   const fest = sheetRows({ ...b, editions: [{ ...b.editions[0], applyUrl: "rmf.org/apply" }] }, scope("spring"), [], today, zone).find((r) => r.id === "p4")!;
   assert.deepEqual([fest.form, sheetRows(b, scope("spring"), [], today, zone).find((r) => r.id === "p3")!.form], ["rmf.org/apply", undefined]);
 });
+
+test("Responses: each pitched show and its answer, best answer first in the sort, filter by answer", async () => {
+  const { columnDefs, responsesText } = await import("@/lib/campaignSheet/columns");
+  const shows = new Map([
+    ["p1", [{ eventId: "e1", name: "Anna Shoemaker", date: "2027-03-02", response: "onList" }, { eventId: "e2", name: "Rio Romeo", date: "2027-03-19" }]],
+    ["p5", [{ eventId: "e3", name: "Jack & Jack", date: "2027-04-06", response: "noLocals" }]],
+  ]);
+  const rows = sheetRows(b, () => true, threads, today, zone, { shows });
+  const r1 = rows.find((r) => r.id === "p1")!, r5 = rows.find((r) => r.id === "p5")!, r3 = rows.find((r) => r.id === "p3")!;
+  assert.equal(responsesText(r1), "Anna Shoemaker: On the list; Rio Romeo: No response");
+  assert.equal(responsesText(r5), "Jack & Jack: No locals");
+  assert.equal(responsesText(r3), "", "a pitch with no shows is blank");
+  const col = columnDefs({ configs: [], venueTypes: [], zone }).responses;
+  assert.equal(col.label, "Responses");
+  assert.ok((col.value(r1) as number) < (col.value(r5) as number), "On the list sorts before No locals");
+  assert.equal(col.value(r3), null);
+  assert.deepEqual(col.filter!.values(r1).sort(), ["none", "onList"]);
+  assert.equal(col.filter!.label("none"), "No response");
+  assert.deepEqual(col.link!(r1), { href: "/booking/venues/wibby?tab=events" });
+  const cache: RowCache = new Map();
+  const a = sheetRows(b, () => true, threads, today, zone, { shows, cache }).find((r) => r.id === "p1");
+  const shows2 = new Map(shows); shows2.set("p1", [{ eventId: "e1", name: "Anna Shoemaker", date: "2027-03-02", response: "considering" }]);
+  const c = sheetRows(b, () => true, threads, today, zone, { shows: shows2, cache }).find((r) => r.id === "p1");
+  assert.notEqual(a, c, "a changed answer makes a new row");
+  assert.equal(responsesText(c!), "Anna Shoemaker: Considering");
+});

@@ -129,6 +129,7 @@ dialog.dlg::backdrop { background: var(--backdrop); }
 .select { appearance: none; -webkit-appearance: none; cursor: pointer; padding-right: 2.5rem; text-overflow: ellipsis; white-space: nowrap; background-image: var(--chev); background-repeat: no-repeat; background-position: right 12px center; background-size: 16px 16px; }
 .select:has(option[value=""]:checked) { color: var(--muted); }
 .select option { color: var(--ink); background: var(--surface); }
+.select.sm { min-height: 30px; padding-top: 4px; padding-bottom: 4px; padding-left: 10px; padding-right: 2rem; background-position: right 8px center; font-size: .8125rem; border-radius: 8px; }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex-shrink: 0; white-space: nowrap; min-height: var(--ctl-h); border: 1.5px solid transparent; border-radius: 10px; padding: 0 16px; font: inherit; font-weight: 700; line-height: 1.25; cursor: pointer; background: var(--strong); color: var(--on-strong); text-decoration: none; transition: filter .12s, background-color .12s; }
 .btn:hover:not(:disabled) { filter: brightness(1.12); }
 .btn:active:not(:disabled) { filter: brightness(.95); }
