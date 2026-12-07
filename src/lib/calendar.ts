@@ -19,11 +19,43 @@ export interface CalendarItem {
   past?: boolean;
   /** The pitch, show, rehearsal or edition id; conflicts count each source once per day. */
   sourceId: string;
+  /** A show on hold, not confirmed yet (show only). */
+  hold?: boolean;
   /** A festival's day 1 (festivalDay only). */
   firstDay?: boolean;
 }
 
-export type CalendarLayer = "all" | "shows" | "rehearsals" | "booking";
+/**
+ * What the legend's checkboxes turn on and off: each item kind, with shows split into confirmed and hold. Confirmed = what is
+ * locked in (confirmed shows, rehearsals); possible = what might happen (holds, pitch dates).
+ */
+export type CalendarKey = "confirmed" | "hold" | "rehearsal" | "pitchDate" | "nextStep" | "deadline" | "opens" | "seriesStart" | "festivalDay";
+export const MEMBER_KEYS: CalendarKey[] = ["confirmed", "hold", "rehearsal"];
+export const ADMIN_KEYS: CalendarKey[] = [...MEMBER_KEYS, "pitchDate", "nextStep", "deadline", "opens", "seriesStart", "festivalDay"];
+export type CalendarPreset = "all" | "confirmed" | "possible";
+
+/** The legend key an item falls under. */
+export function keyOf(item: CalendarItem): CalendarKey {
+  return item.kind === "show" ? (item.hold ? "hold" : "confirmed") : item.kind;
+}
+
+/** The keys a quick pick turns on. */
+export function presetKeys(preset: CalendarPreset, admin: boolean): CalendarKey[] {
+  const keys = admin ? ADMIN_KEYS : MEMBER_KEYS;
+  if (preset === "confirmed") return ["confirmed", "rehearsal"];
+  if (preset === "possible") return keys.filter((k) => k === "hold" || k === "pitchDate");
+  return [...keys];
+}
+
+/** The quick pick whose keys are exactly `on` (of those this person can see), or null for a hand-picked mix. */
+export function presetOf(on: ReadonlySet<CalendarKey>, admin: boolean): CalendarPreset | null {
+  const keys = admin ? ADMIN_KEYS : MEMBER_KEYS;
+  for (const p of ["all", "confirmed", "possible"] as const) {
+    const want = new Set(presetKeys(p, admin));
+    if (keys.every((k) => want.has(k) === on.has(k))) return p;
+  }
+  return null;
+}
 
 /** Groups items by date. */
 export function itemsByDay(items: CalendarItem[]): Map<string, CalendarItem[]> {
@@ -81,20 +113,6 @@ export function upcoming(items: CalendarItem[], today: string, n: number, shows 
 }
 
 const byDate = (a: CalendarItem, b: CalendarItem) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
-
-/** Whether `item` shows under filter `layer`. */
-export function layerFilter(item: CalendarItem, layer: CalendarLayer): boolean {
-  switch (layer) {
-    case "all":
-      return true;
-    case "shows":
-      return item.kind === "show";
-    case "rehearsals":
-      return item.kind === "rehearsal";
-    case "booking":
-      return ["pitchDate", "nextStep", "opens", "deadline", "seriesStart", "festivalDay"].includes(item.kind);
-  }
-}
 
 function utcDay(date: string): number {
   const [y, m, d] = date.split("-").map(Number);

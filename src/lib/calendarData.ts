@@ -41,7 +41,7 @@ export function useCalendarItems(): { items: CalendarItem[]; comingUp: CalendarI
       const status = s.status === "hold" ? "Hold" : "Confirmed";
       bandItems.push({
         id: `show:${s.id}:${s.date}`, date: s.date, kind: "show", sourceId: s.id, href: `/shows/${s.id}`,
-        title: showName(s) || s.place?.city || "Show", subtitle: city ? `${status} · ${city}` : status,
+        title: showName(s) || s.place?.city || "Show", subtitle: city ? `${status} · ${city}` : status, hold: s.status === "hold" || undefined,
       });
     }
 

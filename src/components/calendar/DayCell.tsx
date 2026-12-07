@@ -11,22 +11,19 @@ export function DayCell({ date, items, inMonth, today, selected, conflict, festi
 }) {
   // A festival's later days are only a shade; they get no chip or dot of their own.
   const shown = items.filter((i) => i.kind !== "festivalDay" || i.firstDay);
-  const chips = shown.slice(0, 3);
-  const dots = shown.slice(0, 4);
   const cls = [s.cell, !inMonth && s.other, festival && s.fest, conflict && s.conflict, selected && s.sel, today && s.today, underTour && s.underTour].filter(Boolean).join(" ");
   return (
     <button type="button" className={cls} aria-label={date} aria-pressed={selected} style={place} data-testid={`day-${date}`} onClick={() => onSelect(date)}>
       <span className={s.num}>{Number(date.slice(8))}</span>
       {conflict && <span className={s.bang} aria-hidden>!</span>}
       <span className={s.chips}>
-        {chips.map((i) => <span key={i.id} className={chipClass(i)}>{chipText(i)}</span>)}
-        {shown.length > 3 && <span className={s.more}>+{shown.length - 3} more</span>}
+        {/* Every item gets its own chip (the cell grows), so no pitch date hides behind "+N more". */}
+        {shown.map((i) => <span key={i.id} className={chipClass(i)} title={chipText(i)}>{chipText(i)}</span>)}
         {tourChips.slice(0, 3).map((c) => <span key={c.id} className={`${s.chip} ${s[`k-t${c.kind}`]}`} data-testid="tour-chip" data-kind={c.kind}>{c.text}</span>)}
         {tourChips.length > 3 && <span className={s.more}>+{tourChips.length - 3} more</span>}
       </span>
       <span className={s.dots} aria-hidden>
-        {dots.map((i) => <span key={i.id} className={dotClass(i)} />)}
-        {shown.length > 4 && <span className={s.more}>+</span>}
+        {shown.map((i) => <span key={i.id} className={dotClass(i)} />)}
       </span>
     </button>
   );

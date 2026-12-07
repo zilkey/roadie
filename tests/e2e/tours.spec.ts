@@ -322,31 +322,31 @@ test.describe.serial("tours", () => {
     await expect(page.getByTestId(`plan-day-${D_SWALLOW}`).locator('[data-kind="option"]')).toContainText("Swallow Hill Music");
     await close();
   });
-  test("calendar: the Tours switch lays the tour over its days, and stays on for that person", async ({ browser }) => {
+  test("calendar: the legend's Tours box lays the tour over its days, and stays on for that person", async ({ browser }) => {
     const tourId = tourUrl.split("/").pop()!;
     const { page, close } = await as(browser, "rudy");
     await page.goto(A(`/calendar?m=${monthOf(D_STAY)}`));
     const toggle = page.getByTestId("calendar-tours-toggle");
-    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    await expect(toggle).not.toBeChecked();
     await expect(page.getByTestId(`tour-bar-${tourId}`)).toHaveCount(0);
-    await toggle.click();
-    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await toggle.check();
+    await expect(toggle).toBeChecked();
     await expect(page.getByTestId(`tour-bar-${tourId}`)).toContainText("Mountain West");
     await expect(page.getByTestId(`day-${D_STAY}`).getByTestId("tour-chip").filter({ hasText: "Motel 6" })).toHaveCount(1);
     await page.getByTestId(`day-${D_STAY}`).click();
     await expect(page.getByTestId("tour-panel")).toContainText("Mountain West");
 
     await page.reload();
-    await expect(page.getByTestId("calendar-tours-toggle")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("calendar-tours-toggle")).toBeChecked();
     await expect(page.getByTestId(`tour-bar-${tourId}`)).toBeVisible();
-    await page.getByTestId("calendar-tours-toggle").click();
+    await page.getByTestId("calendar-tours-toggle").uncheck();
     await expect(page.getByTestId(`tour-bar-${tourId}`)).toHaveCount(0);
     await close();
 
     // Another person's calendar never had it on.
     const hugo = await as(browser, "hugo");
     await hugo.page.goto(A(`/calendar?m=${monthOf(D_STAY)}`));
-    await expect(hugo.page.getByTestId("calendar-tours-toggle")).toHaveAttribute("aria-pressed", "false");
+    await expect(hugo.page.getByTestId("calendar-tours-toggle")).not.toBeChecked();
     await hugo.close();
   });
   test("a Done tour reads as history: no tray or No date yet, full-width days, Who came; back to Planning restores them", async ({ browser }) => {

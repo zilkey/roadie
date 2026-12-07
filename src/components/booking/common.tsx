@@ -309,10 +309,12 @@ export function Tabs<T extends string>({ value, options, onChange, testid }: { v
     onChange(options[next][0]);
     (e.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')[next])?.focus();
   }
+  // No option selected (a hand-picked filter, say): the first one takes the tab stop so the row stays reachable.
+  const stop = options.some(([v]) => v === value) ? value : options[0]?.[0];
   return (
     <div className="tabs" role="tablist" data-testid={testid} onKeyDown={onKey}>
       {options.map(([v, l, cls]) => (
-        <button key={v} type="button" role="tab" className={cls} aria-selected={value === v} tabIndex={value === v ? 0 : -1} onClick={() => onChange(v)} data-testid={`${testid}-${v}`}>{l}</button>
+        <button key={v} type="button" role="tab" className={cls} aria-selected={value === v} tabIndex={stop === v ? 0 : -1} onClick={() => onChange(v)} data-testid={`${testid}-${v}`}>{l}</button>
       ))}
     </div>
   );

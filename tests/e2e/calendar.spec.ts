@@ -45,13 +45,52 @@ test("admin sees shows, pitch dates and deadlines, and a day with a show and a p
   await expect(page).toHaveURL(/\/booking\/pitches\//);
 });
 
-test("a member sees the Calendar nav link, and no Booking filter tab", async ({ page }) => {
+test("the legend's boxes and the All / Confirmed / Possible picks show just what's wanted, and the browser remembers", async ({ page }) => {
+  await signInAs(page, "rudy");
+  await page.goto(A(`/calendar?m=${monthOf(SEED.conflict)}`));
+  const day = page.getByRole("button", { name: SEED.conflict });
+  const filter = page.getByTestId("calendar-filter");
+  await expect(day).toContainText("Marisol' Other Side");
+  await expect(day).toContainText("Bluebird Room");
+  await expect(filter.getByRole("tab", { name: "All" })).toHaveAttribute("aria-selected", "true");
+
+  // Possible: holds and pitch dates only.
+  await filter.getByRole("tab", { name: "Possible" }).click();
+  await expect(day).toContainText("Bluebird Room");
+  await expect(day).not.toContainText("Marisol' Other Side");
+  await expect(page.getByTestId("legend-pitchDate")).toBeChecked();
+  await expect(page.getByTestId("legend-confirmed")).not.toBeChecked();
+  // The conflict still shows: it is worked out from every item, whatever is ticked.
+  await day.click();
+  await expect(page.getByTestId("conflict-banner")).toContainText("show + pitch date");
+
+  // Confirmed: confirmed shows and rehearsals only.
+  await filter.getByRole("tab", { name: "Confirmed" }).click();
+  await expect(day).toContainText("Marisol' Other Side");
+  await expect(day).not.toContainText("Bluebird Room");
+
+  // A hand-picked mix selects no quick pick, and survives a reload.
+  await page.getByTestId("legend-pitchDate").check();
+  await expect(day).toContainText("Bluebird Room");
+  await expect(filter.getByRole("tab", { selected: true })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByTestId("legend-pitchDate")).toBeChecked();
+  await expect(page.getByTestId("legend-nextStep")).not.toBeChecked();
+  await expect(day).toContainText("Bluebird Room");
+
+  await filter.getByRole("tab", { name: "All" }).click();
+  await expect(page.getByTestId("legend-nextStep")).toBeChecked();
+});
+
+test("a member sees the Calendar nav link, and no booking boxes in the legend", async ({ page }) => {
   await signInAs(page, "hugo");
   await expect(page.getByTestId("tab-calendar")).toBeVisible(); // fixed first item: never in More
 
   await page.goto(A("/calendar"));
   await expect(page.getByRole("heading", { name: "Calendar", exact: true })).toBeVisible();
-  // Members get All / Shows / Rehearsals only. The nav's own links are not buttons or tabs, so these match only the page's filter tabs.
-  await expect(page.getByRole("tab", { name: "Booking", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Booking", exact: true })).toHaveCount(0);
+  // Members tick shows, holds and rehearsals only.
+  await expect(page.getByTestId("legend-rehearsal")).toBeVisible();
+  await expect(page.getByTestId("legend-hold")).toBeVisible();
+  await expect(page.getByTestId("legend-pitchDate")).toHaveCount(0);
+  await expect(page.getByTestId("legend-deadline")).toHaveCount(0);
 });

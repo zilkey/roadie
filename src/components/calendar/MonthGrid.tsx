@@ -20,9 +20,9 @@ export function MonthGrid({ ym, allByDay, shownByDay, today, selected, tours = [
       {grid.map((d, i) => (
         <DayCell key={d} date={d} inMonth={d.startsWith(ym)} today={d === today} selected={d === selected}
           items={shownByDay.get(d) ?? []}
-          // Conflicts and festival shading always use the unfiltered day.
+          // Conflicts always use the unfiltered day; festival shading follows the Festival days checkbox.
           conflict={!!conflictOf(allByDay.get(d) ?? [])}
-          festival={(allByDay.get(d) ?? []).some((i) => i.kind === "festivalDay")}
+          festival={(shownByDay.get(d) ?? []).some((i) => i.kind === "festivalDay")}
           tourChips={tours.flatMap((l) => l.chips.get(d) ?? [])} underTour={tours.some((l) => onTour(l, d))}
           place={segs.length ? { gridRow: Math.floor(i / 7) + 2, gridColumn: (i % 7) + 1 } : undefined}
           onSelect={onSelect} />

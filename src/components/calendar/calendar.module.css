@@ -23,6 +23,7 @@
 .dots { display: none; flex-wrap: wrap; gap: 3px; align-items: center; min-width: 0; }
 .chip { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 5px; padding: 1px 5px; font-size: 0.7188rem; font-weight: 700; line-height: 1.4; border: 1px solid transparent; }
 .k-show { background: var(--accent); color: var(--on-accent); }
+.k-hold { background: var(--accent-soft); color: var(--accent-soft-text); border-color: var(--accent); }
 .k-rehearsal { background: transparent; color: var(--ink); border-color: var(--accent); border-style: dashed; }
 .k-pitchDate { background: color-mix(in srgb, var(--pitched) 16%, transparent); color: var(--pitched); border-color: var(--pitched); }
 .k-nextStep { background: var(--pitched); color: #fff; }
@@ -37,6 +38,7 @@
 .more { font-size: 0.7188rem; color: var(--muted); font-weight: 600; }
 .dot { display: inline-block; width: 8px; height: 8px; flex: none; }
 .d-show { border-radius: 50%; background: var(--accent); }
+.d-hold { border-radius: 50%; background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
 .d-rehearsal { border-radius: 50%; border: 2px solid var(--accent); }
 .d-pitchDate { background: var(--pitched); }
 .d-nextStep { width: 7px; height: 7px; background: var(--pitched); transform: rotate(45deg); }
@@ -56,8 +58,13 @@
 .item .name { font-weight: 700; overflow-wrap: anywhere; }
 .kind { font-size: 0.7188rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
 .row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; min-height: 44px; color: var(--ink); text-decoration: none; }
-.legend { display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: 0.8125rem; color: var(--muted); }
-.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; font-size: 0.875rem; }
+.lrow { display: flex; align-items: center; gap: 8px; min-height: 36px; cursor: pointer; color: var(--ink); }
+.lrow input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); flex: none; cursor: pointer; }
+.lname { flex: 1 1 auto; min-width: 0; }
+.lcount { color: var(--muted); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+.lkey { display: flex; flex-wrap: wrap; gap: 6px 14px; padding-top: 8px; border-top: 1px solid var(--divider); font-size: 0.8125rem; color: var(--muted); }
+.lkey span { display: inline-flex; align-items: center; gap: 6px; }
 .sw { width: 14px; height: 14px; border-radius: 4px; border: 2px solid transparent; flex: none; }
 /* .sw's border shorthand comes later than .k-rehearsal and would blank its ring; restate it, as a ring like the grid dot. */
 .sw.k-rehearsal { border-color: var(--accent); border-radius: 50%; }
@@ -87,10 +94,4 @@
 .tourWarnLine { color: #7a4b00; font-weight: 800; }
 @media (prefers-color-scheme: dark) { :global(:root:not([data-theme="light"])) .tourWarnLine { color: #f0a640; } }
 :global(:root[data-theme="dark"]) .tourWarnLine { color: #f0a640; }
-.toggle { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 6px; border: 0; background: none; color: var(--ink); font: inherit; font-size: 0.875rem; font-weight: 700; cursor: pointer; border-radius: 10px; }
-.toggle:focus-visible { outline: 2px solid var(--accent); }
-.track { position: relative; width: 32px; height: 18px; border-radius: 999px; background: var(--border); flex: none; transition: background .15s; }
-.knob { position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.3); transition: transform .15s; }
-.toggle[aria-pressed="true"] .track { background: var(--accent); }
-.toggle[aria-pressed="true"] .knob { transform: translateX(14px); }
 @media (max-width: 640px) { .underTour { padding-top: 27px; } .tourBar { font-size: 10px; padding: 1px 4px; min-height: 19px; } .tourFix { display: none; } }

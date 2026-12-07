@@ -4,7 +4,11 @@ import {
   conflictOf,
   daysUntil,
   itemsByDay,
-  layerFilter,
+  keyOf,
+  presetKeys,
+  presetOf,
+  ADMIN_KEYS,
+  MEMBER_KEYS,
   monthGrid,
   upcoming,
   type CalendarItem,
@@ -89,21 +93,27 @@ describe("daysUntil", () => {
   });
 });
 
-describe("layerFilter", () => {
-  test("all shows everything", () => {
-    assert.equal(layerFilter(item("rehearsal", "r"), "all"), true);
+describe("legend keys and quick picks", () => {
+  test("a show is confirmed or hold; everything else is its own kind", () => {
+    assert.equal(keyOf(item("show", "s")), "confirmed");
+    assert.equal(keyOf(item("show", "s", undefined, { hold: true })), "hold");
+    assert.equal(keyOf(item("pitchDate", "p")), "pitchDate");
   });
-  test("shows and rehearsals match only their kind", () => {
-    assert.equal(layerFilter(item("show", "s"), "shows"), true);
-    assert.equal(layerFilter(item("rehearsal", "r"), "shows"), false);
-    assert.equal(layerFilter(item("rehearsal", "r"), "rehearsals"), true);
+  test("Confirmed is confirmed shows and rehearsals; Possible is holds and pitch dates", () => {
+    assert.deepEqual(presetKeys("confirmed", true), ["confirmed", "rehearsal"]);
+    assert.deepEqual(presetKeys("possible", true), ["hold", "pitchDate"]);
+    assert.deepEqual(presetKeys("possible", false), ["hold"]);
+    assert.deepEqual(presetKeys("all", true), ADMIN_KEYS);
+    assert.deepEqual(presetKeys("all", false), MEMBER_KEYS);
   });
-  test("booking covers pitch dates, next steps, opens, deadlines, series and festival days", () => {
-    for (const k of ["pitchDate", "nextStep", "opens", "deadline", "seriesStart", "festivalDay"] as const) {
-      assert.equal(layerFilter(item(k, "x"), "booking"), true);
-    }
-    assert.equal(layerFilter(item("show", "s"), "booking"), false);
-    assert.equal(layerFilter(item("rehearsal", "r"), "booking"), false);
+  test("presetOf names the pick that matches exactly, else null", () => {
+    assert.equal(presetOf(new Set(ADMIN_KEYS), true), "all");
+    assert.equal(presetOf(new Set(["rehearsal", "confirmed"] as const), true), "confirmed");
+    assert.equal(presetOf(new Set(["hold", "pitchDate"] as const), true), "possible");
+    assert.equal(presetOf(new Set(["hold"] as const), false), "possible");
+    assert.equal(presetOf(new Set(["hold", "pitchDate", "nextStep"] as const), true), null);
+    // A member's set ignores admin-only keys.
+    assert.equal(presetOf(new Set(ADMIN_KEYS), false), "all");
   });
 });
 
