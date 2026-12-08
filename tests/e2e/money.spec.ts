@@ -100,6 +100,7 @@ test("the Wild Hearts LP project page shows its totals and records", async ({ pa
   await expect(page).toHaveURL(/[?&]tab=in\b/);
   const sheetIn = page.getByTestId("money-in-sheet");
   const bandcamp = sheetIn.locator("tbody tr", { hasText: "Bandcamp" });
+  await expect(bandcamp.locator("td[data-testid$=-from] a")).toHaveCount(0);
   await expect(bandcamp.locator(".chip.a")).toHaveText("Owed to us");
   // Sorting: Amount ascending puts the smallest first; again, the largest.
   await sheetIn.getByTestId("col-amount").click();
@@ -136,6 +137,38 @@ test("the Wild Hearts LP project page shows its totals and records", async ({ pa
     await page.getByTestId("project-tab-in").click();
     await expect(page.getByTestId("money-in-sheet")).toBeVisible();
     if (await page.getByTestId("money-in-sheet").locator("tbody tr", { hasText: "Bandcamp" }).count()) await moveBandcamp("Wild Hearts LP");
+  }
+});
+
+test("a project's Money out tints what we owe, filters to it, and marks a member paid back in the sheet", async ({ page }) => {
+  await signInAs(page, "rudy");
+  await page.goto(A("/money/projects"));
+  await page.getByTestId("projects-table").locator("tr", { hasText: "General" }).first().click();
+  await page.getByTestId("project-tab-out").click();
+  const sheet = page.getByTestId("money-out-sheet");
+  const strings = sheet.locator("tbody tr", { hasText: "Bass strings and cables" });
+  // Hugo is waiting to be paid back: the row is tinted, We owe names him, Paid back says so.
+  await expect(strings).toHaveAttribute("data-tone", "owe");
+  await expect(strings.locator("td[data-testid$=-owe]")).toContainText("Hugo");
+  await expect(strings.locator("td[data-testid$=-back]")).toContainText("Owed back");
+  // Only what we owe: a line that's settled drops out.
+  await page.getByTestId("only-owe").click();
+  await expect(sheet.locator("tbody tr[data-tone=owe]")).toHaveCount(await sheet.locator("tbody tr").count());
+  /** Sets the strings' Paid back cell. */
+  const setBack = async (label: string) => {
+    await strings.locator("td[data-testid$=-back]").dblclick();
+    await page.getByTestId("cell-editor-input").fill(label);
+    await page.getByTestId("cell-editor-input").press("Enter");
+  };
+  try {
+    await page.getByTestId("only-owe").click();
+    await setBack("Paid back");
+    await expect(strings.locator("td[data-testid$=-back]")).toContainText("Rudy");
+    await expect(strings).not.toHaveAttribute("data-tone", "owe");
+  } finally {
+    // Back to owed: the We owe specs after this one pay Hugo for it.
+    await setBack("Owed back");
+    await expect(strings.locator("td[data-testid$=-back]")).toContainText("Owed back");
   }
 });
 

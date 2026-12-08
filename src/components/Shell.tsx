@@ -217,10 +217,11 @@ function ShellFrame({ children }: { children: React.ReactNode }) {
   const title = current?.label ?? ADMIN_LINKS.find((l) => on(l.href))?.label ?? (on("/me") ? "Your profile" : artist.name);
   const edit = () => { setSheet(false); setEditing(true); };
   const switchTo = profile.artists.length > 1 ? ARTISTS_PATH : undefined;
-  // Calendar, tours, songs, the shows list, the Booking lists, email templates, Social Media and To Dos use the full width, and so does a show's page (its checklists are a column on the right edge);
+  // Calendar, tours, songs, the shows list, the Booking lists, email templates, Social Media and To Dos use the full width, and so does a show's page (its checklists are a column on the right edge) and a money project's page (its spreadsheets);
   // every other page (other detail pages too) keeps the 1240px column.
   const showPage = path.startsWith(full("/shows/")) && !path.startsWith(full("/shows/new")) && path.split("/").length === full("/shows/x").split("/").length;
-  const wide = showPage || ["/calendar", "/tours", "/songs", "/shows", "/booking", "/booking/campaigns", "/booking/campaigns/ongoing", "/booking/venues", "/booking/festivals", "/booking/promoters", "/booking/calendars", "/booking/acts", "/booking/templates", "/contacts", "/posts", "/posts/photos", "/todos"].some((p) => path === full(p)) || path.startsWith(full("/booking/campaigns/"));
+  const projectPage = path.startsWith(full("/money/projects/")) && path.split("/").length === full("/money/projects/x").split("/").length;
+  const wide = showPage || projectPage || ["/calendar", "/tours", "/songs", "/shows", "/booking", "/booking/campaigns", "/booking/campaigns/ongoing", "/booking/venues", "/booking/festivals", "/booking/promoters", "/booking/calendars", "/booking/acts", "/booking/templates", "/contacts", "/posts", "/posts/photos", "/todos"].some((p) => path === full(p)) || path.startsWith(full("/booking/campaigns/"));
 
   const barLink = (n: NavItem, testid?: string) => (
     <Link key={n.key} href={n.href} data-testid={testid} aria-current={on(n.href) ? "page" : undefined}

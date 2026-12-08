@@ -13,7 +13,9 @@ import { MoneyInSheet, MoneyOutSheet, type InRow, type OutRow } from "./ProjectS
 import { MoneyInModal } from "./MoneyInModal";
 import { MoneyOutModal } from "./MoneyOutModal";
 import type { MoneyDefaults } from "./modals";
-import type { Release, Expense, Income, Musician, Payout, Project as ProjectDoc, User } from "@/schema";
+import { showName } from "@/lib/shows";
+import { useAdmins } from "./MoneyNav";
+import type { Show, Release, Expense, Income, Musician, Payout, Project as ProjectDoc, User } from "@/schema";
 
 const shortDate = (s: string) => new Date(s + "T00:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
@@ -119,6 +121,8 @@ function View({ project }: { project: ProjectDoc & { id: string } }) {
   const payouts = useCollection<Payout>("payouts");
   const users = useCollection<User>("users");
   const musicians = useCollection<Musician>("musicians");
+  const shows = useCollection<Show>("shows");
+  const adminUsers = useAdmins();
   const releases = useCollection<Release>("releases", { where: [["projectId", "==", project.id]] });
   const release = releases.rows?.[0];
   const { call, error, busy } = useCommand();
@@ -142,7 +146,13 @@ function View({ project }: { project: ProjectDoc & { id: string } }) {
   const mine = <T extends { projectId?: string }>(xs: readonly T[] | null) => (xs ?? []).filter((x) => projectOf(x, def?.id) === project.id);
   // A show that hasn't happened yet stays out of Money in and the tiles: its guarantee is dated on the show.
   const zone = useZone();
-  const inc = incomeSoFar(mine(income.rows), todayStr(zone)), exp = mine(expenses.rows), pay = mine(payouts.rows);
+  const today = todayStr(zone);
+  // Money for a show that hasn't happened yet waits in Expected, whatever date it was entered with.
+  const showDate = (id: string | undefined) => (id ? shows.rows?.find((s) => s.id === id)?.date : undefined);
+  const inc = incomeSoFar(mine(income.rows), today).filter((x) => x.receivedAt || (showDate(x.showId) ?? "") <= today), exp = mine(expenses.rows), pay = mine(payouts.rows);
+  // The rest: still owed for a show that hasn't happened yet (shown as a note, never as Money in).
+  const expected = mine(income.rows).filter((x) => !x.deletedAt && !x.receivedAt && !inc.includes(x));
+  const expectedTotal = expected.reduce((n, x) => n + x.amount, 0);
   const t = projectTotals({ projectId: project.id, defaultProjectId: def?.id, income: inc, expenses: exp, payouts: pay });
   const personName = useCallback((uid: string) => users.rows?.find((u) => u.id === uid)?.name ?? musicians.rows?.find((m) => m.userId === uid)?.name ?? "Someone", [users.rows, musicians.rows]);
   const owe = weOwe({ payouts: pay, expenses: exp, musicianUserId: (mid) => musicians.rows?.find((m) => m.id === mid)?.userId, personName });
@@ -176,7 +186,15 @@ function View({ project }: { project: ProjectDoc & { id: string } }) {
     const x = l.kind === "expense" ? exp.find((e) => e.id === l.id) : pay.find((e) => e.id === l.id);
     return x ? [{ id: l.key, line: l, x }] : [];
   }), [outLines]); // eslint-disable-line react-hooks/exhaustive-deps
-  const sheetProps = { personName, projectChoices, projectOf: lineProject, closed, onMarkPaid: markPaid };
+  const showOf = useCallback((id: string) => { const s = shows.rows?.find((x) => x.id === id); return s ? { name: showName(s), date: s.date } : undefined; }, [shows.rows]);
+  const admins = useMemo(() => adminUsers.map((u): [string, string] => [u.id, u.name ?? "Someone"]), [adminUsers]);
+  // Whoever can pay for something: the admins and every member with an account.
+  const people = useMemo(() => {
+    const m = new Map(admins);
+    for (const x of musicians.rows ?? []) if (x.userId && !m.has(x.userId)) m.set(x.userId, personName(x.userId));
+    return [...m].sort((a, b) => a[1].localeCompare(b[1]));
+  }, [admins, musicians.rows, personName]);
+  const sheetProps = { personName, projectChoices, projectOf: lineProject, closed, onMarkPaid: markPaid, showOf, admins, people, today };
 
   return (
     <div className="grid gap-5" data-testid="project-page">
@@ -207,7 +225,7 @@ function View({ project }: { project: ProjectDoc & { id: string } }) {
           <div className="card" data-testid="tile-in">
             <span className="lbl">In</span>
             <b className="font-mono text-xl" data-testid="project-in">{formatCents(t.inReceived)}</b>
-            <span className="s">{t.inOwed > 0 ? `${formatCents(t.inOwed)} owed to us` : "Nothing owed to us"}</span>
+            <span className="s">{t.inOwed > 0 ? `${formatCents(t.inOwed)} owed to us` : "Nothing owed to us"}{expectedTotal > 0 && <span data-testid="project-expected"> · {formatCents(expectedTotal)} expected</span>}</span>
           </div>
           <div className="card" data-testid="tile-spent">
             <span className="lbl">Out</span>
@@ -238,6 +256,7 @@ function View({ project }: { project: ProjectDoc & { id: string } }) {
         </div>
       </>}
 
+      {tab === "in" && expected.length > 0 && <p className="s -mt-2" data-testid="project-expected-note">Not listed yet: {formatCents(expectedTotal)} for {expected.length === 1 ? "a show that hasn't" : `${expected.length} shows that haven't`} happened yet. Each moves in here on its show&apos;s day.</p>}
       {tab !== "overview" && (wide
         ? tab === "in" ? <MoneyInSheet rows={inRows} {...sheetProps} /> : <MoneyOutSheet rows={outRowsSheet} {...sheetProps} />
         : <LedgerCards lines={tab === "in" ? inLines : outLines} flow={tab} closed={closed} projects={projects.rows ?? []} def={def?.id} error={error} call={call} onMarkPaid={markPaid} />)}

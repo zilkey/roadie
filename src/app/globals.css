@@ -1172,6 +1172,13 @@ table.sheet.dense th, table.sheet.dense td { height: 28px; padding: 0 6px; }
 table.sheet.dense td .chip { font-size: 0.6875rem; padding: 1px 6px; }
 table.sheet .num { display: block; text-align: right; font-family: var(--font-mono, ui-monospace, monospace); font-variant-numeric: tabular-nums; }
 table.sheet .num.in { color: var(--ok); }
+table.sheet tr[data-tone="owe"] td, table.sheet tr[data-tone="owe"] .gut { background: var(--warn-row, #fdf3d7); }
+table.sheet tr[data-tone="owe"] .gut { box-shadow: inset 4px 0 0 #e3a008; }
+table.sheet tr[data-tone="owed"] td, table.sheet tr[data-tone="owed"] .gut { background: var(--accent-soft); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) table.sheet tr[data-tone="owe"] td, :root:not([data-theme="light"]) table.sheet tr[data-tone="owe"] .gut { background: #3a3018; } }
+:root[data-theme="dark"] table.sheet tr[data-tone="owe"] td, :root[data-theme="dark"] table.sheet tr[data-tone="owe"] .gut { background: #3a3018; }
+.owe-cell { display: flex; justify-content: space-between; gap: 6px; }
+.owe-cell b { font-family: var(--font-mono, ui-monospace, monospace); font-variant-numeric: tabular-nums; color: #b45309; }
 table.sheet tr.band td { position: sticky; left: 0; height: 36px; background: var(--page); border-bottom: 1px solid var(--border); padding: 0; overflow: visible; }
 .band-in { position: sticky; left: 0; display: inline-flex; padding: 0 10px; }
 .band-row { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; font-size: 0.875rem; }

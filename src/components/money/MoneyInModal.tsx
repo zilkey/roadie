@@ -49,7 +49,9 @@ function InForm({ onClose, defaults: given }: { onClose(): void; defaults?: Mone
   const [gotBy, setGotBy] = useState(me.uid);
 
   const cents = parseDollars(amount);
-  const who = from.trim();
+  // A show's money comes from its venue (or festival, or host) unless typed otherwise: never a bare "Venue".
+  const showWho = ps.show ? ps.show.venue?.name ?? ps.show.editionName ?? ps.show.hostName ?? "" : "";
+  const who = from.trim() || showWho;
   const canSave = !!who && !!cents && cents > 0 && !!ps.projectId && (!got || (!!method && !!when));
   const money = cents ? formatCents(cents) : "$0.00";
   const cat = (INCOME_LABEL[category] ?? category).toLowerCase();
@@ -62,7 +64,8 @@ function InForm({ onClose, defaults: given }: { onClose(): void; defaults?: Mone
     if (!canSave || !cents) return;
     const r = await call("income.add", {
       amount: cents, category, from: who, projectId: ps.projectId, ...(ps.showId ? { showId: ps.showId } : {}), ...(tr.trackId ? { releaseTrackId: tr.trackId } : {}), ...tp.payload,
-      date: got ? when : dateInZone(zone), ...(got ? { method, receivedAt: when } : {}),
+      // Still owed for a show: the server dates it on the show's day, so a show that hasn't happened yet waits in Expected.
+      ...(got ? { date: when, method, receivedAt: when } : ps.showId ? {} : { date: dateInZone(zone) }),
     });
     // The server puts received money on the caller's worksheet; someone else's account is one more call.
     if (r && got && gotBy !== me.uid && r.id) await call("income.assign", { id: r.id, receivedBy: gotBy });
@@ -81,7 +84,7 @@ function InForm({ onClose, defaults: given }: { onClose(): void; defaults?: Mone
           </label>
           <label className="grid gap-1">
             <span className="lbl">From</span>
-            <input className="input" type="text" value={from} onChange={(e) => setFrom(e.target.value)} placeholder="Venue, Bandcamp, a grant" data-testid="mi-from" />
+            <input className="input" type="text" value={from} onChange={(e) => setFrom(e.target.value)} placeholder={showWho || "The venue's name, Bandcamp, a grant"} data-testid="mi-from" />
           </label>
         </div>
         <label className="grid gap-1">

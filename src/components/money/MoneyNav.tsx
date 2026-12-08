@@ -12,7 +12,11 @@ import { roleIn, type User } from "@/schema";
  */
 export function MoneyLayout({ children }: { children: React.ReactNode }) {
   const { role } = useArtist();
-  if (role !== "admin") return <>{children}</>;
+  const path = usePathname();
+  const full = useHref();
+  // A project's page is its spreadsheets: it takes the whole width (its ‹ Projects link goes back).
+  const projectPage = path.startsWith(full("/money/projects/"));
+  if (role !== "admin" || projectPage) return <>{children}</>;
   return (
     <div className="min-[900px]:flex min-[900px]:items-start min-[900px]:gap-6">
       <MoneyNav />

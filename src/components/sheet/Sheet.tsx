@@ -69,6 +69,8 @@ interface Props<R> {
   /** Rows a PageUp / PageDown moves. */
   page?: number;
   empty?: ReactNode;
+  /** A row's tint (the money sheets: "owe" for a line we still owe). */
+  tone?(r: R): string | undefined;
   /** Shorter rows and smaller type (the money sheets). */
   dense?: boolean;
 }
@@ -266,7 +268,7 @@ export function Sheet<R>(p: Props<R>) {
               if (!r) return null;
               const idx = ++rowIndex;
               const mark = view.marks.get(it.id);
-              return <SheetRow key={it.id} id={it.id} r={r} idx={idx} cols={cols} uid={uid} barId={barId} rowName={p.rowName} quiet={!!p.quiet?.(r)} mark={mark} hiddenWhy={p.hiddenWhy}
+              return <SheetRow key={it.id} id={it.id} r={r} idx={idx} cols={cols} uid={uid} barId={barId} rowName={p.rowName} quiet={!!p.quiet?.(r)} tone={p.tone?.(r)} mark={mark} hiddenWhy={p.hiddenWhy}
                 picked={p.picked.includes(it.id)} cell={g.cell?.row === it.id ? g.cell.col : null} first={firstCell} cellState={p.cellState}
                 setEl={(k, el) => { if (el) cellEls.current.set(cellKey(it.id, k), el); else cellEls.current.delete(cellKey(it.id, k)); }}
                 onCellClick={onCellClick} onCellFocus={(k) => { const s = gRef.current; if (s.cell?.row !== it.id || s.cell.col !== k) dispatch({ type: "click", cell: { row: it.id, col: k } }); }} onDouble={(k) => { dispatch({ type: "click", cell: { row: it.id, col: k } }); startEdit(); }} onRowNumber={onRowNumber}
@@ -298,17 +300,17 @@ function HeaderMenu({ children, onClose }: { children: ReactNode; onClose(): voi
 }
 
 interface RowProps<R> {
-  id: string; r: R; idx: number; cols: readonly GridColumn<R>[]; uid: string; barId: string; rowName(r: R): string; quiet: boolean; mark?: "moved" | "hidden"; hiddenWhy?: string;
+  id: string; r: R; idx: number; cols: readonly GridColumn<R>[]; uid: string; barId: string; rowName(r: R): string; quiet: boolean; tone?: string; mark?: "moved" | "hidden"; hiddenWhy?: string;
   picked: boolean; cell: string | null; first: string | null; cellState?(id: string, key: string): CellState | undefined;
   setEl(k: string, el: HTMLTableCellElement | null): void;
   onCellClick(e: MouseEvent, id: string, k: string): void; onCellFocus(k: string): void; onDouble(k: string): void; onRowNumber(e: MouseEvent, id: string): void;
   onLink(c: GridColumn<R>, e: MouseEvent): void;
 }
-function SheetRowImpl<R>({ id, r, idx, cols, uid, barId, rowName, quiet, mark, hiddenWhy, picked, cell, first, cellState, setEl, onCellClick, onCellFocus, onDouble, onRowNumber, onLink }: RowProps<R>) {
+function SheetRowImpl<R>({ id, r, idx, cols, uid, barId, rowName, quiet, tone, mark, hiddenWhy, picked, cell, first, cellState, setEl, onCellClick, onCellFocus, onDouble, onRowNumber, onLink }: RowProps<R>) {
   const name = rowName(r);
   const markText = mark === "moved" ? "Moves on re-sort" : mark === "hidden" ? hiddenWhy ?? "Hidden by a filter" : quiet ? "Gone quiet" : undefined;
   return (
-    <tr role="row" aria-rowindex={idx} aria-selected={picked} className={picked ? "picked" : undefined} data-mark={mark} data-quiet={quiet ? "1" : undefined}>
+    <tr role="row" aria-rowindex={idx} aria-selected={picked} className={picked ? "picked" : undefined} data-mark={mark} data-quiet={quiet ? "1" : undefined} data-tone={tone}>
       <th role="rowheader" className="gut" scope="row">
         <button type="button" tabIndex={-1} className="sheet-rownum" onClick={(e) => onRowNumber(e, id)} aria-pressed={picked} aria-label={`Select ${name}`} title={markText} data-testid={`row-${id}`}>
           {idx - 1}{(mark || quiet) && <span className={`sheet-mark ${mark ?? "quiet"}`} aria-hidden />}
