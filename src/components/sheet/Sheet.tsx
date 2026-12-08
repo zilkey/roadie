@@ -69,6 +69,8 @@ interface Props<R> {
   /** Rows a PageUp / PageDown moves. */
   page?: number;
   empty?: ReactNode;
+  /** Shorter rows and smaller type (the money sheets). */
+  dense?: boolean;
 }
 
 export function Sheet<R>(p: Props<R>) {
@@ -231,7 +233,7 @@ export function Sheet<R>(p: Props<R>) {
         </>) : <span className="s">Click a cell, or Tab into the sheet; the arrows move, Enter edits.</span>}
       </div>
       <div className="sheet-scroll">
-        <table className="sheet" role="grid" aria-label={p.label} aria-rowcount={total + 1} aria-colcount={cols.length + 1} aria-multiselectable data-testid="sheet" onKeyDown={onKeyDown}>
+        <table className={p.dense ? "sheet dense" : "sheet"} role="grid" aria-label={p.label} aria-rowcount={total + 1} aria-colcount={cols.length + 1} aria-multiselectable data-testid="sheet" onKeyDown={onKeyDown}>
           <colgroup><col style={{ width: 44 }} />{cols.map((c) => <col key={c.key} style={{ width: c.width }} />)}</colgroup>
           <thead>
             <tr role="row" aria-rowindex={1}>

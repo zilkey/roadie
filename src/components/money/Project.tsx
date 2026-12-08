@@ -1,14 +1,15 @@
 "use client";
 import Link, { useArtistRouter, useZone } from "@/lib/artist";
-import { Suspense, useState } from "react";
+import { Suspense, useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import { ErrorBox, PageTitle, useCommand } from "@/components/ui";
 import { InlineValue } from "@/components/InlineValue";
 import { Menu } from "@/components/Menu";
 import { Tabs } from "@/components/booking/common";
 import { todayStr } from "@/lib/booking";
 import { useCollection, useDoc } from "@/lib/firestore-hooks";
-import { CATEGORY_LABEL, INCOME_LABEL, METHOD_LABEL, PAYOUT_KIND_LABEL, PROJECT_KIND_LABEL, byCategory, byPayer, countsAsPaidOut, defaultProject, formatCents, incomeSoFar, isOwedBill, moneyRows, owesBack, parseDollars, projectOf, projectTotals, weOwe } from "@/lib/money";
-import { HBars } from "./charts";
+import { CATEGORY_LABEL, INCOME_LABEL, METHOD_LABEL, PAYOUT_KIND_LABEL, PROJECT_KIND_LABEL, byCategory, byMonth, byPayer, countsAsPaidOut, defaultProject, formatCents, incomeSoFar, isOwedBill, moneyRows, owesBack, parseDollars, projectOf, projectTotals, weOwe } from "@/lib/money";
+import { HBars, MonthBars } from "./charts";
+import { MoneyInSheet, MoneyOutSheet, type InRow, type OutRow } from "./ProjectSheets";
 import { MoneyInModal } from "./MoneyInModal";
 import { MoneyOutModal } from "./MoneyOutModal";
 import type { MoneyDefaults } from "./modals";
@@ -98,7 +99,18 @@ function Page({ id }: { id: string }) {
   return <View project={project} />;
 }
 
-type Flow = "in" | "out";
+type Tab = "overview" | "in" | "out";
+const TABS: Tab[] = ["overview", "in", "out"];
+
+/** Wide screens get the spreadsheets; phones get the cards. */
+const WIDE = "(min-width: 768px)";
+function useWide() {
+  return useSyncExternalStore(
+    (cb) => { const m = window.matchMedia(WIDE); m.addEventListener("change", cb); return () => m.removeEventListener("change", cb); },
+    () => window.matchMedia(WIDE).matches,
+    () => true,
+  );
+}
 
 function View({ project }: { project: ProjectDoc & { id: string } }) {
   const projects = useCollection<ProjectDoc>("projects");
@@ -111,7 +123,20 @@ function View({ project }: { project: ProjectDoc & { id: string } }) {
   const release = releases.rows?.[0];
   const { call, error, busy } = useCommand();
   const [modal, setModal] = useState<{ kind: "in" | "out"; defaults?: MoneyDefaults } | null>(null);
-  const [flow, setFlow] = useState<Flow>("in");
+  // The tab lives in the address (?tab=in / ?tab=out; Overview is no tab), so a reload or a shared link opens on it.
+  const [tab, setTabState] = useState<Tab>(() => {
+    const t = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("tab");
+    return TABS.includes(t as Tab) ? (t as Tab) : "overview";
+  });
+  const setTab = (t: Tab) => {
+    setTabState(t);
+    const q = new URLSearchParams(window.location.search);
+    q.delete("sort");
+    if (t === "overview") q.delete("tab"); else q.set("tab", t);
+    const qs = q.toString();
+    window.history.replaceState(window.history.state, "", `${window.location.pathname}${qs ? `?${qs}` : ""}`);
+  };
+  const wide = useWide();
 
   const def = defaultProject(projects.rows ?? []);
   const mine = <T extends { projectId?: string }>(xs: readonly T[] | null) => (xs ?? []).filter((x) => projectOf(x, def?.id) === project.id);
@@ -119,12 +144,16 @@ function View({ project }: { project: ProjectDoc & { id: string } }) {
   const zone = useZone();
   const inc = incomeSoFar(mine(income.rows), todayStr(zone)), exp = mine(expenses.rows), pay = mine(payouts.rows);
   const t = projectTotals({ projectId: project.id, defaultProjectId: def?.id, income: inc, expenses: exp, payouts: pay });
-  const personName = (uid: string) => users.rows?.find((u) => u.id === uid)?.name ?? musicians.rows?.find((m) => m.userId === uid)?.name ?? "Someone";
+  const personName = useCallback((uid: string) => users.rows?.find((u) => u.id === uid)?.name ?? musicians.rows?.find((m) => m.userId === uid)?.name ?? "Someone", [users.rows, musicians.rows]);
   const owe = weOwe({ payouts: pay, expenses: exp, musicianUserId: (mid) => musicians.rows?.find((m) => m.id === mid)?.userId, personName });
-  const lines = flow === "in" ? ledger({ income: inc, expenses: [], payouts: [] }) : ledger({ income: [], expenses: exp, payouts: pay, personName });
-  const rows = moneyRows({ income: [], expenses: exp, payouts: pay });
-  const cats = byCategory(rows);
+  const inLines = useMemo(() => ledger({ income: inc, expenses: [], payouts: [] }), [inc]); // eslint-disable-line react-hooks/exhaustive-deps
+  const outLines = useMemo(() => ledger({ income: [], expenses: exp, payouts: pay, personName }), [exp, pay, personName]); // eslint-disable-line react-hooks/exhaustive-deps
+  const rows = moneyRows({ income: inc, expenses: exp, payouts: pay });
+  const outRows = rows.filter((r) => r.out > 0);
+  const cats = byCategory(outRows);
+  const inCats = byCategory(rows.filter((r) => r.in > 0));
   const payers = byPayer(rows);
+  const months = byMonth(rows);
   const closed = project.status === "closed";
   const router = useArtistRouter();
   // Delete is only for a project with nothing on it; the default project is deleted by making another the default first.
@@ -137,9 +166,17 @@ function View({ project }: { project: ProjectDoc & { id: string } }) {
   }
 
   const update = async (patch: Record<string, unknown>) => !!(await call("projects.update", { id: project.id, patch }));
-  const fix = async (l: LedgerLine, patch: Record<string, unknown>) => !!(await call(UPDATE_COMMAND[l.kind], { id: l.id, patch }));
   const defaults = { projectId: project.id };
-  const markPaid = (target: NonNullable<MoneyDefaults["markPaid"]>) => setModal({ kind: "out", defaults: { ...defaults, markPaid: target } });
+  const markPaid = useCallback((target: NonNullable<MoneyDefaults["markPaid"]>) => setModal({ kind: "out", defaults: { projectId: project.id, markPaid: target } }), [project.id]);
+  const lineProject = useCallback((l: LedgerLine) => projectOf(l, def?.id) ?? "", [def?.id]);
+  const used = useMemo(() => new Set([...inLines, ...outLines].map(lineProject)), [inLines, outLines, lineProject]);
+  const projectChoices = useMemo(() => (projects.rows ?? []).filter((p) => !p.deletedAt && (p.status !== "closed" || used.has(p.id))).map((p): [string, string] => [p.id, p.name]), [projects.rows, used]);
+  const inRows = useMemo(() => inLines.flatMap((l): InRow[] => { const x = inc.find((i) => i.id === l.id); return x ? [{ id: l.key, line: l, x }] : []; }), [inLines]); // eslint-disable-line react-hooks/exhaustive-deps
+  const outRowsSheet = useMemo(() => outLines.flatMap((l): OutRow[] => {
+    const x = l.kind === "expense" ? exp.find((e) => e.id === l.id) : pay.find((e) => e.id === l.id);
+    return x ? [{ id: l.key, line: l, x }] : [];
+  }), [outLines]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sheetProps = { personName, projectChoices, projectOf: lineProject, closed, onMarkPaid: markPaid };
 
   return (
     <div className="grid gap-5" data-testid="project-page">
@@ -163,72 +200,115 @@ function View({ project }: { project: ProjectDoc & { id: string } }) {
       />
       <ErrorBox error={error} />
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" data-testid="project-totals">
-        <div className="card" data-testid="tile-in">
-          <span className="lbl">In</span>
-          <b className="font-mono text-xl" data-testid="project-in">{formatCents(t.inReceived)}</b>
-          <span className="s">{t.inOwed > 0 ? `${formatCents(t.inOwed)} owed to us` : "Nothing owed to us"}</span>
-        </div>
-        <div className="card" data-testid="tile-spent">
-          <span className="lbl">Out</span>
-          <b className="font-mono text-xl" data-testid="project-spent">{formatCents(t.outPaid)}</b>
-          <span className="s">{t.outOwed > 0 ? `${formatCents(t.outOwed)} still owed` : "Nothing still owed"}</span>
-        </div>
-        <div className="card" data-testid="tile-net">
-          <span className="lbl">Net</span>
-          <b className="font-mono text-xl" data-testid="project-net">{t.net < 0 ? "" : "+"}{formatCents(t.net)}</b>
-          <span className="s" data-testid="project-net-settled">{t.netIfSettled === t.net ? "nothing owed either way" : `${t.netIfSettled < 0 ? "" : "+"}${formatCents(t.netIfSettled)} once everything settles`}</span>
-        </div>
-        <div className="card" data-testid="tile-owe">
-          <span className="lbl">We owe</span>
-          <b className="font-mono text-xl" data-testid="project-owe">{formatCents(t.weOwe)}</b>
-          <span className="s">{owe[0] ? `most to ${owe[0].name}` : "Nobody"}</span>
-        </div>
-      </div>
+      <Tabs<Tab> testid="project-tab" value={tab} onChange={setTab} options={[["overview", "Overview"], ["in", <>Money in <span className="s">{inLines.length}</span></>], ["out", <>Money out <span className="s">{outLines.length}</span></>]]} />
 
-      <div className="grid gap-5 lg:grid-cols-[3fr_2fr]">
-        <div className="card grid content-start gap-1" data-testid="project-records">
-          <Tabs<Flow> testid="project-flow" value={flow} onChange={setFlow} options={[["in", "Money in"], ["out", "Money out"]]} />
-          {lines.length === 0 && <span className="s">{flow === "in" ? "Nothing has come in yet." : "Nothing has gone out yet."}</span>}
-          {lines.map((l) => {
-            const canEdit = !closed && l.editable;
-            const cur = projectOf(l, def?.id) ?? "";
-            return (
-              <div key={l.key} className="flex items-center justify-between gap-3 border-t border-line py-2 first:border-t-0" data-testid={`project-record-${l.key}`}>
-                <div className="min-w-0">
-                  <div className="font-bold">
-                    {l.showId
-                      ? <Link href={`/shows/${l.showId}`} data-testid={`${l.key}-show`} title="Open the show">{l.title} ›</Link>
-                      : l.name !== undefined
-                      ? <InlineValue testid={`${l.key}-name`} label={l.kind === "income" ? "From" : "What"} kind="text" value={l.name} canEdit={canEdit} error={error}
-                          validate={(v) => (v.trim() ? null : "Needs a name.")} onSave={(v) => fix(l, { [NAME_FIELD[l.kind]]: v.trim() })} />
-                      : l.title}
-                  </div>
-                  {l.notes && <div className="s" data-testid={`${l.key}-notes`}>{l.notes}</div>}
-                  <div className="s flex flex-wrap items-center gap-x-1">
-                    <span>{l.meta} ·</span>
-                    <InlineValue testid={`${l.key}-project`} label="Project" kind="select" value={cur} options={projectOptions(projects.rows ?? [], cur)} canEdit={canEdit} error={error}
-                      onSave={(v) => fix(l, { projectId: v })} />
-                  </div>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  <InlineValue testid={`${l.key}-amount`} label="Amount" kind="text" value={(l.amount / 100).toFixed(2)} display={`${l.sign > 0 ? "+" : "−"}${formatCents(l.amount)}`}
-                    inputMode="decimal" className="font-mono font-bold" canEdit={canEdit} error={error}
-                    validate={(v) => ((parseDollars(v) ?? 0) > 0 ? null : "Needs a dollar amount.")} onSave={(v) => fix(l, { amount: parseDollars(v) })} />
-                  <StatusChip line={l} canEdit={!closed} onMarkPaid={markPaid} />
-                </div>
-              </div>
-            );
-          })}
+      {tab === "overview" && <>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" data-testid="project-totals">
+          <div className="card" data-testid="tile-in">
+            <span className="lbl">In</span>
+            <b className="font-mono text-xl" data-testid="project-in">{formatCents(t.inReceived)}</b>
+            <span className="s">{t.inOwed > 0 ? `${formatCents(t.inOwed)} owed to us` : "Nothing owed to us"}</span>
+          </div>
+          <div className="card" data-testid="tile-spent">
+            <span className="lbl">Out</span>
+            <b className="font-mono text-xl" data-testid="project-spent">{formatCents(t.outPaid)}</b>
+            <span className="s">{t.outOwed > 0 ? `${formatCents(t.outOwed)} still owed` : "Nothing still owed"}</span>
+          </div>
+          <div className="card" data-testid="tile-net">
+            <span className="lbl">Net</span>
+            <b className="font-mono text-xl" data-testid="project-net">{t.net < 0 ? "" : "+"}{formatCents(t.net)}</b>
+            <span className="s" data-testid="project-net-settled">{t.netIfSettled === t.net ? "nothing owed either way" : `${t.netIfSettled < 0 ? "" : "+"}${formatCents(t.netIfSettled)} once everything settles`}</span>
+          </div>
+          <div className="card" data-testid="tile-owe">
+            <span className="lbl">We owe</span>
+            <b className="font-mono text-xl" data-testid="project-owe">{formatCents(t.weOwe)}</b>
+            <span className="s">{owe[0] ? `most to ${owe[0].name}` : "Nobody"}</span>
+          </div>
         </div>
-        <div className="grid content-start gap-5">
-          <HBars title="Spent by category" testid="project-by-category" spent rows={cats.map((r) => ({ ...r, label: CATEGORY_LABEL[r.key] ?? r.key }))} />
-          <HBars title="Who paid" testid="project-by-payer" spent rows={payers.map((r) => ({ ...r, label: personName(r.key) }))} />
+        <div className="grid gap-5 lg:grid-cols-2">
+          <div className="grid content-start gap-3">
+            <MonthBars data={months} testid="project-by-month" />
+            {months.length > 0 && <MonthTable months={months} />}
+          </div>
+          <div className="grid content-start gap-5">
+            <HBars title="In by category" testid="project-in-by-category" rows={inCats.map((r) => ({ ...r, label: CATEGORY_LABEL[r.key] ?? r.key }))} />
+            <HBars title="Spent by category" testid="project-by-category" spent rows={cats.map((r) => ({ ...r, label: CATEGORY_LABEL[r.key] ?? r.key }))} />
+            <HBars title="Who paid" testid="project-by-payer" spent rows={payers.map((r) => ({ ...r, label: personName(r.key) }))} />
+          </div>
         </div>
-      </div>
+      </>}
+
+      {tab !== "overview" && (wide
+        ? tab === "in" ? <MoneyInSheet rows={inRows} {...sheetProps} /> : <MoneyOutSheet rows={outRowsSheet} {...sheetProps} />
+        : <LedgerCards lines={tab === "in" ? inLines : outLines} flow={tab} closed={closed} projects={projects.rows ?? []} def={def?.id} error={error} call={call} onMarkPaid={markPaid} />)}
 
       <MoneyInModal open={modal?.kind === "in"} onClose={() => setModal(null)} defaults={defaults} />
       <MoneyOutModal open={modal?.kind === "out"} onClose={() => setModal(null)} defaults={modal?.defaults ?? defaults} />
+    </div>
+  );
+}
+
+/** In, out and net for each month the project had money move, newest first. */
+function MonthTable({ months }: { months: { key: string; in: number; out: number; net: number }[] }) {
+  const label = (m: string) => new Date(m + "-01T00:00:00").toLocaleDateString("en-US", { month: "short", year: "numeric" });
+  return (
+    <div className="book-tw" data-testid="project-month-table">
+      <table className="book-table money-table">
+        <thead><tr><th>Month</th><th className="text-right">In</th><th className="text-right">Out</th><th className="text-right">Net</th></tr></thead>
+        <tbody>
+          {[...months].reverse().map((m) => (
+            <tr key={m.key} data-testid={`project-month-${m.key}`}>
+              <td>{label(m.key)}</td>
+              <td className="text-right font-mono">{m.in ? formatCents(m.in) : ""}</td>
+              <td className="text-right font-mono">{m.out ? `−${formatCents(m.out)}` : ""}</td>
+              <td className="text-right font-mono font-bold">{m.net < 0 ? "−" : "+"}{formatCents(Math.abs(m.net))}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** The phone view of Money in / Money out: one card per line, each value editable in place. */
+function LedgerCards({ lines, flow, closed, projects, def, error, call, onMarkPaid }: {
+  lines: LedgerLine[]; flow: "in" | "out"; closed: boolean; projects: readonly ProjectDoc[]; def: string | undefined; error: string | null | undefined;
+  call: ReturnType<typeof useCommand>["call"]; onMarkPaid(target: NonNullable<MoneyDefaults["markPaid"]>): void;
+}) {
+  const fix = async (l: LedgerLine, patch: Record<string, unknown>) => !!(await call(UPDATE_COMMAND[l.kind], { id: l.id, patch }));
+  return (
+    <div className="card grid content-start gap-1" data-testid="project-records">
+      {lines.length === 0 && <span className="s">{flow === "in" ? "Nothing has come in yet." : "Nothing has gone out yet."}</span>}
+      {lines.map((l) => {
+        const canEdit = !closed && l.editable;
+        const cur = projectOf(l, def) ?? "";
+        return (
+          <div key={l.key} className="flex items-center justify-between gap-3 border-t border-line py-2 first:border-t-0" data-testid={`project-record-${l.key}`}>
+            <div className="min-w-0">
+              <div className="font-bold">
+                {l.showId
+                  ? <Link href={`/shows/${l.showId}`} data-testid={`${l.key}-show`} title="Open the show">{l.title} ›</Link>
+                  : l.name !== undefined
+                  ? <InlineValue testid={`${l.key}-name`} label={l.kind === "income" ? "From" : "What"} kind="text" value={l.name} canEdit={canEdit} error={error}
+                      validate={(v) => (v.trim() ? null : "Needs a name.")} onSave={(v) => fix(l, { [NAME_FIELD[l.kind]]: v.trim() })} />
+                  : l.title}
+              </div>
+              {l.notes && <div className="s" data-testid={`${l.key}-notes`}>{l.notes}</div>}
+              <div className="s flex flex-wrap items-center gap-x-1">
+                <span>{l.meta} ·</span>
+                <InlineValue testid={`${l.key}-project`} label="Project" kind="select" value={cur} options={projectOptions(projects, cur)} canEdit={canEdit} error={error}
+                  onSave={(v) => fix(l, { projectId: v })} />
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <InlineValue testid={`${l.key}-amount`} label="Amount" kind="text" value={(l.amount / 100).toFixed(2)} display={`${l.sign > 0 ? "+" : "−"}${formatCents(l.amount)}`}
+                inputMode="decimal" className="font-mono font-bold" canEdit={canEdit} error={error}
+                validate={(v) => ((parseDollars(v) ?? 0) > 0 ? null : "Needs a dollar amount.")} onSave={(v) => fix(l, { amount: parseDollars(v) })} />
+              <StatusChip line={l} canEdit={!closed} onMarkPaid={onMarkPaid} />
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }

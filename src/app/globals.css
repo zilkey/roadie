@@ -1167,6 +1167,11 @@ table.sheet td a:hover, .sheet-link:hover { text-decoration: underline; }
 table.sheet td.frz a { color: var(--ink); }
 .sheet-ico { display: inline-block; width: 16px; height: 16px; margin-right: 6px; vertical-align: -3px; border-radius: 3px; }
 table.sheet td .chip { vertical-align: 1px; }
+table.sheet.dense { font-size: 0.8125rem; }
+table.sheet.dense th, table.sheet.dense td { height: 28px; padding: 0 6px; }
+table.sheet.dense td .chip { font-size: 0.6875rem; padding: 1px 6px; }
+table.sheet .num { display: block; text-align: right; font-family: var(--font-mono, ui-monospace, monospace); font-variant-numeric: tabular-nums; }
+table.sheet .num.in { color: var(--ok); }
 table.sheet tr.band td { position: sticky; left: 0; height: 36px; background: var(--page); border-bottom: 1px solid var(--border); padding: 0; overflow: visible; }
 .band-in { position: sticky; left: 0; display: inline-flex; padding: 0 10px; }
 .band-row { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; font-size: 0.875rem; }
