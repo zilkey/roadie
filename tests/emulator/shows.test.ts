@@ -102,6 +102,30 @@ test("Booked it validates and rolls back whole when the venue is missing", async
   assert.equal((await db.get(SYS, "pitches", pitchId))!.status, "toPitch");
 });
 
+test("Booked it without a venueId: a venue pitch books its venue, a festival-year pitch its festival (venue TBD)", async () => {
+  const r = await cmd("shows.create", { pitchId, date: "2027-01-16" });
+  const s = (await db.get(SYS, "shows", r.id))!;
+  assert.equal(s.venue.id, venueId);
+  assert.equal(s.kind, "venue");
+
+  const f = (await db.create(ctx, "festivals", { name: "FoCoMX", type: "festival", address: { city: "Fort Collins", state: "CO" } })).id;
+  const e = (await db.create(ctx, "editions", { festivalId: f, festivalName: "FoCoMX", year: 2027, label: "2027", venueIds: [] })).id;
+  const ep = (await cmd("pitches.flag", { kind: "edition", id: e })).id;
+  const fs2 = (await db.get(SYS, "shows", (await cmd("shows.create", { pitchId: ep, date: "2027-04-24" })).id))!;
+  assert.equal(fs2.kind, "festival");
+  assert.equal(fs2.editionId, e);
+  assert.equal(fs2.venue, undefined);
+});
+
+test("Booked it with a festival year's id as venueId says what went wrong and writes nothing", async () => {
+  const f = (await db.create(ctx, "festivals", { name: "FoCoMX", type: "festival", address: { city: "Fort Collins", state: "CO" } })).id;
+  const e = (await db.create(ctx, "editions", { festivalId: f, festivalName: "FoCoMX", year: 2027, label: "2027", venueIds: [] })).id;
+  const ep = (await cmd("pitches.flag", { kind: "edition", id: e })).id;
+  await assert.rejects(cmd("shows.create", { pitchId: ep, date: "2027-04-24", venueId: e }), /festival year, not a venue/);
+  assert.equal((await db.list(SYS, "shows")).length, 0);
+  assert.equal((await db.get(SYS, "pitches", ep))!.status, "toPitch");
+});
+
 test("billed as fills personnel and leaves the checklists alone", async () => {
   const r = await create({ billedAs: "duo", sound: { provider: "bandProvided" } });
   let show = (await db.get(SYS, "shows", r.id))!;

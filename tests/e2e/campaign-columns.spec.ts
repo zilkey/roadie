@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { A, APP, AUTH, FIRESTORE, ARTIST_SLUG } from "./env";
+import { archiveShared } from "./archive";
 
 /** A campaign's own columns (Jeff, 2026-11-28): ⋮ → Columns ticks and orders them, saved on the campaign. */
 async function commands(page: Page) {
@@ -60,5 +61,7 @@ test("campaign columns: Applications open and Apply by on a festivals campaign, 
   } finally {
     await cmd("pitches.move", { id: p.id, status: "dropped" });
     await cmd("campaigns.close", { id: c.id });
+    await archiveShared(page.request, "editions", e.id);
+    await archiveShared(page.request, "festivals", f.id);
   }
 });

@@ -9,7 +9,7 @@ import { route } from "../gas/route";
 import { dateInZone } from "@/lib/timezone";
 import { venueZoneOr, zoneOf } from "../zone";
 import { showCity, showName } from "@/lib/shows";
-import { sortedDates } from "@/lib/booking";
+import { bookingPlaceOf, sortedDates } from "@/lib/booking";
 import type { ExpenseLike, IncomeLike, PayoutLike } from "@/lib/money";
 import { byPosition, dayLabel, slotIn, tourByDay, tourDays, tourTotals, tourWarnings, type EntryLike, type ShowFacts, type TourLike } from "@/lib/tours";
 import { dateStr, timeStr, geoPoint, tourStatus, entryVisibility } from "@/schema";
@@ -522,7 +522,7 @@ export const toursBook = defineCommand({
       const all = await liveEntries(w, i.tourId);
       const showId = await createShow(w, ctx, ShowCreateIn.parse({
         pitchId: pitch.id, date: i.date,
-        ...(target.kind === "venue" ? { venueId: target.id } : target.kind === "edition" ? { editionId: target.id } : {}),
+        ...bookingPlaceOf(target),
         ...(tour.billedAs ? { billedAs: tour.billedAs } : {}), ...((tour.personnel as string[] | undefined)?.length ? { personnel: tour.personnel } : {}),
       }));
       const show = (await w.get("shows", showId))!;

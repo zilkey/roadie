@@ -25,3 +25,10 @@ test("pure helpers: fill, unfilled, context, search, application dates", () => {
   assert.deepEqual(appsOpenThisMonth(eds, "2026-10-23").map((e) => e.id), ["a", "d"]);
   assert.deepEqual(upcomingDeadlines(eds, "2026-10-23", 30).map((e) => e.id), ["d"]);
 });
+
+test("bookingPlaceOf: a venue pitch books the venue, a festival-year pitch the edition, a promoter pitch neither", async () => {
+  const { bookingPlaceOf } = await import("@/lib/booking");
+  assert.deepEqual(bookingPlaceOf({ kind: "venue", id: "v1" }), { venueId: "v1" });
+  assert.deepEqual(bookingPlaceOf({ kind: "edition", id: "e1" }), { editionId: "e1" });
+  assert.deepEqual(bookingPlaceOf({ kind: "promoter", id: "p1" }), {});
+});

@@ -204,3 +204,13 @@ export function pitchCellText(p: { pitchedAs?: string | null; dates?: readonly s
     dates: sortedDates(p.dates).map(fmtPitchDate).join(", ") || "No dates yet",
   };
 }
+
+/**
+ * Where a show booked from a pitch happens, as shows.create's input: a venue pitch books that venue, a festival-year pitch
+ * that edition (venue TBD). A promoter pitch names no place, so it gives nothing (the show then needs a venue or city).
+ */
+export function bookingPlaceOf(target: { kind: string; id: string }): { venueId?: string; editionId?: string } {
+  if (target.kind === "venue") return { venueId: target.id };
+  if (target.kind === "edition") return { editionId: target.id };
+  return {};
+}

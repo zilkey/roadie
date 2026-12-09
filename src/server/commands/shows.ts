@@ -138,7 +138,7 @@ export const showsCreate = defineCommand({
   name: "shows.create", roles: ["admin", "mcp"],
   description:
     "Create a show (and its admin-only showDeal) in one step. 'We booked X on DATE' = shows.create with pitchId + date; it is the pitch's 'Booked it' (links pitch.showIds, sets the pitch to booked). " +
-    "The pitch does not supply the place: still give venueId, or for a house concert hostContactIds (contacts) + place {city, address?}. billedAs and personnel fall back to the pitch's. " +
+    "A venue pitch books its venue (venueId optional; give another venueId to book elsewhere), a festival-year pitch that festival year with venue TBD (no venueId needed); a promoter pitch names no place: give venueId, or for a house concert hostContactIds (contacts) + place {city, address?}. billedAs and personnel fall back to the pitch's. " +
     "status hold|confirmed (default confirmed); kind: venue|house|festival|radio|other (default from the rest). editionId links a festival year (editionName is then always the festival name and year label). " +
     "billedAs is a configuration id (context.now artist.configurations; null = none, no personnel) and fills personnel; sound defaults from the venue; needs (poster/backline/merch). " +
     "times: loadIn, soundcheck, doors, showStart, set (HH:MM) and setLengthSec (seconds). deal.guarantee is cents and becomes an income record (guarantee, from the venue, not yet received: income.setReceived when it arrives). The show's project is billedAs's configuration project, else the default project. " +
@@ -158,10 +158,17 @@ export const showsCreate = defineCommand({
  * One writer, so tours.book can book an option in the same transaction as its tour changes. Returns the show id.
  */
 export async function createShow(w: Writer, ctx: Ctx, i: z.infer<typeof ShowCreateIn>): Promise<string> {
-  const venue = i.venueId ? await requireVenue(w, i.venueId) : null;
-  const hosts = i.hostContactIds?.length ? await hostsOf(w, i.hostContactIds) : null;
   const pitch = i.pitchId ? await w.get("pitches", i.pitchId) : null;
   if (i.pitchId && (!pitch || pitch.deletedAt)) throw new AppError("not_found", "Pitch not found", 404);
+  const pt = pitch?.target as { kind: string; id: string; name: string } | undefined;
+  // A festival-year or promoter pitch's id is not a venue (2026-12-08: Booked it sent the edition's id as venueId).
+  if (pt && pt.kind !== "venue" && i.venueId === pt.id) {
+    throw new AppError("invalid_input", `${pt.name} is a ${pt.kind === "edition" ? "festival year" : pt.kind}, not a venue: leave venueId out${pt.kind === "edition" ? " (the show books that festival year, venue TBD)" : ", or give the venue the show is at"}`, 400);
+  }
+  // A venue pitch books its venue unless told otherwise (a house concert from a venue pitch gives hostContactIds instead).
+  const venueId = i.venueId ?? (pt?.kind === "venue" && !i.hostContactIds?.length && !i.place ? pt.id : undefined);
+  const venue = venueId ? await requireVenue(w, venueId) : null;
+  const hosts = i.hostContactIds?.length ? await hostsOf(w, i.hostContactIds) : null;
   const artist = await artistFor(w);
   const billedAs = i.billedAs === null ? undefined : i.billedAs ?? pitch?.pitchedAs ?? undefined;
   const cfg = configOf(artist, billedAs);

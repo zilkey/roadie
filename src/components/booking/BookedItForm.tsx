@@ -5,7 +5,7 @@ import { ErrorBox, Select, useCommand } from "@/components/ui";
 import { newMutationId } from "@/lib/commands";
 import { useCollection } from "@/lib/firestore-hooks";
 import type { PitchRow } from "@/components/booking/common";
-import { fmtPitchDate, sortedDates } from "@/lib/booking";
+import { bookingPlaceOf, fmtPitchDate, sortedDates } from "@/lib/booking";
 import { calendarInvitees } from "@/lib/shows";
 import { celebrateBooking } from "@/components/Celebrate";
 import type { Musician, User } from "@/schema";
@@ -35,7 +35,7 @@ export function BookedItForm({ p, commentCount, onCancel }: { p: PitchRow; comme
     if (invalid) return;
     const day = date === "other" ? other : date;
     const r = await call("shows.create", {
-      pitchId: p.id, venueId: p.target.id, date: day, billedAs: cfg || null, sendInvites, copyPitchComments: copy && commentCount > 0,
+      pitchId: p.id, ...bookingPlaceOf(p.target), date: day, billedAs: cfg || null, sendInvites, copyPitchComments: copy && commentCount > 0,
     }, { clientMutationId: mutationId.current });
     if (r) celebrateBooking(p.target.name, [fmtPitchDate(day)]);
   }
