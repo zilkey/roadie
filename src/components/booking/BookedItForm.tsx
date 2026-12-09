@@ -4,7 +4,7 @@ import { useArtist } from "@/lib/artist";
 import { ErrorBox, Select, useCommand } from "@/components/ui";
 import { newMutationId } from "@/lib/commands";
 import { useCollection } from "@/lib/firestore-hooks";
-import type { PitchRow } from "@/components/booking/common";
+import { useBooking, type PitchRow } from "@/components/booking/common";
 import { bookingPlaceOf, fmtPitchDate, sortedDates } from "@/lib/booking";
 import { calendarInvitees } from "@/lib/shows";
 import { celebrateBooking } from "@/components/Celebrate";
@@ -12,7 +12,8 @@ import type { Musician, User } from "@/schema";
 
 /**
  * "Booked it! Turn this pitch into a show": which of the pitch's dates (or another one), the final configuration (starts as the pitch's)
- * and whether to copy the comments. Nothing happens until Create show; the pitch then moves to Past pitches as "Became a show".
+ * and whether to copy the comments. A promoter pitch names no room, so it also asks which venue (the promoter's own venues first;
+ * one linked venue is picked for you). Nothing happens until Create show; the pitch then moves to Past pitches as "Became a show".
  */
 export function BookedItForm({ p, commentCount, onCancel }: { p: PitchRow; commentCount: number; onCancel(): void }) {
   const { doc: artist } = useArtist();
@@ -27,17 +28,24 @@ export function BookedItForm({ p, commentCount, onCancel }: { p: PitchRow; comme
   const [invite, setInvite] = useState<boolean | null>(null); // null = not touched: follows whether anyone would be invited
   const recipients = artist ? calendarInvitees(artist.configurations.find((c) => c.id === cfg)?.musicianIds ?? [], musicians, users, artist.id) : [];
   const sendInvites = recipients.length > 0 && (invite ?? true);
+  const b = useBooking();
+  const isPromoter = p.target.kind === "promoter";
+  const theirIds = isPromoter ? (b.promoters.find((x) => x.id === p.target.id)?.venueIds ?? []) : [];
+  const byName = [...b.venues].sort((x, y) => x.name.localeCompare(y.name));
+  const theirs = byName.filter((v) => theirIds.includes(v.id)), others = byName.filter((v) => !theirIds.includes(v.id));
+  const [picked, setPicked] = useState<string | null>(null); // null = not touched: the promoter's one venue, if it has exactly one
+  const venueId = picked ?? (theirs.length === 1 ? theirs[0].id : "");
   const mutationId = useRef(newMutationId());
-  const invalid = date === "other" && !other;
+  const invalid = (date === "other" && !other) || (isPromoter && !venueId);
 
   async function create(e: React.FormEvent) {
     e.preventDefault();
     if (invalid) return;
     const day = date === "other" ? other : date;
     const r = await call("shows.create", {
-      pitchId: p.id, ...bookingPlaceOf(p.target), date: day, billedAs: cfg || null, sendInvites, copyPitchComments: copy && commentCount > 0,
+      pitchId: p.id, ...(isPromoter ? { venueId } : bookingPlaceOf(p.target)), date: day, billedAs: cfg || null, sendInvites, copyPitchComments: copy && commentCount > 0,
     }, { clientMutationId: mutationId.current });
-    if (r) celebrateBooking(p.target.name, [fmtPitchDate(day)]);
+    if (r) celebrateBooking(isPromoter ? b.venues.find((v) => v.id === venueId)?.name ?? p.target.name : p.target.name, [fmtPitchDate(day)]);
   }
 
   return (
@@ -57,6 +65,16 @@ export function BookedItForm({ p, commentCount, onCancel }: { p: PitchRow; comme
           {date === "other" && <input className="input w-auto" type="date" aria-label="Other date" value={other} onChange={(e) => setOther(e.target.value)} data-testid="book-other-date" />}
         </div>
       </fieldset>
+      {isPromoter && (
+        <label className="grid max-w-sm gap-1">
+          <span className="lbl">Which venue?</span>
+          <select className="select" value={venueId} required onChange={(e) => setPicked(e.target.value)} data-testid="book-venue">
+            <option value="">Choose a venue…</option>
+            {theirs.length > 0 && <optgroup label={`Venues ${p.target.name} books`}>{theirs.map((v) => <option key={v.id} value={v.id}>{v.name} · {v.address.city}</option>)}</optgroup>}
+            <optgroup label={theirs.length ? "Other venues" : "All venues"}>{others.map((v) => <option key={v.id} value={v.id}>{v.name} · {v.address.city}</option>)}</optgroup>
+          </select>
+        </label>
+      )}
       <label className="grid max-w-xs gap-1">
         <span className="lbl">Final configuration</span>
         <Select<string> value={cfg} onChange={setCfg} placeholder="Not sure yet" label="Final configuration" testid="book-config"
