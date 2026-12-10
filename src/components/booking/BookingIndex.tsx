@@ -101,7 +101,7 @@ function Booking({ seg, campaign }: { seg: Tab; campaign?: CampaignKey }) {
     return ids;
   }, [b.venueNotes, b.pitches, shows.rows]);
 
-  // Campaign pages only: narrow to one status ("" = every active pitch, "all" = any), a category, places and venue types (none checked = all).
+  // Campaign pages: narrow to one status ("" = every active pitch, "all" = any), a category, places and venue types (none checked = all). Venues use the venue types too.
   // A closed campaign opens on every status: it has no active pitches of its own left, only its history.
   const [statusPick, setStatus] = useState<Status | "" | "all" | null>(null);
   const status = statusPick ?? (camp?.status === "closed" ? "all" : "");
@@ -139,7 +139,7 @@ function Booking({ seg, campaign }: { seg: Tab; campaign?: CampaignKey }) {
   const { artistId, timeZone: zone } = useArtist();
   const threads = useCollection<EmailThread>("emailThreads", { where: [["artistId", "==", artistId]], skip: seg !== "pitches" }).rows as ThreadLike[] | undefined; // Firestore hands back Timestamps
   const rows = useMemo(() => {
-    if (seg === "venues") return listed.filter((r) => pitchingMatch(r, pitching, live));
+    if (seg === "venues") return listed.filter((r) => pitchingMatch(r, pitching, live) && (!venueType.length || venueType.includes(r.venueType ?? "")));
     if (seg !== "pitches") return listed;
     const kept = listed.filter((r) =>
       (!category || CATEGORY_KINDS[category].includes(r.kind)) && (!place.length || r.places.some((p) => placeKeys(p).some((k) => place.includes(k)))) && (!typeFilter.length || typeFilter.includes(r.venueType ?? ""))
@@ -147,7 +147,7 @@ function Booking({ seg, campaign }: { seg: Tab; campaign?: CampaignKey }) {
     if (campSort === "name") return sortCampaignRows(kept, "name");
     const today = todayStr(zone);
     return sortCampaignRows(kept, campSort, (r) => r.pitch && threads ? emailCells(r.pitch, threads, r.kind === "edition" ? r.festival!.id : r.id, today, zone).initial?.date : undefined);
-  }, [listed, seg, category, place, typeFilter, pitching, live, website, reachable, campSort, threads, zone]);
+  }, [listed, seg, category, place, typeFilter, venueType, pitching, live, website, reachable, campSort, threads, zone]);
   const filtering = !!((status && status !== (camp?.status === "closed" ? "all" : "")) || category || place.length || typeFilter.length || website || reachable);
   const promoterSites = useMemo(() => new Map(b.promoters.map((p) => [p.id, p.website])), [b.promoters]);
   const scoped = useMemo(() => scope ? b.pitches.filter(scope) : [], [b.pitches, scope]);
@@ -328,6 +328,8 @@ function Booking({ seg, campaign }: { seg: Tab; campaign?: CampaignKey }) {
               {[...live.values()].filter((c) => c.status === "active").sort((a, c) => a.name.localeCompare(c.name)).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </optgroup>
           </select>
+          <CheckFilter label="Filter venues by venue type" all="All venue types" noun="venue types" testid="venue-type-filter" value={venueType} onChange={setVenueType}
+            groups={[{ options: types.map((t) => ({ key: t.id, label: t.label })) }]} />
           </span>}
           {seg === "festivals" && <span className="flex flex-wrap items-center gap-2">
           <span className="s font-semibold whitespace-nowrap">Filter by</span>

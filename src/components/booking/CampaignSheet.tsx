@@ -4,6 +4,7 @@ import Link, { useArtist, useArtistRouter as useRouter, useHref } from "@/lib/ar
 import { ErrorBox, useCommand } from "@/components/ui";
 import { StatusChip, type PitchRow, type useBooking } from "@/components/booking/common";
 import { useVenueTypes } from "@/lib/venueTypes";
+import { CheckFilter } from "@/components/booking/CheckFilter";
 import { STATUS_LABEL, isActive, todayStr, weekOut, type Status } from "@/lib/booking";
 import { inCampaign, statusCounts, type CampaignKey, type CampaignLike } from "@/lib/campaigns";
 import { campaignArg } from "@/components/booking/FlagCampaign";
@@ -360,6 +361,9 @@ export function CampaignSheet({ b, campaign, camp, live, threads, weKnow, column
           <option value="has">Has contact info</option>
           <option value="missing">No contact info</option>
         </select>
+        <CheckFilter label="Filter by venue type" all="All venue types" noun="venue types" testid="sheet-type-filter" value={[...(filters.venueType ?? [])]}
+          onChange={(v) => setFilters(v.length ? { ...filters, venueType: v } : clearFilter(filters, "venueType"))}
+          groups={[{ options: venueTypes.map((t) => ({ key: t.label, label: t.label })) }]} />
         {chips}
         {dirty && <button type="button" className="chip a" onClick={resettle} data-testid="resort">Re-sort</button>}
         <span className="ml-auto s" data-testid="sheet-count">{live_.length} {live_.length === 1 ? "pitch" : "pitches"}</span>
