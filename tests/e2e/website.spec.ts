@@ -191,8 +191,8 @@ test("photos: drag one into Roadie and it is added to the website", async ({ pag
 });
 
 test("photos: the drop box Claude shows sends each photo back through the chat", async ({ page }) => {
-  // A blank page, not an app page: the app's own client code would draw over the stand-in once it hydrates (it did under load).
-  await page.setContent("<!doctype html><html><body></body></html>");
+  // A static page, not an app route: React hydrating /signin can replace the body after the stand-in below is put in (2026-12-10).
+  await page.setContent("<!doctype html><title>chat</title><body></body>");
   // A stand-in for the chat that embeds the box: it answers what the box asks, as an MCP Apps host does.
   await page.evaluate((html) => {
     const w = window as unknown as { calls: { method: string; params: Record<string, unknown> }[] };

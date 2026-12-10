@@ -2,7 +2,8 @@
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
-import { googleGmail, rawMessage } from "@/server/integrations/gmail";
+import { googleGmail, rawMessage, GMAIL_PARALLEL } from "@/server/integrations/gmail";
+import { rateLimitBackoff, isRateLimited } from "@/server/integrations/google";
 import { googleDrive } from "@/server/integrations/drive";
 import { googleCalendar } from "@/server/integrations/calendar";
 import { IntegrationError } from "@/server/integrations";
@@ -184,6 +185,46 @@ test("gmail: a 401 gets one retry with a fresh token", async () => {
   const d = await googleGmail(async (_a, force) => (force ? "fresh" : "stale")).createDraft({ account: "j@x.com", to: ["a@b.com"], subject: "s", body: "b" });
   assert.equal(d.id, "d1");
   assert.equal(calls, 1);
+});
+
+test("gmail: a rate limit (429, or 403 quota exceeded) is retried with backoff; other 403s and a lasting limit are not", async () => {
+  const was = rateLimitBackoff.delays;
+  rateLimitBackoff.delays = [1, 1];
+  try {
+    const quota = { status: 403, json: { error: { message: "Quota exceeded for quota metric 'Total Query Cost' and limit 'Units per minute per user' of service 'gmail.googleapis.com'" } } };
+    let n = 0;
+    stubGoogle(() => (++n === 1 ? quota : n === 2 ? { status: 429, json: { error: { message: "Too Many Requests" } } } : { json: { sendAs: [{ isPrimary: true, signature: "ok" }] } }));
+    assert.equal(await googleGmail(token).getSignature("j@x.com"), "ok");
+    assert.equal(n, 3, "two retries, then it went through");
+
+    n = 0;
+    stubGoogle(() => (n++, quota));
+    await assert.rejects(googleGmail(token).getSignature("j@x.com"), (e: unknown) => isRateLimited(e));
+    assert.equal(n, 3, "gives up after the last backoff");
+
+    n = 0;
+    stubGoogle(() => (n++, { status: 403, json: { error: { message: "Request had insufficient authentication scopes." } } }));
+    await assert.rejects(googleGmail(token).getSignature("j@x.com"), (e: unknown) => e instanceof IntegrationError && e.status === 403 && !isRateLimited(e));
+    assert.equal(n, 1, "a scope error isn't retried");
+  } finally { rateLimitBackoff.delays = was; }
+});
+
+test("gmail: a search reads its messages a few at a time, and brief reads headers with the snippet as the body", async () => {
+  let inFlight = 0, most = 0;
+  const ids = Array.from({ length: 12 }, (_, i) => `m${i}`);
+  stubGoogle((s) => {
+    if (s.url.pathname.endsWith("/messages")) return { json: { messages: ids.map((id) => ({ id })) } };
+    const id = s.url.pathname.split("/").pop()!;
+    return { json: { id, threadId: "t1", internalDate: "1761500000000", snippet: "Hi Don, it&#39;s &quot;us&quot; &amp; co", payload: { headers: [{ name: "From", value: "Don <don@hall.example>" }, { name: "Subject", value: "Booking" }] }, _format: s.url.searchParams.get("format") } };
+  });
+  const slow = globalThis.fetch;
+  globalThis.fetch = (async (...a: Parameters<typeof fetch>) => { inFlight++; most = Math.max(most, inFlight); await new Promise((r) => setTimeout(r, 5)); try { return await slow(...a); } finally { inFlight--; } }) as typeof fetch;
+  const ms = await googleGmail(token).listMessages({ account: "j@x.com", q: "don", brief: true });
+  assert.equal(ms.length, 12);
+  assert.ok(most <= GMAIL_PARALLEL, `at most ${GMAIL_PARALLEL} calls at once, saw ${most}`);
+  assert.ok(seen.filter((s) => s.url.pathname.includes("/messages/m")).every((s) => s.url.searchParams.get("format") === "metadata"));
+  assert.equal(ms[0].body, `Hi Don, it's "us" & co`);
+  assert.equal(ms[0].from, "don@hall.example");
 });
 
 // ---------- Drive API ----------

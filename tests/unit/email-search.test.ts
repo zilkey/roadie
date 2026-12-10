@@ -3,7 +3,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { matches } from "../../fakes/fake-gmail/query";
 import { signatureOf, nameFromAddress } from "@/lib/email-signature";
-import { threadsQuery, groupPeople, groupThreads, rankSuggestions, sentQuery } from "@/server/commands/email";
+import { threadsQuery, groupPeople, groupThreads, rankSuggestions, sentQuery, gmailFail } from "@/server/commands/email";
+import { IntegrationError } from "@/server/integrations";
+import { AppError } from "@/server/errors";
 import { unsentOf, type MailMessage } from "@/server/integrations/gmail";
 import { isExcluded } from "@/server/assistant/policy";
 
@@ -97,4 +99,11 @@ test("the fake's in: keeps sent and unsent apart; groupThreads names a thread's 
   const [h] = groupThreads([m("a", "2026-11-01T00:00:00Z"), m("b", "2026-11-30T16:00:00Z", "scheduled")], "me@x.example", new Map());
   assert.equal(h.messageCount, 1);
   assert.deepEqual(h.unsent, { state: "scheduled", date: "2026-11-30T16:00:00Z", messageId: "b" });
+});
+
+test("gmailFail: a rate limit reads as plain words, not Google's quota message; other errors keep Gmail's", () => {
+  const quota = new IntegrationError("gmail", 403, "Quota exceeded for quota metric 'Total Query Cost' and limit 'Units per minute per user'");
+  assert.throws(() => gmailFail(quota), (e: unknown) => e instanceof AppError && e.code === "gmail_busy" && e.status === 429 && !/quota/i.test(e.message) && /wait a minute/i.test(e.message));
+  assert.throws(() => gmailFail(new IntegrationError("gmail", 429, "Too Many Requests")), (e: unknown) => e instanceof AppError && e.code === "gmail_busy");
+  assert.throws(() => gmailFail(new IntegrationError("gmail", 404, "Not found")), (e: unknown) => e instanceof AppError && e.code === "gmail_error" && /Not found/.test(e.message));
 });

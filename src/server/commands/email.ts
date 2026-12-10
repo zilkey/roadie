@@ -10,6 +10,7 @@ import { db, run, type Writer, type Doc } from "../db";
 import type { Ctx } from "../ctx";
 import { AppError } from "../errors";
 import { gmailClient, IntegrationError } from "../integrations";
+import { isRateLimited } from "../integrations/google";
 import type { MailMessage, MailThread } from "../integrations/gmail";
 import { unfilledFields } from "@/lib/booking";
 import { snippetOf } from "@/lib/email-text";
@@ -27,6 +28,8 @@ import { attachContact } from "../contactLinks";
 import { roleIn, Pitch as PitchSchema } from "@/schema";
 
 export const gmailFail = (e: unknown): never => {
+  // Still rate limited after googleJson's backoff: say so in words, not Google's quota jargon.
+  if (isRateLimited(e)) throw new AppError("gmail_busy", "Gmail is getting too many requests from Roadie right now. Wait a minute, then try again.", 429);
   if (e instanceof IntegrationError) throw new AppError("gmail_error", `Gmail: ${e.message}`, 502);
   throw e;
 };
@@ -680,7 +683,7 @@ export const emailSearch = defineCommand({
     const addresses = i.addresses ?? (await placeContacts(ctx, place)).flatMap((c) => c.emails as string[]);
     const q = threadsQuery({ addresses: [...new Set(addresses)], domain: i.domain, text: i.q ?? quote(place.name) });
     if (!q) return [];
-    const msgs = (await gmailClient().listMessages({ account, q }).catch(gmailFail)).sort((a, b) => b.date.localeCompare(a.date)).slice(0, MAX_MESSAGES);
+    const msgs = (await gmailClient().listMessages({ account, q, brief: true }).catch(gmailFail)).sort((a, b) => b.date.localeCompare(a.date)).slice(0, MAX_MESSAGES);
     const docs = (await db.list(ctx, "emailThreads", (c) => c.where("target.id", "==", place.id))).filter((d) => d.target.kind === place.kind);
     const hits = groupThreads(msgs, account, new Map(docs.map((d) => [d.threadId as string, d.id])));
     const pitch = i.pitchId ? await db.get(ctx, "pitches", i.pitchId) : null;
@@ -727,7 +730,7 @@ export const emailSuggest = defineCommand({
     const addresses = [...new Set((await placeContacts(ctx, place)).flatMap((c) => c.emails as string[]))];
     const q = sentQuery(addresses, place.name);
     if (!q) return { account, hits: [] };
-    const msgs = (await gmailClient().listMessages({ account, q, max: SUGGEST_MESSAGES }).catch(gmailFail)).sort((a, b) => b.date.localeCompare(a.date));
+    const msgs = (await gmailClient().listMessages({ account, q, max: SUGGEST_MESSAGES, brief: true }).catch(gmailFail)).sort((a, b) => b.date.localeCompare(a.date));
     const ranked = rankSuggestions(groupThreads(msgs, account, new Map()), msgs, addresses, place.name);
     const out: SuggestHit[] = [];
     for (const h of ranked) {

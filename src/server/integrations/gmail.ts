@@ -7,6 +7,7 @@
 import { randomBytes } from "node:crypto";
 import { IntegrationError, jsonClient } from "./http";
 import { googleJson, useRealGoogle } from "./google";
+import { limiter } from "./limit";
 import { accessTokenForEmail } from "../google/grants";
 
 export interface MailInput { account: string; to: string[]; cc?: string[]; /** Where Reply goes, when not the sender. */ replyTo?: string; subject: string; body: string; /** Sent as multipart/alternative next to `body` (the plain text). Sanitize it first (src/lib/email-html.ts). */ html?: string; threadId?: string }
@@ -26,8 +27,11 @@ export interface GmailService {
   send(input: MailInput): Promise<MailMessage>;
   createDraft(input: MailInput): Promise<MailDraft>;
   listDrafts(account?: string): Promise<MailDraft[]>;
-  /** `max`: at most this many, newest first (Gmail's default page is 50). */
-  listMessages(opts?: { account?: string; threadId?: string; q?: string; max?: number }): Promise<MailMessage[]>;
+  /**
+   * `max`: at most this many, newest first (Gmail's default page is 50). `brief`: headers and Gmail's snippet only (the
+   * snippet stands in for `body`, and there is no `html`), for lists that show a line per thread.
+   */
+  listMessages(opts?: { account?: string; threadId?: string; q?: string; max?: number; brief?: boolean }): Promise<MailMessage[]>;
   listThreads(account?: string): Promise<MailThread[]>;
   /** `account` is the mailbox the thread is in (the real API needs it; the fake has one shared view). Sent and received mail only, unless `unsent` asks for its drafts and scheduled mail too (marked `unsent`). */
   getThread(id: string, account?: string, opts?: { unsent?: boolean }): Promise<MailThread>;
@@ -55,7 +59,7 @@ export function fakeGmailClient(baseUrl: string): GmailService {
     send: (i) => call<MailMessage>("POST", "/messages/send", { body: wire(i) }).then(named),
     createDraft: (i) => call("POST", "/drafts", { body: wire(i) }),
     listDrafts: (account) => call("GET", "/drafts", { query: { account } }),
-    listMessages: ({ max, ...o } = {}) => call<MailMessage[]>("GET", "/messages", { query: o }).then((r) => {
+    listMessages: ({ max, brief: _brief, ...o } = {}) => call<MailMessage[]>("GET", "/messages", { query: o }).then((r) => {
       const all = r.map(named);
       return max ? all.sort((a, b) => b.date.localeCompare(a.date)).slice(0, max) : all;
     }),
@@ -75,7 +79,7 @@ export function fakeGmailClient(baseUrl: string): GmailService {
 // ---------- the Gmail API ----------
 
 interface GPart { mimeType?: string; headers?: { name: string; value: string }[]; body?: { data?: string }; parts?: GPart[] }
-interface GMessage { id: string; threadId: string; labelIds?: string[]; internalDate?: string; payload?: GPart }
+interface GMessage { id: string; threadId: string; labelIds?: string[]; internalDate?: string; snippet?: string; payload?: GPart }
 
 const header = (p: GPart | undefined, name: string) => p?.headers?.find((h) => h.name.toLowerCase() === name)?.value ?? "";
 const addresses = (v: string) => (v.match(/[^\s<>,"';:]+@[^\s<>,"';:]+/g) ?? []).map((a) => a.toLowerCase());
@@ -110,13 +114,17 @@ export function unsentOf(m: { labelIds?: string[]; internalDate?: string }, now 
   return !l.includes("SENT") && Number(m.internalDate ?? 0) > now ? "scheduled" : undefined;
 }
 
+/** Gmail's snippet is HTML-escaped text. */
+const unescapeSnippet = (s: string) => s.replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n))).replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+
+/** format=metadata has no parts, so Gmail's snippet stands in for the body. */
 function toMessage(m: GMessage, account: string): MailMessage {
   const p = m.payload;
   const unsent = unsentOf(m);
   return {
     id: m.id, threadId: m.threadId, account, direction: unsent || m.labelIds?.includes("SENT") ? "sent" : "received", ...(unsent ? { unsent } : {}),
     from: addresses(header(p, "from"))[0] ?? "", fromName: displayName(header(p, "from")), to: addresses(header(p, "to")), cc: addresses(header(p, "cc")),
-    subject: header(p, "subject"), body: textOf(p), ...(htmlOf(p) ? { html: htmlOf(p) } : {}), date: new Date(Number(m.internalDate ?? Date.now())).toISOString(),
+    subject: header(p, "subject"), body: textOf(p) || unescapeSnippet(m.snippet ?? ""), ...(htmlOf(p) ? { html: htmlOf(p) } : {}), date: new Date(Number(m.internalDate ?? Date.now())).toISOString(),
   };
 }
 
@@ -140,12 +148,23 @@ export function rawMessage(i: MailInput, reply?: { messageId: string; references
   return Buffer.from(lines.join("\r\n"), "utf8").toString("base64url");
 }
 
+/**
+ * Gmail API calls in flight at once, per mailbox, across every client in this server. Gmail allows each mailbox only so
+ * many quota units a minute (a message read costs 5, a thread 10) and a search reads up to 50 messages: firing them all at
+ * once is what tripped "Units per minute per user" (2026-12-10).
+ */
+export const GMAIL_PARALLEL = 4;
+const slots = limiter(GMAIL_PARALLEL);
+
 export function googleGmail(tokenFor: (account: string, force?: boolean) => Promise<string>, baseUrl = "https://gmail.googleapis.com/gmail/v1/users/me"): GmailService {
   const callAs = (account: string | undefined) => {
     if (!account) throw new IntegrationError("gmail", 400, "Which mailbox? Gmail needs the account");
-    return googleJson("gmail", baseUrl, (force) => tokenFor(account, force));
+    const call = googleJson("gmail", baseUrl, (force) => tokenFor(account, force));
+    return <T>(...a: Parameters<typeof call>) => slots(account, () => call<T>(...a));
   };
-  const getMessage = (account: string, id: string) => callAs(account)<GMessage>("GET", `/messages/${encodeURIComponent(id)}`, { query: { format: "full" } });
+  const getMessage = (account: string, id: string, brief?: boolean) => callAs(account)<GMessage>("GET", `/messages/${encodeURIComponent(id)}`, {
+    query: { format: brief ? "metadata" : "full" },
+  });
 
   async function getThread(id: string, account?: string, opts?: { unsent?: boolean }): Promise<MailThread> {
     const t = await callAs(account)<{ id: string; messages?: GMessage[] }>("GET", `/threads/${encodeURIComponent(id)}`, { query: { format: "full" } });
@@ -187,7 +206,7 @@ export function googleGmail(tokenFor: (account: string, force?: boolean) => Prom
     async listMessages(o = {}) {
       if (o.threadId) return (await getThread(o.threadId, o.account)).messages;
       const r = await callAs(o.account)<{ messages?: { id: string }[] }>("GET", "/messages", { query: { q: o.q, maxResults: String(o.max ?? 50) } });
-      return Promise.all((r.messages ?? []).map(async (m) => toMessage(await getMessage(o.account!, m.id), o.account!)));
+      return Promise.all((r.messages ?? []).map(async (m) => toMessage(await getMessage(o.account!, m.id, o.brief), o.account!)));
     },
     async listThreads(account) {
       const r = await callAs(account)<{ threads?: { id: string }[] }>("GET", "/threads", { query: { maxResults: "20" } });
