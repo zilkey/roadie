@@ -201,3 +201,49 @@ test("venue type: Other… adds a type for everyone; Settings lists it", async (
   await expect(page.getByTestId("venue-type-remove-cidery")).toBeDisabled();
   await expect(page.getByTestId("venue-type-remove-winery")).toBeEnabled();
 });
+
+test("Venues: filter by venue type (one or several), Clear all shows every venue again", async ({ page }) => {
+  await signInAs(page, "rudy");
+  await page.goto(A("/booking/venues"));
+  const list = page.getByTestId("booking-list");
+  const row = (name: string) => list.locator("tr", { hasText: name });
+  await expect(row("Heron Theatre")).toHaveCount(1);
+  await expect(row("Creamery Arts Center")).toHaveCount(1);
+
+  const type = page.getByTestId("venue-type-filter");
+  await expect(type).toHaveText("All venue types");
+  await type.click();
+  const types = page.getByTestId("venue-type-filter-list");
+  await types.getByLabel("Theater").check();
+  await expect(type).toHaveText("Theater");
+  await expect(row("Heron Theatre")).toHaveCount(1);
+  await expect(row("Creamery Arts Center")).toHaveCount(0);
+  await types.getByLabel("Listening room").check();
+  await expect(type).toHaveText("2 venue types");
+  await expect(row("Creamery Arts Center")).toHaveCount(1);
+  await page.getByTestId("venue-type-filter-clear").click();
+  await expect(type).toHaveText("All venue types");
+  await expect(row("Heron Theatre")).toHaveCount(1);
+});
+
+test("Campaign spreadsheet: the Venue type filter works without showing the Venue type column", async ({ page }) => {
+  await signInAs(page, "rudy");
+  await page.goto(A("/booking/campaigns/ongoing?view=sheet"));
+  const sheet = page.getByTestId("sheet");
+  const row = (name: string) => sheet.getByRole("button", { name: `Select ${name}`, exact: true });
+  await expect(row("Heron Theatre")).toHaveCount(1);
+  await expect(row("Creamery Arts Center")).toHaveCount(1);
+  await expect(page.getByTestId("col-venueType")).toHaveCount(0);
+
+  const type = page.getByTestId("sheet-type-filter");
+  await type.click();
+  await page.getByTestId("sheet-type-filter-list").getByLabel("Listening room").check();
+  await expect(row("Creamery Arts Center")).toHaveCount(1);
+  await expect(row("Heron Theatre")).toHaveCount(0);
+  await expect(page.getByTestId("filter-chip-venueType")).toContainText("Listening room");
+  await expect(page).toHaveURL(/venueType=Listening/); // kept in the address like the column filters
+
+  await page.getByTestId("sheet-type-filter-clear").click();
+  await expect(row("Heron Theatre")).toHaveCount(1);
+  await expect(page.getByTestId("filter-chip-venueType")).toHaveCount(0);
+});
