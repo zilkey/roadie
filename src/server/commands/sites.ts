@@ -282,7 +282,7 @@ export const siteForms = defineCommand({
       signup: signup as "kit" | "provider" | "link" | "roadie" | "off",
       kit,
       signupHost: cfg.signupForm ? new URL(cfg.signupForm.action).hostname : cfg.signupUrl ? new URL(cfg.signupUrl).hostname : null,
-      messages: (await listMessages(ctx.artistId, 50)).map((m) => ({ id: m.id, name: m.name, email: m.email, message: m.message, at: new Date(m.at).toISOString(), state: m.state, to: m.to ?? null, error: m.error ?? null,
+      messages: (await listMessages(ctx.artistId, 50)).map((m) => ({ id: m.id, name: m.name, email: m.email, message: m.message, at: new Date(m.at).toISOString(), state: m.state, to: m.to ?? null, error: m.error ?? null, why: m.why ?? null,
         // Not emailed, and can be: it failed, or its send was cut off.
         resend: m.state === "failed" || (m.state === "pending" && Date.now() - m.at > STALE_PENDING_MS),
       })),

@@ -107,8 +107,12 @@ export const SiteMessageInput = z.object({
   /** The site address it was sent from, when the browser said. */
   from: z.string().max(300).optional(),
   at: z.number(),
-  /** pending: stored, the email is on its way. sent: emailed to `to`. failed: stored only, `error` says why. spam: stored only (too many links, or the hidden field was filled). */
+  /** pending: stored, the email is on its way. sent: emailed to `to`. failed: stored only, `error` says why. spam: stored only, `why` says why. */
   state: z.enum(["pending", "sent", "failed", "spam"]),
+  /** Why a message is spam: the hidden field was filled, too many links (or one in the name), or the sender's browser never confirmed it. */
+  why: z.enum(["honeypot", "links", "unconfirmed"]).optional(),
+  /** The token Roadie's "Sending…" page posts back to send it (kept after, so a second post of it is told apart from a guess). */
+  check: z.string().max(100).optional(),
   to: z.string().max(254).optional(),
   error: z.string().max(400).optional(),
   /** When the email last succeeded or failed (ms). */

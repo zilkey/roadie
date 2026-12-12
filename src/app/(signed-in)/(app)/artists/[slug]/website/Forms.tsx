@@ -6,7 +6,10 @@ import { parseSignupPaste } from "@/lib/signupForm";
 import { SITE_MESSAGES_SEEN } from "@/components/SiteMessagesBanner";
 
 /** What site.forms returns (src/server/commands/sites.ts). */
-interface Message { id: string; name: string; email: string; message: string; at: string; state: "pending" | "sent" | "failed" | "spam"; to: string | null; error: string | null; resend: boolean }
+const SPAM_WHY: Record<string, string> = {
+  honeypot: " (it filled in a hidden field)", links: " (too many links)", unconfirmed: " (the sender’s browser never confirmed it: a bot, or a browser with JavaScript off)",
+};
+interface Message { id: string; name: string; email: string; message: string; at: string; state: "pending" | "sent" | "failed" | "spam"; to: string | null; error: string | null; why: "honeypot" | "links" | "unconfirmed" | null; resend: boolean }
 interface Forms {
   contactEmail: string | null; sendsFrom: string | null; hasContact: boolean; hasSignup: boolean;
   signup: "kit" | "provider" | "link" | "roadie" | "off"; signupHost: string | null; messages: Message[];
@@ -156,7 +159,7 @@ export function SiteForms({ onDraftChange }: { onDraftChange: () => void }) {
                 <span><b>{m.name}</b> · <a href={`mailto:${m.email}`}>{m.email}</a> <span className="text-muted">· {when(m.at)}</span></span>
                 <span className="whitespace-pre-wrap break-words">{m.message}</span>
                 <span className={m.resend ? "text-danger" : "text-muted"} data-testid="site-message-state">
-                  {m.state === "sent" ? `Emailed to ${m.to}` : m.state === "spam" ? "Looks like spam: not emailed" : m.state === "failed" ? `Not emailed: ${m.error}` : m.resend ? "Not emailed: sending it was cut off" : "Sending"}
+                  {m.state === "sent" ? `Emailed to ${m.to}` : m.state === "spam" ? `Looks like spam: not emailed${SPAM_WHY[m.why ?? ""] ?? ""}` : m.state === "failed" ? `Not emailed: ${m.error}` : m.resend ? "Not emailed: sending it was cut off" : "Sending"}
                   {m.resend && <> <button type="button" className="btn text" data-testid="site-message-resend" disabled={cmd.busy} onClick={() => void resend(m.id)}>Resend</button></>}
                 </span>
               </li>

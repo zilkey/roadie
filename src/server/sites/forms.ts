@@ -1,12 +1,13 @@
 /**
  * The public side of a site's forms (docs/designs/sites/forms-email.md): the contact form, and the signup form when the artist
  * has no list provider or has Kit connected. No login. Everything a visitor sends is checked here: the Origin, per-IP limits,
- * lengths, the honeypot. A contact message is stored before anything else is tried and is never dropped: one that looks like
+ * lengths, the honeypot, and for a contact message a "Sending…" step on Roadie's own page whose script the visitor's browser runs
+ * (a bot that only posts the form never does). A contact message is stored before anything else is tried and is never dropped: one that looks like
  * spam is stored as spam, one that can't be emailed is stored as failed, and admins see both in the app (site.forms.alert).
  * It is emailed from the artist's own Gmail (booking mailbox, then each admin's). Where the visitor is sent afterwards is only
  * ever one of the site's own hosts.
  */
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { z } from "zod";
 import { firestore } from "../admin";
@@ -25,7 +26,7 @@ import { PUBLIC_SITE, sendFanToKit } from "../kit/signup";
 import { appUrl } from "@/lib/app-url";
 import { roleIn } from "@/schema/users";
 import { consentText, HONEYPOT, parseConfig } from "./render";
-import { claimMessage, createMessage, getMessage, getVersion, listMessages, readSite, settleMessage, sourceBody, type SiteDoc } from "./store";
+import { claimMessage, confirmMessage, createMessage, getMessage, getVersion, listMessages, readSite, settleMessage, sourceBody, type SiteDoc } from "./store";
 import type { SiteMessage } from "@/schema/sites";
 
 /**
@@ -40,6 +41,8 @@ export const LIMITS = {
   /** How long one Gmail send may take before the message is marked not emailed. */
   sendTimeoutMs: 10_000,
 };
+/** How long the visitor's browser has to confirm a contact message (the "Sending…" page does it at once). */
+export const CONFIRM_MS = 60 * 60_000;
 /** A `pending` message this old was interrupted: the next try sends it. */
 export const STALE_PENDING_MS = 60_000;
 
@@ -53,7 +56,11 @@ export const ContactBody = z.object({
 export const SiteSignupBody = z.object({ email });
 
 export interface Visitor { origin: string | null; forwardedFor: string | null; now?: Date }
-export interface FormResult { artistName: string; redirect: string | null; home: string; /** Signup: Kit emails a confirmation link. */ confirm?: boolean }
+export interface FormResult {
+  artistName: string; redirect: string | null; home: string; /** Signup: Kit emails a confirmation link. */ confirm?: boolean;
+  /** Contact: the message is stored but not sent until the visitor's browser posts this back (the route's "Sending…" page). */
+  check?: { id: string; token: string; /** Where the confirmed post may be redirected (the page's form-action). */ origin: string | null };
+}
 
 const parse = <T>(schema: z.ZodType<T>, fields: Record<string, string>): T => {
   const r = schema.safeParse(fields);
@@ -126,10 +133,11 @@ const SLOW_DOWN = "Too many tries from your connection. Try again later.";
  * The per-visitor limit, before anything else is read: one small counter doc per artist, address (hashed) and hour or day, so
  * one busy site or one flood of addresses never touches another artist's forms, and no document grows.
  */
-async function checkIp(artistId: string, form: "contact" | "signup", v: Visitor, now: Date) {
+async function checkIp(artistId: string, form: "contact" | "signup" | "confirm", v: Visitor, now: Date) {
   const ip = clientIp(v.forwardedFor);
   if (!ip) return; // local dev and tests: no proxy in front
   const k = ipKey(ip), iso = now.toISOString();
+  // A confirm is one per message already let through: it gets the signup form's roomier limit.
   const [hour, day] = form === "contact" ? [LIMITS.contactIpHour, LIMITS.contactIpDay] : [LIMITS.signupIpHour, LIMITS.signupIpDay];
   if ((await bump(`siteFormIp_${artistId}_${k}_${iso.slice(0, 13)}`, form, now)) > hour) throw new AppError("limit_reached", SLOW_DOWN, 429);
   if ((await bump(`siteFormIp_${artistId}_${k}_${iso.slice(0, 10)}`, form, now)) > day) throw new AppError("limit_reached", SLOW_DOWN, 429);
@@ -196,10 +204,19 @@ async function sendStored(site: SiteDoc, slug: string, m: SiteMessage, o: { now:
   return out;
 }
 
+/** Why a contact message is spam before its browser is asked, if it is: the hidden field was filled, or it carries too many links. */
+export function spamWhy(fields: Record<string, string>, m: z.infer<typeof ContactBody>): "honeypot" | "links" | null {
+  if (fields[HONEYPOT]) return "honeypot";
+  const links = (t: string) => t.match(/https?:\/\/|www\./gi)?.length ?? 0;
+  return links(m.message) > LIMITS.links || links(m.name) > 0 ? "links" : null;
+}
+
 /**
  * The contact form. Every valid message is stored, whatever else happens: a filled honeypot or too many links stores it as spam
- * (not emailed), and the same words from the same address on the same day are one message. A repeat of a message whose email
- * failed, or was cut off, sends it again.
+ * (not emailed), and the same words from the same address on the same day are one message. Anything else is stored as spam
+ * `unconfirmed` and answered with a `check`: the route's "Sending…" page has the visitor's browser post it back (confirmContact),
+ * which sends it. A bot that only posts the form leaves it as spam. A repeat of a message whose email failed, or was cut off,
+ * sends it again; a repeat of one still unconfirmed is asked to confirm again.
  */
 export async function contact(artistId: string, fields: Record<string, string>, v: Visitor): Promise<FormResult> {
   const now = v.now ?? new Date();
@@ -209,21 +226,47 @@ export async function contact(artistId: string, fields: Record<string, string>, 
   const done = resultFor(o, "message-sent");
   const m = parse(ContactBody, fields);
   const id = createHash("sha256").update(`${now.toISOString().slice(0, 10)}\n${m.email.toLowerCase()}\n${m.message}`).digest("hex").slice(0, 40);
-  const spam = !!fields[HONEYPOT] || (m.message.match(/https?:\/\/|www\./gi)?.length ?? 0) > LIMITS.links;
-  const stored = { artistId, ...m, ...(o.origin ? { from: o.origin } : {}), at: now.getTime(), state: spam ? "spam" as const : "pending" as const };
-  const slug = String(o.artist.slug);
+  const why = spamWhy(fields, m);
+  const token = randomBytes(24).toString("base64url");
+  const stored = { artistId, ...m, ...(o.origin ? { from: o.origin } : {}), at: now.getTime(), state: "spam" as const, why: why ?? "unconfirmed" as const, ...(why ? {} : { check: token }) };
+  const ask = (t: string): FormResult => ({ ...done, check: { id, token: t, origin: o.origin } });
   if (!(await createMessage(artistId, id, stored))) {
+    const cur = await getMessage(artistId, id);
+    if (cur?.why === "unconfirmed" && cur.check && now.getTime() - cur.at < CONFIRM_MS) return ask(cur.check);
     const again = await claimMessage(artistId, id, STALE_PENDING_MS);
-    if (again) await sendStored(o.site, slug, again, { now, capped: true });
+    if (again) await sendStored(o.site, String(o.artist.slug), again, { now, capped: true });
     return done;
   }
   if ((await bump(dayId(artistId, now), "stored", now)) > LIMITS.storedDay) {
-    // Still kept (it was stored above), but the flood guard has tripped: say so rather than pretend.
-    await settleMessage(artistId, id, { state: spam ? "spam" : "failed", ...(spam ? {} : { error: "Too many messages today: not emailed." }) });
+    // Still kept (it was stored above), but the flood guard has tripped: say so rather than pretend. Not spam by its look, it is
+    // kept as not emailed, for an admin to Resend.
+    if (!why) await settleMessage(artistId, id, { state: "failed", error: "Too many messages today: not emailed." });
     throw new AppError("limit_reached", FULL, 429);
   }
-  if (!spam) await sendStored(o.site, slug, { ...stored, id }, { now, capped: true });
-  return done;
+  return why ? done : ask(token);
+}
+
+const EXPIRED = "That message wasn’t sent. Go back to the website and send it again.";
+/**
+ * The second half of a contact message: Roadie's "Sending…" page posts back the message's id and token, and it is emailed. A
+ * second post of the same is answered like the first; a wrong token, or one older than CONFIRM_MS, sends nothing.
+ */
+export async function confirmContact(artistId: string, fields: Record<string, string>, v: Visitor): Promise<FormResult> {
+  const now = v.now ?? new Date();
+  validId(artistId);
+  await checkIp(artistId, "confirm", v, now);
+  const site = await readSite(artistId);
+  if (!site || (await artistFlags(artistId)).suspended) throw new AppError("not_found", "Not found", 404);
+  const artist = await db.get(importCtx(artistId, "system"), "artists", artistId);
+  if (!artist) throw new AppError("not_found", "Not found", 404);
+  const id = String(fields.id ?? ""), token = String(fields.token ?? "");
+  if (!/^[0-9a-f]{40}$/.test(id) || !token || token.length > 100) throw new AppError("invalid_input", EXPIRED, 400);
+  const m = await confirmMessage(artistId, id, token, now.getTime() - CONFIRM_MS);
+  if (!m) throw new AppError("invalid_input", EXPIRED, 400);
+  if (m !== "already") await sendStored(site, String(artist.slug), m, { now, capped: true });
+  const from = m === "already" ? (await getMessage(artistId, id))?.from : m.from;
+  const hosts = await hostsOf(site);
+  return { artistName: String(artist.publicName || artist.name), home: hosts.home, redirect: from ? `${from}/message-sent` : null };
 }
 
 /** Website › Forms' Resend: email a message that failed (or was cut off) again. No daily cap: an admin asked. */

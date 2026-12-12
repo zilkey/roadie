@@ -19,7 +19,9 @@ forms fail with the browser's own error. Only a pasted provider form (below) wor
 
 ```
 contact:  visitor → POST app.myroadie.online/api/site-forms/{artistId}/contact
-                    → origin and rate checks → Firestore (siteMessages) → Gmail → the artist's inbox
+                    → origin and rate checks → Firestore (siteMessages, spam until confirmed)
+                    → Roadie's "Sending…" page, whose script posts back to …/confirm
+          → POST app.myroadie.online/api/site-forms/{artistId}/confirm → Gmail → the artist's inbox
                     → 303 back to the site's /message-sent page
 
 signup, Kit connected:    visitor → POST app.myroadie.online/api/site-forms/{artistId}/signup
@@ -54,8 +56,16 @@ and admins are told in the app about any that wasn't emailed.
   one more than a minute old (the server stopped mid-send), has a **Resend** button (`site.forms.resend`). The same visitor
   sending the same words again also sends it.
 - **Repeat.** The same address and words on the same day are one message: stored once, emailed once.
-- **Spam is stored too**, as `spam`, and not emailed: a filled honeypot, or more than 3 links. It's listed in Website ›
-  Forms and left out of the banner.
+- **Spam is stored too**, as `spam` with a `why`, and not emailed: a filled honeypot (`honeypot`), more than 3 links or
+  any link in the name (`links`), or a message the visitor's browser never confirmed (`unconfirmed`). It's listed in
+  Website › Forms with the reason and left out of the banner.
+- **The browser confirms it.** Every other message is first stored as `spam`/`unconfirmed` with a random `check` token,
+  and the post is answered with Roadie's own "Sending…" page. Its script (the page's CSP allows it by nonce) posts the
+  message's id and token to `…/confirm`, which turns it `pending`, emails it, and 303s to the site's `/message-sent`. The
+  token is only in the script, never in a form field, so a bot that posts the form, or reads the page's forms, never
+  sends it. A visitor sees "Sending…" for a moment. With JavaScript off they are told to turn it on and send it again;
+  their message is still kept, for an admin to read. The token is good for an hour; a second post of it is answered
+  like the first; a wrong one is refused (400). The same words again while unconfirmed get the same token.
 - **Retention.** Messages are kept until someone deletes them; there is no TTL. Firestore's managed backups include them.
   A visitor's request to delete theirs is done by hand (delete the doc); no command does it yet.
 
@@ -158,14 +168,16 @@ The show signup page (`/f/{slug}`) and paper sheets don't go to Kit on their own
 | **Size** | The body is counted while it's read and cut off at 60,000 bytes (413). A 5,000-character message fits. |
 | **Validation** | Email shape, length limits (name 100, message 5,000), line breaks stripped from the name. |
 | **Honeypot** | A hidden `website` field. Filled in: a contact message is stored as `spam`; a signup is answered "ok" and dropped. |
-| **Links** | More than 3 in a contact message → stored as `spam`, not emailed. |
+| **Links** | More than 3 in a contact message, or any in the name → stored as `spam`, not emailed. |
+| **Confirm** | A contact message is sent only when Roadie's "Sending…" page has the visitor's browser post its token back (above). A confirm counts against the signup form's per-visitor limit. |
 | **Per visitor** | By a hash of the IP (never the IP itself; the counters expire after two days), per artist and per form. Contact: 5 an hour, 20 a day. Signup: 30 an hour, 100 a day, because a merch-table tablet or a venue's wifi is one address for many people. Past it: 429, "try again later". |
 | **Emails a day** | 30 contact emails per artist. Past it, messages are stored as `failed` ("Over 30 messages today") and the banner shows them. Resend isn't capped. |
 | **Kit a day** | 200 signups per artist are passed to Kit. Past it, the fan is still saved and waits for "Send to Kit again". |
 | **Flood guard** | 2,000 a day per artist and form. Past it the visitor gets 429. A contact message past it is still stored (as `failed`, or `spam`). |
 
-- **No time trap, no CAPTCHA.** Both need a script, and the sites allow none. If spam gets through, add a "confirm you're
-  human" step on Roadie's own response page, where a script is allowed.
+- **No time trap, no CAPTCHA on the site.** Both need a script, and the sites allow none, so the script runs on Roadie's
+  own "Sending…" page instead. If spam from real browsers (headless bots) still gets through, the next step is an
+  invisible challenge such as Cloudflare Turnstile on that same page.
 - The Origin check stops other websites from posting in a visitor's browser. It doesn't stop a bot, which can send any
   header; the limits above are for those.
 
@@ -179,7 +191,9 @@ The staging site's forms are live code, told apart by their origin.
 
 ## Redirects after posting
 
-The endpoint answers `303` to `{origin}/message-sent`, `/subscribed` or `/check-email` on the site the visitor came from.
+A contact message first gets the "Sending…" page (above); its confirm is what redirects. Its CSP's `form-action` names
+`'self'` and the visitor's site origin, since browsers apply `form-action` to the post's redirect. The endpoint answers
+`303` to `{origin}/message-sent`, `/subscribed` or `/check-email` on the site the visitor came from.
 With no `Origin`, and for every error, it answers its own small page; an error says "Use your browser's Back button to
 try again" (Back keeps what was typed).
 
@@ -215,6 +229,7 @@ key never reach Roadie's assistant or MCP.
 | The server stops mid-send | Maybe an error | The message stays `pending`; after a minute it has Resend, and the banner counts it | Resend. |
 | More than 30 messages in a day | "Message sent" | Stored as `failed`, not emailed | Read them in Website › Forms; Resend the real ones. |
 | A real message marked spam | "Message sent" | Stored as `spam`, no email, no banner | Read it in Website › Forms and answer by hand. |
+| A visitor with JavaScript off | "Sending…", then told to turn JavaScript on | Stored as `spam` (`unconfirmed`) | Read it in Website › Forms and answer by hand. |
 | A message from a domain the site doesn't know | "That didn't go through" (403) | Nothing stored | Publish live with the right `canonicalHost` in `site.json`. |
 | Kit is down, or the key was revoked | "Check your email" | The fan is saved with `kit.error` | Fix the key (Connect again), then Fans › Send to Kit again. |
 | No Kit form chosen | "You're on the list" | Fans wait with `kit.error`; Website › Forms warns | Choose a form, then Send to Kit again. |

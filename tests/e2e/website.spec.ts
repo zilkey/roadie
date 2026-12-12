@@ -108,10 +108,16 @@ test("a website message whose email failed: admins see a banner when they open t
   const words = `Can you play our barn on the 4th? ${Date.now()}`;
   await page.request.post(`${GMAIL}/__fail`, { data: { status: 500 } });
   try {
-    // a visitor's plain form post, with Gmail down: they are thanked, and the message is kept
-    const sent = await page.request.post(`${APP}/api/site-forms/${artistId}/contact`, { form: { name: "Barn Owner", email: "barn@example.com", message: words, website: "" } });
-    expect(sent.status()).toBe(200);
-    expect(await sent.text()).toContain("Message sent");
+    // a visitor's plain form post, with Gmail down: their browser runs "Sending…", they are thanked, and the message is kept
+    const visitor = await browser.newPage();
+    await visitor.setContent(`<form method="post" action="${APP}/api/site-forms/${artistId}/contact"><input name="name" value="Barn Owner">`
+      + `<input name="email" value="barn@example.com"><textarea name="message">${words}</textarea><input name="website" value=""><button>Send</button></form>`);
+    await visitor.getByRole("button", { name: "Send" }).click();
+    await expect(visitor.getByRole("heading", { name: "Message sent" })).toBeVisible();
+    await visitor.close();
+    // a bot that only posts the form: kept as spam, never emailed, no banner
+    const bot = await page.request.post(`${APP}/api/site-forms/${artistId}/contact`, { form: { name: "Bot", email: "bot@example.com", message: `Buy now ${Date.now()}`, website: "" } });
+    expect(await bot.text()).toContain("Sending…");
   } finally { await page.request.post(`${GMAIL}/__fail`, { data: {} }); }
 
   await signInAs(page, "rudy");

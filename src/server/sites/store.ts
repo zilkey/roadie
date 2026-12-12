@@ -4,7 +4,7 @@
  * else is written raw with the Admin SDK through `stampSystem`, so undoing an edit run can never move a public site. Every path
  * is built with pathOf, under the caller's own artist.
  */
-import { createHash } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { FieldValue, Timestamp, type DocumentData, type Transaction } from "firebase-admin/firestore";
 import { firestore } from "../admin";
 import { db, run, type Doc } from "../db";
@@ -243,7 +243,8 @@ export async function createMessage(artistId: string, id: string, m: Omit<SiteMe
 
 export async function settleMessage(artistId: string, id: string, patch: Partial<Pick<SiteMessage, "state" | "to" | "error">>) {
   await (await refs(artistId)).messages.doc(id).update({
-    ...patch, ...(patch.state === "sent" ? { error: FieldValue.delete() } : {}), settledAt: Date.now(), updatedAt: Timestamp.now(),
+    ...patch, ...(patch.state === "sent" ? { error: FieldValue.delete() } : {}),
+    ...(patch.state && patch.state !== "spam" ? { why: FieldValue.delete() } : {}), settledAt: Date.now(), updatedAt: Timestamp.now(),
   });
 }
 
@@ -263,6 +264,28 @@ export async function claimMessage(artistId: string, id: string, staleMs: number
     if (m.state === "sent" || m.state === "spam" || (m.state === "pending" && Date.now() - began < staleMs)) return null;
     tx.update(ref, { state: "pending", updatedAt: Timestamp.now() });
     return m;
+  });
+}
+
+/**
+ * The visitor's browser confirmed a message (forms.ts confirmContact): an unconfirmed one with this token, sent after `since`, goes
+ * back to `pending` for its send. "already": the same token, confirmed before (a double submit). null: no such message, a wrong
+ * token, or too old.
+ */
+export async function confirmMessage(artistId: string, id: string, token: string, since: number): Promise<SiteMessage | "already" | null> {
+  const ref = (await refs(artistId)).messages.doc(id);
+  return firestore().runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists) return null;
+    const m = { ...(s.data() as SiteMessage), id: s.id };
+    const a = Buffer.from(m.check ?? ""), b = Buffer.from(token);
+    if (!m.check || a.length !== b.length || !timingSafeEqual(a, b)) return null;
+    // The token stays on the message, so a second post of it is told apart from a guess.
+    if (m.why !== "unconfirmed") return m.state === "spam" ? null : "already";
+    if (m.at < since) return null;
+    tx.update(ref, { state: "pending", why: FieldValue.delete(), updatedAt: Timestamp.now() });
+    const { why: _w, ...rest } = m; // eslint-disable-line @typescript-eslint/no-unused-vars
+    return { ...rest, state: "pending" as const };
   });
 }
 
