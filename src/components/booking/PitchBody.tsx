@@ -17,6 +17,7 @@ import { BackLink, ConfigurationPicker, StatusPill, hrefFor, useNotFound, type P
 import { STATUSES, STATUS_LABEL, cityState, isActive, sortedDates, type Status } from "@/lib/booking";
 import { PitchTourCard } from "@/components/tours/PitchTourCard";
 import { EmailCard } from "@/components/booking/EmailCard";
+import { PlaceContactsCard } from "@/components/booking/PlaceContactsCard";
 import { BookedItForm } from "@/components/booking/BookedItForm";
 import { MemberDates, PitchDates } from "@/components/shows/PitchAvailability";
 import { fmtLong, showName } from "@/lib/shows";
@@ -27,7 +28,7 @@ const ms = (t?: unknown) => (t as Stamp | undefined)?.toMillis?.() ?? 0;
 const when = (t: unknown, zone: string) => (ms(t) ? new Date(ms(t)).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: zone }) : "");
 
 /**
- * A pitch's own content: status, lineup, email, dates, tour, activity. On its own it has its own header (festival years and
+ * A pitch's own content: status, lineup, contacts, email, dates, tour, activity. On its own it has its own header (festival years and
  * promoters); `embedded` drops that header for the venue page's Pitch tab (#82, Jeff 2026-11-12), whose one header carries the
  * name, status, Booked it and More, and which owns the Booked it form's open state (`booking`, `setBooking`).
  */
@@ -170,6 +171,8 @@ export function PitchBody({ id, embedded = false, booking: extBooking, setBookin
           {users.filter((u) => roleIn(u, current.artistId) === "admin").map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
         </select>
       </section>
+
+      <PlaceContactsCard target={p.target} />
 
       <EmailCard target={p.target} pitchId={id} />
 

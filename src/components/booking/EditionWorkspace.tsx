@@ -10,6 +10,7 @@ import { useCollection, useDoc } from "@/lib/firestore-hooks";
 import { BackLink, EntityForm, editionForm, hrefFor, useBooking, useNotFound, type Field } from "@/components/booking/common";
 import { CardGroup, DetailCard, DetailPage, KV, PitchedPill, SHARED_WARN, useSingleEdit } from "@/components/booking/DetailCards";
 import { PitchSummaryCard, usePlaceThreads } from "@/components/booking/PitchSummaryCard";
+import { PlaceContactsCard } from "@/components/booking/PlaceContactsCard";
 import { InlineValue } from "@/components/InlineValue";
 import { fmtDate, isActive } from "@/lib/booking";
 import { fmtLong, showName } from "@/lib/shows";
@@ -75,6 +76,8 @@ function EditionPage({ placeId: id, pitchId, defaultTab }: { placeId: string; pi
       </CardGroup>
 
       <CardGroup kind="private">
+        <PlaceContactsCard target={{ kind: "edition", id }} detail />
+
         <DetailCard private title="Our notes" testid="edition-notes-card">
           <KV rows={[
             ["Pay", <InlineValue key="pay" testid="edition-pay" label="Pay" kind="text" value={e.payNotes ?? ""} canEdit

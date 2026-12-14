@@ -571,7 +571,7 @@ const NOUN = { venues: "venue", promoters: "promoter", festivals: "festival", ac
 
 /**
  * A place's people, for the body of a "Contacts" DetailCard (its plus opens AddContactDialog). Each row: name, title, emails with Email
- * and copy buttons; on a venue (`roles`) Booking and Day-of chips that toggle on tap; an × that unlinks the person (they stay in Contacts).
+ * and copy buttons, phones; on a venue (`roles`) Booking and Day-of chips that toggle on tap; an × that unlinks the person (they stay in Contacts).
  * `canEdit` false (members): the same rows as plain text, roles as pills, no toggles and no ×.
  */
 export function ContactsPanel({ kind, parentId, contactIds, contacts, roles, canEdit = true, pitchId }: {
@@ -601,13 +601,18 @@ export function ContactsPanel({ kind, parentId, contactIds, contacts, roles, can
                   {(c.links?.length ?? 0) > 0 && <ContactLinks links={c.links!} />}
                   {c.emails.map((e, i) => (
                     <div key={e} className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                      <span className="font-mono text-sm break-all">{e}</span>
+                      <a href={`mailto:${e}`} className="link font-mono text-sm break-all">{e}</a>
                       <span className="flex items-center gap-1">
                         {i === 0 && <Link href={`/booking/email/new?target=${kind.slice(0, -1)}:${parentId}&to=${c.id}${pitchId ? `&pitch=${pitchId}` : ""}`} className="btn sm ghost" data-testid={`contact-email-${c.name}`}>Email</Link>}
                         <CopyButton text={e} label="Copy email" />
                       </span>
                     </div>
                   ))}
+                  {c.phones.length > 0 && (
+                    <div className="flex flex-wrap gap-x-3 gap-y-1">
+                      {c.phones.map((p) => <a key={p} href={`tel:${p}`} className="link text-sm">{fmtPhone(p)}</a>)}
+                    </div>
+                  )}
                 </div>
                 {roles && (canEdit
                   ? (
