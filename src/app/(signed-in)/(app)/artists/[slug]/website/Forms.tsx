@@ -18,11 +18,11 @@ interface Forms {
 
 const when = (iso: string) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 const signupText = (f: Forms) =>
-  f.signup === "kit" ? (f.kit?.formId ? "Signups are saved to your fan list in Roadie (Fans) and sent to Kit right away. Kit emails each one a link to confirm."
-    : "Signups are saved to your fan list in Roadie (Fans), but none go to Kit until you choose a Kit form below.")
+  f.signup === "kit" ? (f.kit?.formId ? "Signups go on your email list in Kit right away. Kit emails each one a link to confirm."
+    : "Signups are saved in Roadie, but none go to Kit until you choose a Kit form below.")
     : f.signup === "provider" ? `Signups go straight to ${f.signupHost}.`
     : f.signup === "link" ? `The signup button opens ${f.signupHost}.`
-      : f.signup === "roadie" ? "Signups are saved to your fan list in Roadie (Fans), which you can export. Connect an email provider to send newsletters."
+      : f.signup === "roadie" ? "Signups are saved to your Email list in Roadie, which you can export. Connect an email provider to send newsletters."
         : "No signup yet: turn on the fan list, or connect an email provider.";
 
 /**
@@ -115,17 +115,17 @@ export function SiteForms({ onDraftChange }: { onDraftChange: () => void }) {
             {forms.kit.formId === null && (
               <div className="err" role="alert" data-testid="site-kit-noform">
                 {forms.kit.forms.length
-                  ? "No Kit form is chosen, so signups are waiting in Roadie and none reach Kit. Choose one above, then press Send to Kit again on Fans."
+                  ? "No Kit form is chosen, so signups are waiting in Roadie and none reach Kit. Choose one above, then press Put them on the list on the Email list page."
                   : "Your Kit account has no forms, so signups are waiting in Roadie and none reach Kit. Make a form in Kit (Grow › Landing Pages & Forms), then disconnect and connect again."}
               </div>
             )}
             {!forms.kit.webhooks
               ? <div className="err" role="alert">Updates from Kit are off: {forms.kit.webhookError} Disconnect and connect again.</div>
               : forms.kit.refusing
-                ? <div className="err" role="alert" data-testid="site-kit-webhooks">Kit is sending updates Roadie can’t verify, so unsubscribes and bounces aren’t reaching Fans. Disconnect and connect again.</div>
+                ? <div className="err" role="alert" data-testid="site-kit-webhooks">Kit is sending updates Roadie can’t verify, so unsubscribes and bounces aren’t reaching Roadie. Disconnect and connect again.</div>
                 : <span className="s" data-testid="site-kit-webhooks">{forms.kit.lastDeliveryAt
-                  ? `Updates from Kit are working: the last one came ${when(forms.kit.lastDeliveryAt)}. Confirmations, unsubscribes, bounces and complaints show on Fans.`
-                  : "Updates from Kit are set up; none has come yet. Confirmations, unsubscribes, bounces and complaints will show on Fans."}</span>}
+                  ? `Updates from Kit are working: the last one came ${when(forms.kit.lastDeliveryAt)}. Confirmations, unsubscribes, bounces and complaints show on your Email list.`
+                  : "Updates from Kit are set up; none has come yet. Confirmations, unsubscribes, bounces and complaints will show on your Email list."}</span>}
             <div><button type="button" className="btn text" data-testid="site-kit-disconnect" disabled={cmd.busy} onClick={() => void kit("site.kit.disconnect", {}, "Kit disconnected.")}>Disconnect Kit</button></div>
           </div>
         ) : (

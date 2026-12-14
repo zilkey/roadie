@@ -15,6 +15,7 @@ import {
 import { geocodeCity, geocodeText } from "../geocode";
 import { getKit, kitFor } from "../kit/connection";
 import { needsKit, sendFanToKit } from "../kit/signup";
+import { putFanOnKitList } from "../kit/list";
 import { dateInZone } from "@/lib/timezone";
 import { zoneOf } from "../zone";
 import { NO_CITY, cityLabel, fanCsv, haversineMiles, mergeCities, sameCity, type CityLike } from "@/lib/fans";
@@ -45,17 +46,20 @@ export const fansAdd = defineCommand({
   name: "fans.add", roles: [...ADMIN_ONLY],
   description:
     "Add a fan from a paper signup sheet (admins only; source \"paper\"). email is required; firstName, a typed city (and state) and the show they signed up at are optional. " +
-    "With a showId and no city, the city is that show's town. An address already on the list is merged into (cities and shows added), never duplicated. Returns {id, created}.",
+    "With a showId and no city, the city is that show's town. An address already on the list is merged into (cities and shows added), never duplicated. With Kit connected they also go on the band's Kit list, subscribed right away. " +
+    "Returns {id, created}, plus kit when Kit is connected: \"added\", \"already_there\", or \"failed\" (saved in Roadie only; say so).",
   input: strict({ email, firstName: z.string().trim().max(60).optional(), city: cityInput.city.optional(), state: cityInput.state, showId: z.string().min(1).optional() }),
   async run(ctx, i) {
     const artistId = await requireFanAdmin(ctx);
     const show = i.showId ? await countableShow(ctx, i.showId) : undefined;
     const typed = i.city ? await citiesFor(ctx, undefined, { city: i.city, state: i.state }) : [];
     const fromShow = show && !typed.length ? await citiesFor(ctx, show) : [];
-    return upsertFan(ctx, {
+    const saved = await upsertFan(ctx, {
       artistId, email: i.email, ...(i.firstName ? { firstName: i.firstName } : {}),
       cities: [...fromShow, ...typed], showIds: show ? [show.id] : [], source: "paper",
     });
+    const kit = await putFanOnKitList(ctx, saved.id);
+    return kit ? { ...saved, kit } : saved;
   },
 });
 
@@ -133,7 +137,7 @@ async function unsubscribeInKit(ctx: Ctx, fan: Doc): Promise<{ kit: "unsubscribe
 export const fansList = defineCommand({
   name: "fans.list", roles: [...ADMIN_ONLY],
   description:
-    "List fans with their email, first name, cities, shows, source (list|paper), when they were added, sentAt (when they were sent to the band's email provider, else null) and kit (when the band has Kit connected: state active, inactive = hasn't confirmed, cancelled = unsubscribed, bounced or complained; error = why the signup didn't reach Kit or wasn't added) and kitWaiting (true = a website signup still to be sent to Kit) (admins only; everyone else uses fans.counts). " +
+    "List the fans who signed up through Roadie (a band with Kit connected may have many more people in Kit: its whole list is on the Email list page) with their email, first name, cities, shows, source (list|paper), when they were added, sentAt (when they were sent to the band's email provider, else null) and kit (when the band has Kit connected: state active, inactive = hasn't confirmed, cancelled = unsubscribed, bounced or complained; error = why the signup didn't reach Kit or wasn't added) and kitWaiting (true = a website signup still to be sent to Kit) (admins only; everyone else uses fans.counts). " +
     "Optional filters, ANDed: showId, city (\"Boise\" or \"Boise, ID\", any case), notSent. Newest first, up to limit (default 200); count is every match.",
   input: strict({
     showId: z.string().min(1).optional(), city: z.string().trim().min(1).optional(), notSent: z.boolean().optional(),
@@ -284,7 +288,7 @@ export const fansMarkSent = defineCommand({
 const RETRY_BATCH = 40;
 export const fansRetryKit = defineCommand({
   name: "fans.retryKit", roles: ["admin"], input: strict({}),
-  description: "Send to Kit the website signups that didn't reach it: the ones Kit refused, and the ones whose try never finished (admins, person only). Returns {sent, failed, left}.",
+  description: "Send to Kit the people on Roadie's fan list who aren't in it: the ones Kit refused, whose try never finished, or who signed up before Kit was connected. Kit emails each one a link to confirm (admins, person only). Returns {sent, failed, left}.",
   async run(ctx) {
     await requireFanAdmin(ctx);
     if (!(await getKit(ctx.artistId))) throw new AppError("invalid_input", "Kit isn't connected (Website › Forms).", 400);

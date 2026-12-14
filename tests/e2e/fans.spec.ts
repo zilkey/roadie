@@ -24,6 +24,12 @@ async function openFans(page: Page) {
   await page.goto(A("/fans"));
   await expect(page.getByTestId("page-title")).toHaveText("Fan Page");
 }
+/** The people: the Email list page. The seeded band has no Kit connected, so it is the list Roadie keeps (with Kit: email-list.spec.ts). */
+async function openList(page: Page) {
+  await page.goto(A("/email-list"));
+  await expect(page.getByTestId("page-title")).toHaveText("Email list");
+  await expect(page.getByTestId("fan-list")).toBeVisible();
+}
 /** Start a clean "Add a fan" form (a draft from an earlier test is thrown away). */
 async function openAdd(page: Page) {
   await page.getByTestId("fan-add").click();
@@ -41,13 +47,14 @@ async function addFan(page: Page, f: { email: string; firstName?: string; city?:
 }
 const rowOf = (page: Page, email: string) => page.locator(`[data-testid="fan-row"][data-email="${email}"]`);
 
-test("admin sees the totals, counts by city and show, and the fan list", async ({ page }) => {
+test("admin sees the totals and counts by city and show on the Fan Page, and the people on the Email list", async ({ page }) => {
   await signInAs(page, "rudy");
-  await openFans(page);
+  await page.goto(A("/fans?tab=fans"));
   expect(Number(await page.getByTestId("fans-total").textContent())).toBeGreaterThanOrEqual(4);
   await expect(page.getByTestId("fans-by-city")).toContainText("Boulder, CO");
   await expect(page.getByTestId("fans-by-city")).toContainText("No city");
   await expect(page.getByTestId("fans-by-show")).toContainText("Creamery Arts Center");
+  await openList(page);
   await expect(rowOf(page, "ann@example.com")).toBeVisible();
   await expect(rowOf(page, "ann@example.com").getByTestId("fan-sent")).not.toHaveText("Not yet");
   await expect(rowOf(page, "bo@example.com").getByTestId("fan-sent")).toHaveText("Not yet");
@@ -57,15 +64,15 @@ test("admin sees the totals, counts by city and show, and the fan list", async (
 test("admin adds a fan with Add (Cancel clears the draft), edits the first name in place, and deletes after confirming", async ({ page }) => {
   const email = `paper-${uniq()}@example.com`;
   await signInAs(page, "rudy");
-  await openFans(page);
-  const before = Number(await page.getByTestId("fans-total").textContent());
+  await openList(page);
+  const before = await page.getByTestId("fan-row").count();
   // Cancel clears the draft: nothing comes back after a reload, and the next form is empty.
   await openAdd(page);
   await page.getByTestId("fan-add-email").fill(`never-${uniq()}@example.com`);
   await page.getByTestId("fan-add-cancel").click();
   await expect(page.getByTestId("fan-add-form")).toHaveCount(0);
   await page.reload();
-  await expect(page.getByTestId("page-title")).toHaveText("Fan Page");
+  await expect(page.getByTestId("fan-list")).toBeVisible();
   await expect(page.getByTestId("fan-add-form")).toHaveCount(0);
   await page.getByTestId("fan-add").click();
   await expect(page.getByTestId("fan-add-email")).toHaveValue("");
@@ -84,7 +91,7 @@ test("admin adds a fan with Add (Cancel clears the draft), edits the first name 
   await expect(row).toBeVisible();
   await expect(row.getByTestId("fan-cities")).toHaveText("Salida, CO");
   await expect(row).toContainText("Paper");
-  await expect(page.getByTestId("fans-total")).toHaveText(String(before + 1));
+  await expect(page.getByTestId("fan-row")).toHaveCount(before + 1);
   // autosave the name
   await row.getByTestId("fan-first-name").fill("Pat");
   await expect(row.getByTestId("save-status")).toHaveAttribute("data-state", "saved");
@@ -108,7 +115,7 @@ test("Export new fans: Copy and Download give the CSV; Mark as sent empties it",
   const admin = await as(browser, "rudy");
   const page = admin.page;
   await admin.ctx.grantPermissions(["clipboard-read", "clipboard-write"]);
-  await openFans(page);
+  await openList(page);
   await addFan(page, { email, firstName: "Expo" });
   await page.getByTestId("fan-export-open").click();
   const csv = page.getByTestId("fan-export-csv");
@@ -126,7 +133,7 @@ test("Export new fans: Copy and Download give the CSV; Mark as sent empties it",
   await expect(page.getByTestId("fan-export-empty")).toBeVisible();
   await page.getByTestId("fan-export-done").click();
   await expect(rowOf(page, email).getByTestId("fan-sent")).not.toHaveText("Not yet");
-  await expect(page.getByTestId("fans-not-sent")).toHaveText("0");
+  await expect(page.getByTestId("fan-export-open")).toHaveText("Export new fans · 0");
   // The nav test and the banner test need some unsent fans again.
   await addFan(page, { email: `after-${uniq()}@example.com` });
   await addFan(page, { email: `after-${uniq()}@example.com` });
@@ -145,18 +152,20 @@ test("member sees counts but no email, and no admin buttons", async ({ browser }
   await expect(page.getByTestId("fan-add")).toHaveCount(0);
   await expect(page.getByTestId("fan-export-open")).toHaveCount(0);
   await expect(page.locator("body")).not.toContainText("@example.com");
+  await expect(page.locator('[data-testid$="-emailList"]')).toHaveCount(0);
+  await page.goto(A("/email-list"));
+  await expect(page.getByTestId("email-list")).toContainText("Only the band's admins");
+  await expect(page.locator("body")).not.toContainText("@example.com");
   await hugo.close();
 });
 
-test("the Fans nav item and its badge show for admins; the item is gone when the module is off", async ({ page }) => {
+test("Email list is in the main menu after Booking, with a badge of people not sent yet; it and the Fan Page go when the module is off", async ({ page }) => {
   await signInAs(page, "rudy");
   await page.goto(A("/calendar"));
-  const item = page.locator('[data-testid="nav-fans"]:visible');
-  // Fans sits last, so on a narrow bar it can be inside More
-  if (!(await item.count())) await page.getByTestId("more-toggle").click();
+  const item = page.getByTestId("topbar").getByTestId("tab-emailList");
   await expect(item).toBeVisible();
-  await expect(item.getByTestId("nav-fans-badge")).toBeVisible(); // Bo, Cy and Dee haven't been sent
-  const badge = Number(await item.getByTestId("nav-fans-badge").textContent());
+  await expect(item.getByTestId("nav-email-badge")).toBeVisible(); // Bo, Cy and Dee haven't been sent
+  const badge = Number(await item.getByTestId("nav-email-badge").textContent());
   expect(badge).toBeGreaterThanOrEqual(3);
 
   const setFans = async (on: boolean) => {
@@ -176,7 +185,10 @@ test("the Fans nav item and its badge show for admins; the item is gone when the
     await page.getByTestId("more-toggle").click();
     await expect(page.getByTestId("nav-fans")).toHaveCount(0);
     await page.keyboard.press("Escape");
-    await page.goto(A("/fans"));
+    await expect(item).toHaveCount(0);
+    await page.goto(A("/email-list"));
+    await expect(page.getByTestId("email-list-off")).toBeVisible();
+    await page.goto(A("/fans?tab=fans"));
     await expect(page.getByTestId("fans-off")).toBeVisible();
   } finally {
     await setFans(true);
@@ -190,11 +202,11 @@ test("the Fans nav item and its badge show for admins; the item is gone when the
   await expect(back).toBeVisible();
 });
 
-test("a show with new fans shows the banner; members see the count, admins the Export link", async ({ browser }) => {
+test("a show with new fans shows the banner; members see the count, admins the link to the list", async ({ browser }) => {
   const email = `banner-${uniq()}@example.com`;
   const admin = await as(browser, "rudy");
   const page = admin.page;
-  await openFans(page);
+  await openList(page);
   await openAdd(page);
   await page.getByTestId("fan-add-email").fill(email);
   await page.getByTestId("fan-add-show").selectOption({ label: "Creamery Arts Center · Sat, Oct 10" });

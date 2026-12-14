@@ -8,7 +8,6 @@
  * ever one of the site's own hosts.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { z } from "zod";
 import { firestore } from "../admin";
 import { AppError } from "../errors";
@@ -19,7 +18,8 @@ import { bookingMailOf } from "../google/band";
 import { getGrant } from "../google/grants";
 import { gmailClient } from "../integrations/gmail";
 import { hostingClient } from "../integrations/hosting";
-import { clientIp, ipKey, USAGE } from "../usage";
+import { clientIp, ipKey } from "../usage";
+import { bump, dayId, KIT_SIGNUPS_DAY } from "../formCounts";
 import { citiesFor, upsertFan } from "../fans";
 import { getKit } from "../kit/connection";
 import { PUBLIC_SITE, sendFanToKit } from "../kit/signup";
@@ -32,12 +32,12 @@ import type { SiteMessage } from "@/schema/sites";
 /**
  * ip*: tries per visitor address, per artist and form. emailsDay: contact emails sent per artist a day; past it messages are
  * stored and not emailed. kitDay: signups passed to Kit per artist a day; past it they are saved to Fans and wait for
- * "Send to Kit again". storedDay: the ceiling on what one artist's forms may store in a day (a flood guard, far above real use);
+ * "Put them on the list". storedDay: the ceiling on what one artist's forms may store in a day (a flood guard, far above real use);
  * past it the visitor is told it did not go through (a contact message is still kept).
  */
 export const LIMITS = {
   contactIpHour: 5, contactIpDay: 20, signupIpHour: 30, signupIpDay: 100,
-  emailsDay: 30, kitDay: 200, storedDay: 2000, links: 3,
+  emailsDay: 30, kitDay: KIT_SIGNUPS_DAY, storedDay: 2000, links: 3,
   /** How long one Gmail send may take before the message is marked not emailed. */
   sendTimeoutMs: 10_000,
 };
@@ -118,16 +118,6 @@ async function open(artistId: string, v: Visitor): Promise<Opened> {
 
 const resultFor = (o: Opened, page: string): FormResult => ({ artistName: o.name, home: o.hosts.home, redirect: o.origin ? `${o.origin}/${page}` : null });
 
-/** Add one to a counter doc's field and answer the new value. Counters expire (TTL on usage.expiresAt). */
-async function bump(id: string, field: string, now: Date): Promise<number> {
-  const ref = firestore().collection(USAGE).doc(id);
-  return firestore().runTransaction(async (tx) => {
-    const n = Number(((await tx.get(ref)).data() ?? {})[field] ?? 0) + 1;
-    tx.set(ref, { [field]: FieldValue.increment(1), updatedAt: Timestamp.fromDate(now), expiresAt: Timestamp.fromMillis(now.getTime() + 2 * 86_400_000) }, { merge: true });
-    return n;
-  });
-}
-
 const SLOW_DOWN = "Too many tries from your connection. Try again later.";
 /**
  * The per-visitor limit, before anything else is read: one small counter doc per artist, address (hashed) and hour or day, so
@@ -142,7 +132,6 @@ async function checkIp(artistId: string, form: "contact" | "signup" | "confirm",
   if ((await bump(`siteFormIp_${artistId}_${k}_${iso.slice(0, 13)}`, form, now)) > hour) throw new AppError("limit_reached", SLOW_DOWN, 429);
   if ((await bump(`siteFormIp_${artistId}_${k}_${iso.slice(0, 10)}`, form, now)) > day) throw new AppError("limit_reached", SLOW_DOWN, 429);
 }
-const dayId = (artistId: string, now: Date) => `siteForms_${artistId}_${now.toISOString().slice(0, 10)}`;
 const FULL = "This form has had too much sent to it today, so that didn’t go through. Please try again tomorrow.";
 const validId = (artistId: string) => { if (!/^[A-Za-z0-9_-]{1,100}$/.test(artistId)) throw new AppError("not_found", "Not found", 404); };
 
@@ -321,7 +310,7 @@ export async function subscribe(artistId: string, fields: Record<string, string>
     artistId, email: b.email, cities: await citiesFor(writer, undefined), showIds: [], source: "list",
     consent: { text: consentText(o.name), at: now.toISOString(), page },
   });
-  // Past the day's Kit allowance the fan is kept and waits for "Send to Kit again" (fans.retryKit); the address is never dropped.
+  // Past the day's Kit allowance the fan is kept and waits for "Put them on the list" (fans.retryKit); the address is never dropped.
   if (n <= LIMITS.kitDay) await sendFanToKit(writer, id, page);
   return done;
 }

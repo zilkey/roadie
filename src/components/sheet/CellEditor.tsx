@@ -9,7 +9,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
  */
 export type EditorSpec =
   | { kind: "text" }
-  | { kind: "pick"; options: readonly (readonly [string, string])[] }
+  /** `free`: something not in the list can be typed too (the Email list's columns, whose choices are just what's been used so far). */
+  | { kind: "pick"; options: readonly (readonly [string, string])[]; free?: boolean }
   | { kind: "date" }
   | { kind: "dates" };
 export type EditValue = string | string[] | null;
@@ -43,9 +44,10 @@ export function CellEditor({ spec, start, fresh, anchor, label, parseDate, today
 
   // Pick list: the typed text filters the options; arrows move the active one.
   const opts = spec.kind === "pick" ? spec.options : [];
+  const free = spec.kind === "pick" && !!spec.free;
   // Pick lists and date lists open on an empty box (the typed key when opened by typing); text and dates on the value.
   const [text, setText] = useState(() => (spec.kind === "pick" || spec.kind === "dates" ? (fresh ? String(start) : "") : String(start)));
-  const shown = useMemo(() => { const t = text.trim().toLowerCase(); return t ? opts.filter(([, l]) => l.toLowerCase().includes(t)) : opts; }, [opts, text]);
+  const shown = useMemo(() => { const t = text.trim().toLowerCase(); return t ? opts.filter(([, l]) => (free ? l.toLowerCase().startsWith(t) : l.toLowerCase().includes(t))) : opts; }, [opts, text, free]);
   const [active, setActive] = useState(() => Math.max(0, spec.kind === "pick" && !fresh ? opts.findIndex(([k]) => k === start) : 0));
   useEffect(() => { if (spec.kind === "pick" && text) setActive(0); }, [text, spec.kind]);
   const [days, setDays] = useState<string[]>(() => (spec.kind === "dates" && Array.isArray(start) ? start : []));
@@ -56,7 +58,7 @@ export function CellEditor({ spec, start, fresh, anchor, label, parseDate, today
   /** What saving now would save; undefined when the text can't be read (the editor stays open and says so). */
   const valueNow = (): EditValue | undefined => {
     if (spec.kind === "text") return text;
-    if (spec.kind === "pick") return shown[active]?.[0] ?? (text.trim() ? undefined : String(start));
+    if (spec.kind === "pick") return shown[active]?.[0] ?? (text.trim() ? (free ? text : undefined) : String(start));
     if (spec.kind === "date") { const d = parseDate(text); if (d === undefined) setBad("Can't read that date. Try Dec 2, 12/2, fri or +1w."); return d; }
     const extra = text.trim() ? splitDates(text).map(parseDate) : [];
     if (extra.some((d) => d === undefined)) { setBad("Can't read one of those dates."); return undefined; }
@@ -98,14 +100,14 @@ export function CellEditor({ spec, start, fresh, anchor, label, parseDate, today
     <div ref={box} className="sheet-editor" style={pos} role="dialog" aria-label={`Edit ${label}`} data-testid="cell-editor" onKeyDown={onKey}>
       <div className="sheet-editor-head"><b>{label}</b></div>
       {spec.kind === "pick" ? (<>
-        <input ref={input} className="input" value={text} onChange={(e) => setText(e.target.value)} placeholder="Type to filter" aria-label={`Filter ${label}`}
+        <input ref={input} className="input" value={text} onChange={(e) => setText(e.target.value)} placeholder={free ? "Pick one, or type" : "Type to filter"} aria-label={`Filter ${label}`}
           role="combobox" aria-expanded aria-controls={listId} aria-activedescendant={shown[active] ? `${listId}-${active}` : undefined} data-testid="cell-editor-input" />
         <ul className="sheet-picks" role="listbox" id={listId} aria-label={label}>
           {shown.map(([k, l], i) => (
             <li key={k || "none"} id={`${listId}-${i}`} role="option" aria-selected={i === active} className={i === active ? "on" : undefined}
               onPointerDown={(e) => { e.preventDefault(); finish(k, "down"); }} data-testid={`cell-option-${k || "none"}`}>{l}</li>
           ))}
-          {!shown.length && <li className="s" aria-disabled>Nothing matches</li>}
+          {!shown.length && <li className="s" aria-disabled>{free ? <>Enter saves “{text.trim()}”</> : "Nothing matches"}</li>}
         </ul>
       </>) : spec.kind === "dates" ? (<>
         <div className="flex flex-wrap gap-1">

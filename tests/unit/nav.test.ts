@@ -6,11 +6,11 @@ import { DEFAULT_HIDDEN, DEFAULT_SECTION_ORDER, defaultHidden, SECTION_IDS, norm
 const keys = (items: { key: string }[]) => items.map((n) => n.key);
 const label = (items: { key: string; label: string }[], key: string) => items.find((n) => n.key === key)?.label;
 
-test("admin gets Calendar then all fifteen sections in the default order, with Money (Fans and Website when the artist has them on)", () => {
+test("admin gets Calendar then all sixteen sections in the default order, with Money (Fans, Email list and Website when the artist has them on)", () => {
   const nav = navFor("admin", [...DEFAULT_SECTION_ORDER], { fans: true, sites: true });
   assert.deepEqual(keys(nav), ["calendar", ...SECTION_IDS]);
-  assert.equal(SECTION_IDS.length, 15);
-  assert.deepEqual(keys(navFor("admin", [...DEFAULT_SECTION_ORDER])), ["calendar", ...SECTION_IDS.filter((s) => s !== "fans" && s !== "website")]);
+  assert.equal(SECTION_IDS.length, 16);
+  assert.deepEqual(keys(navFor("admin", [...DEFAULT_SECTION_ORDER])), ["calendar", ...SECTION_IDS.filter((s) => s !== "fans" && s !== "emailList" && s !== "website")]);
   assert.equal(label(nav, "money"), "Money");
 });
 
@@ -35,7 +35,7 @@ test("members see Fans (counts only) when it is on", () => {
 
 test("a custom order is respected; sections it leaves out are appended", () => {
   const order = normalizeOrder(["money", "songs"]);
-  assert.deepEqual(order, ["money", "songs", "shows", "booking", "contacts", "templates", "tours", "releases", "setlists", "rehearsals", "stagePlots", "fans", "posts", "todos", "website"]);
+  assert.deepEqual(order, ["money", "songs", "shows", "booking", "emailList", "contacts", "templates", "tours", "releases", "setlists", "rehearsals", "stagePlots", "fans", "posts", "todos", "website"]);
   assert.deepEqual(keys(navFor("admin", order, { fans: true, sites: true })), ["calendar", ...order]);
   assert.deepEqual(keys(navFor("member", order)), ["calendar", "money", "songs", "shows", "tours", "setlists", "rehearsals", "stagePlots"]);
 });
@@ -54,4 +54,15 @@ test("Website is for admins of an artist with sites on, and starts in More", () 
   assert.ok(!keys(navFor("admin", [...DEFAULT_SECTION_ORDER])).includes("website"));
   assert.ok(!keys(navFor("member", [...DEFAULT_SECTION_ORDER], { sites: true })).includes("website"));
   assert.ok(defaultHidden("admin").includes("website"));
+});
+
+test("Email list is for admins of an artist with fans on, right after Booking, in the main bar", () => {
+  const admin = keys(navFor("admin", [...DEFAULT_SECTION_ORDER], { fans: true }));
+  assert.deepEqual(admin.slice(0, 4), ["calendar", "shows", "booking", "emailList"]);
+  assert.ok(!defaultHidden("admin").includes("emailList"));
+  assert.ok(!keys(navFor("admin", [...DEFAULT_SECTION_ORDER])).includes("emailList"));
+  assert.ok(!keys(navFor("member", [...DEFAULT_SECTION_ORDER], { fans: true })).includes("emailList"));
+  // an order saved before it existed gets it after Booking, not at the end; a saved place is kept
+  assert.deepEqual(normalizeOrder(["booking", "songs", "fans"]).slice(0, 4), ["booking", "emailList", "songs", "fans"]);
+  assert.deepEqual(normalizeOrder(["booking", "songs", "emailList"]).slice(0, 3), ["booking", "songs", "emailList"]);
 });

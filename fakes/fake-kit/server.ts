@@ -5,18 +5,28 @@ import { defineFake, esc, HttpError, runIfMain, type FakeReq, type Route } from 
  * Kit's API v4, as much of it as Roadie calls. Any key starting "kit_" is accepted; one account with one form. `POST /__fail`
  * {path, status} makes matching calls fail until {} clears it; `POST /__forms` {forms} replaces the forms.
  * `POST /__revoke` {key} makes Kit refuse that key; `POST /__state` {email, state} sets a subscriber's state.
+ * `POST /__subscribers` {subscribers: [{email, first_name?, state?, fields?}]} adds people as Kit's own importer would.
  * `POST /__event` {type, email, created?} delivers a signed event to every registered webhook, as Kit would.
  */
-interface Sub { id: number; email_address: string; first_name: string | null; state: string; forms: number[] }
+interface Sub { id: number; email_address: string; first_name: string | null; state: string; forms: number[]; created_at: string; fields: Record<string, string | null> }
 interface State {
   subscribers: Sub[]; forms: { id: number; name: string; archived: boolean }[];
   webhooks: { id: number; name: string; url: string; events: string[]; secret: string }[];
+  custom_fields: { id: number; name: string; key: string; label: string }[];
   fail: { path: string; status: number } | null; next: number;
   /** Keys Kit no longer accepts (`POST /__revoke` {key}). */
   revoked: string[];
 }
 
-const initial = (): State => ({ subscribers: [], forms: [{ id: 501, name: "Website signup", archived: false }], webhooks: [], fail: null, next: 1, revoked: [] });
+const keyOf = (label: string) => label.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+const field = (id: number, label: string) => ({ id, name: `ck_field_${id}_${keyOf(label)}`, key: keyOf(label), label });
+/** A subscriber as Kit returns it: every custom field, null when empty. */
+const view = (s: State, { fields, ...x }: Sub) => ({ ...x, fields: Object.fromEntries(s.custom_fields.map((f) => [f.key, fields?.[f.key] ?? null])) });
+/** Keys Kit doesn't know are ignored. */
+const known = (s: State, fields: Record<string, string | null> | undefined) => Object.fromEntries(Object.entries(fields ?? {}).filter(([k]) => s.custom_fields.some((f) => f.key === k)));
+
+const initial = (): State => ({ subscribers: [], forms: [{ id: 501, name: "Website signup", archived: false }], webhooks: [],
+  custom_fields: [[33, "Notes"], [32, "Zip"], [31, "Last name"]].map(([id, label]) => field(Number(id), String(label))), fail: null, next: 1, revoked: [] });
 
 /** Every v4 call: the key (checked by the header being sent, see below) and the injected failure. */
 const v4 = (h: (req: FakeReq, s: State) => unknown) => (req: FakeReq, s: State) => {
@@ -33,13 +43,41 @@ const routes: Route<State>[] = [
     if (!email.includes("@")) throw new HttpError(422, "Email address is invalid");
     let sub = s.subscribers.find((x) => x.email_address === email);
     const created = !sub;
-    if (!sub) { sub = { id: s.next++, email_address: email, first_name: body.first_name ?? null, state: body.state ?? "active", forms: [] }; s.subscribers.push(sub); }
+    if (!sub) { sub = { id: s.next++, email_address: email, first_name: body.first_name ?? null, state: body.state ?? "active", forms: [], created_at: new Date().toISOString(), fields: known(s, body.fields) }; s.subscribers.push(sub); }
     else if (body.first_name) sub.first_name = body.first_name;
-    return { status: created ? 201 : 200, json: { subscriber: sub } };
+    return { status: created ? 201 : 200, json: { subscriber: view(s, sub) } };
   })],
   ["GET", "/v4/subscribers", v4(({ query }, s) => {
     const email = String(query.get("email_address") ?? "").toLowerCase();
-    return { subscribers: s.subscribers.filter((x) => (!email || x.email_address === email) && (query.get("status") === "all" || x.state === (query.get("status") ?? "active"))) };
+    const all = s.subscribers.filter((x) => (!email || x.email_address === email) && (query.get("status") === "all" || x.state === (query.get("status") ?? "active")));
+    const from = Number(query.get("after") ?? 0), to = from + Number(query.get("per_page") ?? 500);
+    return { subscribers: all.slice(from, to).map((x) => view(s, x)), pagination: { has_next_page: to < all.length, end_cursor: String(to) } };
+  })],
+  ["GET", "/v4/subscribers/:id", v4(({ params }, s) => {
+    const sub = s.subscribers.find((x) => x.id === Number(params.id));
+    if (!sub) throw new HttpError(404, "Not found");
+    return { subscriber: view(s, sub) };
+  })],
+  ["PUT", "/v4/subscribers/:id", v4(({ params, body }, s) => {
+    const sub = s.subscribers.find((x) => x.id === Number(params.id));
+    if (!sub) throw new HttpError(404, "Not found");
+    const email = String(body.email_address ?? "").toLowerCase();
+    if (!email.includes("@")) throw new HttpError(422, "Email address is invalid");
+    if (s.subscribers.some((x) => x !== sub && x.email_address === email)) throw new HttpError(422, "Email address has already been taken");
+    sub.email_address = email;
+    if (body.first_name !== undefined) sub.first_name = body.first_name;
+    sub.fields = { ...sub.fields, ...known(s, body.fields) };
+    return { subscriber: view(s, sub) };
+  })],
+  ["GET", "/v4/custom_fields", v4((_r, s) => ({ custom_fields: s.custom_fields }))],
+  ["POST", "/v4/custom_fields", v4(({ body }, s) => {
+    const label = String(body.label ?? "").trim();
+    if (!label) throw new HttpError(422, "Label can't be blank");
+    const had = s.custom_fields.find((f) => f.label === label);
+    if (had) return { status: 200, json: { custom_field: had } };
+    const f = field(100 + s.next++, label);
+    s.custom_fields.unshift(f);
+    return { status: 201, json: { custom_field: f } };
   })],
   ["POST", "/v4/subscribers/:id/unsubscribe", v4(({ params }, s) => {
     const sub = s.subscribers.find((x) => x.id === Number(params.id));
@@ -70,6 +108,10 @@ const routes: Route<State>[] = [
   ["POST", "/__fail", ({ body }, s) => { s.fail = body.path ? { path: body.path, status: Number(body.status ?? 500) } : null; return {}; }],
   ["POST", "/__revoke", ({ body }, s) => { s.revoked = [...(s.revoked ?? []), String(body.key)]; return {}; }],
   ["POST", "/__state", ({ body }, s) => { const sub = s.subscribers.find((x) => x.email_address === String(body.email).toLowerCase()); if (sub) sub.state = String(body.state); return {}; }],
+  ["POST", "/__subscribers", ({ body }, s) => {
+    for (const x of body.subscribers) s.subscribers.push({ id: s.next++, email_address: x.email, first_name: x.first_name ?? null, state: x.state ?? "active", forms: [], created_at: new Date().toISOString(), fields: x.fields ?? {} });
+    return {};
+  }],
   ["POST", "/__forms", ({ body }, s) => { s.forms = body.forms; return {}; }],
   ["POST", "/__event", async ({ body }, s) => {
     const sub = s.subscribers.find((x) => x.email_address === String(body.email).toLowerCase());

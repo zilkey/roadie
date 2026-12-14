@@ -22,7 +22,7 @@ function Icon({ d, size = 22 }: { d: string; size?: number }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={d} /></svg>;
 }
 
-/** The Fans item's count of fans not yet sent to the email provider; nothing at 0. */
+/** The Email list item's count of people not yet with the email provider; nothing at 0. */
 function Badge({ n, testid }: { n?: number; testid: string }) {
   return n ? <span className="ml-1.5 inline-grid min-w-5 place-items-center rounded-full bg-[var(--accent)] px-1.5 text-xs font-bold leading-5 text-[var(--on-accent)]" data-testid={testid} aria-label={`${n} not sent yet`}>{n}</span> : null;
 }
@@ -111,7 +111,7 @@ function MoreItems({ items, testidPrefix = "more" }: { items: NavItem[]; testidP
   return (
     <>
       {items.map((n) => (
-        <Link key={n.key} href={n.href} role="menuitem" data-testid={n.key === "fans" && testidPrefix === "more" ? "nav-fans" : `${testidPrefix}-${n.key}`} aria-current={on(n.href) ? "page" : undefined} className={`menu-item${on(n.href) ? " bg-accent-soft text-accent" : ""}`}><Icon d={n.icon} size={20} />{n.label}<Badge n={n.badge} testid={n.key === "fans" && testidPrefix === "more" ? "nav-fans-badge" : `${testidPrefix}-fans-badge`} /></Link>
+        <Link key={n.key} href={n.href} role="menuitem" data-testid={n.key === "fans" && testidPrefix === "more" ? "nav-fans" : `${testidPrefix}-${n.key}`} aria-current={on(n.href) ? "page" : undefined} className={`menu-item${on(n.href) ? " bg-accent-soft text-accent" : ""}`}><Icon d={n.icon} size={20} />{n.label}<Badge n={n.badge} testid={n.key === "fans" && testidPrefix === "more" ? "nav-email-badge" : `${testidPrefix}-fans-badge`} /></Link>
       ))}
     </>
   );
@@ -177,7 +177,7 @@ function ShellFrame({ children }: { children: React.ReactNode }) {
   const fansOn = useFansOn();
   const sitesOn = !!artist.doc?.features?.sites;
   const fansBadge = useFansBadge();
-  const all = navFor(profile.role, order, { fans: fansOn, sites: sitesOn }).map((n) => (n.key === "fans" ? { ...n, badge: fansBadge } : n));
+  const all = navFor(profile.role, order, { fans: fansOn, sites: sitesOn }).map((n) => (n.key === "emailList" ? { ...n, badge: fansBadge } : n));
   const away = (n: NavItem) => isSectionId(n.key) && hidden.includes(n.key);
   const shown = all.filter((n) => !away(n));
   const switchedOff = all.filter(away);
@@ -217,15 +217,15 @@ function ShellFrame({ children }: { children: React.ReactNode }) {
   const title = current?.label ?? ADMIN_LINKS.find((l) => on(l.href))?.label ?? (on("/me") ? "Your profile" : artist.name);
   const edit = () => { setSheet(false); setEditing(true); };
   const switchTo = profile.artists.length > 1 ? ARTISTS_PATH : undefined;
-  // Calendar, tours, songs, the shows list, the Booking lists, email templates, Social Media and To Dos use the full width, and so does a show's page (its checklists are a column on the right edge) and a money project's page (its spreadsheets);
+  // Calendar, tours, songs, the shows list, the Booking lists, the Email list, email templates, Social Media and To Dos use the full width, and so does a show's page (its checklists are a column on the right edge) and a money project's page (its spreadsheets);
   // every other page (other detail pages too) keeps the 1240px column.
   const showPage = path.startsWith(full("/shows/")) && !path.startsWith(full("/shows/new")) && path.split("/").length === full("/shows/x").split("/").length;
   const projectPage = path.startsWith(full("/money/projects/")) && path.split("/").length === full("/money/projects/x").split("/").length;
-  const wide = showPage || projectPage || ["/calendar", "/tours", "/songs", "/shows", "/booking", "/booking/campaigns", "/booking/campaigns/ongoing", "/booking/venues", "/booking/festivals", "/booking/promoters", "/booking/calendars", "/booking/acts", "/booking/templates", "/contacts", "/posts", "/posts/photos", "/todos"].some((p) => path === full(p)) || path.startsWith(full("/booking/campaigns/"));
+  const wide = showPage || projectPage || ["/calendar", "/tours", "/songs", "/shows", "/booking", "/booking/campaigns", "/booking/campaigns/ongoing", "/booking/venues", "/booking/festivals", "/booking/promoters", "/booking/calendars", "/booking/acts", "/booking/templates", "/contacts", "/email-list", "/posts", "/posts/photos", "/todos"].some((p) => path === full(p)) || path.startsWith(full("/booking/campaigns/"));
 
   const barLink = (n: NavItem, testid?: string) => (
     <Link key={n.key} href={n.href} data-testid={testid} aria-current={on(n.href) ? "page" : undefined}
-      className={`${NAV_LINK} ${on(n.href) ? "bg-accent-soft font-bold text-accent" : "font-semibold text-nav hover:bg-divider"}`}>{n.label}<Badge n={n.badge} testid="nav-fans-badge" /></Link>
+      className={`${NAV_LINK} ${on(n.href) ? "bg-accent-soft font-bold text-accent" : "font-semibold text-nav hover:bg-divider"}`}>{n.label}<Badge n={n.badge} testid="nav-email-badge" /></Link>
   );
   const switcher = (
     <>
@@ -294,7 +294,7 @@ function ShellFrame({ children }: { children: React.ReactNode }) {
           {phoneTabs.map((n) => (
             <Link key={n.key} href={n.href} data-testid={`mtab-${n.key}`} aria-current={on(n.href) ? "page" : undefined}
               className={`flex flex-col items-center justify-center gap-0.5 text-xs font-semibold no-underline ${on(n.href) ? "text-accent" : "text-muted"}`}>
-              <span className="relative"><Icon d={n.icon} />{n.badge ? <span className="absolute -right-2 -top-1 grid min-w-4 place-items-center rounded-full bg-[var(--accent)] px-1 text-[0.625rem] font-bold leading-4 text-[var(--on-accent)]" data-testid="mtab-fans-badge">{n.badge}</span> : null}</span>{n.label}
+              <span className="relative"><Icon d={n.icon} />{n.badge ? <span className="absolute -right-2 -top-1 grid min-w-4 place-items-center rounded-full bg-[var(--accent)] px-1 text-[0.625rem] font-bold leading-4 text-[var(--on-accent)]" data-testid="mtab-email-badge">{n.badge}</span> : null}</span>{n.label}
             </Link>
           ))}
           <button type="button" data-testid="mtab-more" aria-expanded={sheet} onClick={() => setSheet(!sheet)}

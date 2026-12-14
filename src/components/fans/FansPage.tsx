@@ -1,12 +1,6 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "next/navigation";
-import { useArtist, useArtistRouter as useRouter } from "@/lib/artist";
-import { announceFansChanged, useFanCounts, useFanList, useFansOn } from "@/lib/fans-client";
-import { ErrorBox, useCommand } from "@/components/ui";
-import { AddFan } from "./AddFan";
-import { ExportDialog } from "./ExportDialog";
-import { FanList } from "./FanList";
+import { useArtist } from "@/lib/artist";
+import { useFanCounts, useFansOn } from "@/lib/fans-client";
 
 function Tile({ label, value, testid, note }: { label: string; value: number | string; testid: string; note?: string }) {
   return (
@@ -35,26 +29,12 @@ function Bars({ rows, testid, empty }: { rows: { key: string; label: string; cou
   );
 }
 
-/** The Fan Page's Fans tab (story 31): counts for everyone in the band; for admins also the list, "Add a fan" and "Export new fans". */
+/** The Fan Page's Signups tab (story 31): where the people who signed up through Roadie came from, counts only, for everyone in the band. The people are on the Email list page. */
 export function FansTab() {
   const artist = useArtist();
   const admin = artist.role === "admin";
   const on = useFansOn();
-  const router = useRouter();
-  const sp = useSearchParams();
   const counts = useFanCounts();
-  const fans = useFanList(admin);
-  const [adding, setAdding] = useState(false);
-  const openAdd = useCallback(() => setAdding(true), []);
-  const [exporting, setExporting] = useState(false);
-  const retry = useCommand();
-  const failed = fans?.filter((f) => f.kit?.error || f.kitWaiting).length ?? 0;
-  async function retryKit() { await retry.call("fans.retryKit", {}); announceFansChanged(); }
-  // The show page's banner links here with ?export=1.
-  useEffect(() => { if (admin && sp.get("export") === "1") setExporting(true); }, [admin, sp]);
-  const closeExport = () => { setExporting(false); if (sp.get("export")) router.replace("/fans?tab=fans"); };
-
-  const showLabels = useMemo(() => new Map((counts?.byShow ?? []).map((s) => [s.showId, s.label])), [counts]);
   if (!artist.doc) return null;
   if (!on) {
     return (
@@ -67,27 +47,13 @@ export function FansTab() {
   const perShow = counts?.byShow.length ? Math.round((counts.byShow.reduce((n, s) => n + s.count, 0) / counts.byShow.length) * 10) / 10 : 0;
   return (
     <div className="grid gap-5" data-testid="fans-page">
-      {admin ? (
-        <div className="flex flex-wrap gap-2">
-          <button type="button" className="btn outline" onClick={() => setAdding((a) => !a)} data-testid="fan-add">+ New fan</button>
-          <button type="button" className="btn acc" onClick={() => setExporting(true)} data-testid="fan-export-open">Export new fans{counts ? ` · ${counts.notSent}` : ""}</button>
-        </div>
-      ) : <p className="s">Counts only. Admins see the addresses.</p>}
-      {admin && failed > 0 && (
-        <div className="card" data-testid="fans-kit-failed">
-          <span>{failed} {failed === 1 ? "signup isn’t" : "signups aren’t"} in Kit. Each row below says why.</span>
-          <div><button type="button" className="btn outline sm" disabled={retry.busy} onClick={() => void retryKit()} data-testid="fans-kit-retry">Send to Kit again</button></div>
-          <ErrorBox error={retry.error} />
-        </div>
-      )}
-      {admin && <AddFan open={adding} onOpen={openAdd} onClose={() => setAdding(false)} />}
+      <p className="s">Signups through the fan page and your website.{admin ? "" : " Admins see the addresses."}</p>
       {!counts ? <span className="s">Loading…</span> : (
         <>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <Tile label="Fans" value={counts.total} testid="fans-total" />
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Tile label="Signups" value={counts.total} testid="fans-total" />
             <Tile label="Cities" value={cities.filter((c) => c.key !== "No city").length} testid="fans-cities" />
             <Tile label="Signups per show" value={perShow} testid="fans-per-show" />
-            <Tile label="Not sent yet" value={counts.notSent} testid="fans-not-sent" />
           </div>
           <section className="grid gap-2"><h2 className="text-lg font-bold">By city</h2>
             <Bars rows={cities} testid="fans-by-city" empty="No fans yet." /></section>
@@ -95,8 +61,6 @@ export function FansTab() {
             <Bars rows={counts.byShow.map((s) => ({ key: s.showId, label: s.label, count: s.count }))} testid="fans-by-show" empty="No fans have signed up at a show yet." /></section>
         </>
       )}
-      {admin && fans && <section className="grid gap-2"><h2 className="text-lg font-bold">Everyone on the list</h2><FanList fans={fans} showLabels={showLabels} /></section>}
-      {admin && <ExportDialog open={exporting} onClose={closeExport} />}
     </div>
   );
 }

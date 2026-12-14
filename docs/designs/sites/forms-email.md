@@ -90,7 +90,7 @@ the draft's `site.json`:
 "signupForm": { "action": "https://app.kit.com/forms/123/subscriptions", "emailField": "email_address", "hidden": {} }
 ```
 
-A pasted form posts straight to the provider: it works while Roadie is down, and its signups don't show in Fans.
+A pasted form posts straight to the provider: it works while Roadie is down, and its signups don't show in Roadie.
 
 **What `<roadie-signup>` renders**, first match wins:
 
@@ -98,7 +98,7 @@ A pasted form posts straight to the provider: it works while Roadie is down, and
 2. `signupForm` set → a form posting to the provider, with the provider's hosted page linked underneath.
 3. `signupUrl` set → a button linking to a hosted signup page.
 4. The artist's fan list is on (`artists.features.fans`) → a form posting to Roadie. The address goes on the fan list
-   (`fans`), which the Fans page shows and exports as a CSV (`email_address`, `first_name`) for a provider to import.
+   (`fans`), which the Email list page shows and exports as a CSV (`email_address`, `first_name`) for a provider to import.
 5. Otherwise nothing.
 
 **When connecting Kit takes effect.** If the published site's signup already posts to Roadie (case 4), at once: no publish
@@ -119,11 +119,11 @@ page.
 4. **No form chosen:** nothing is sent to Kit. The fan waits with `kit.error` "No Kit form is chosen…", and Website › Forms
    warns. There is no "None" choice.
 5. **Kit says the address is unsubscribed, bounced or complained:** it is not added again (Kit won't change that state from
-   a signup). The fan gets `kit.state` and a `kit.error` saying why, so Fans shows it. The visitor sees the same answer
+   a signup). The fan gets `kit.state` and a `kit.error` saying why, so Roadie can say why. The visitor sees the same answer
    as anyone else.
 6. **Any failure** (Kit down, rate limit, revoked key, deleted form) leaves `sentAt` unset and records `kit.error`. The
    visitor still sees success.
-7. **Send to Kit again** on the Fans page (`fans.retryKit`, 40 at a time) retries every fan with a `kit.error`, and every
+7. **Put them on the list** on the Email list page (`fans.retryKit`, 40 at a time) retries every fan with a `kit.error`, and every
    website signup that never got an answer from Kit (no `sentAt`, no state: the server stopped mid-call, or the day's Kit
    allowance ran out). A repeat signup retries too, and the CSV export includes the ones Kit doesn't have.
 
@@ -150,7 +150,29 @@ answer never depends on what Kit knows about the address, so the form can't be u
 address, marked unsubscribed; for a "forget me" request, delete it in Kit by hand as well. If Kit can't be reached, the
 fan is still removed from Roadie and the answer says Kit still has the address.
 
-The show signup page (`/f/{slug}`) and paper sheets don't go to Kit on their own; the CSV export covers them.
+**The fan page** (`/f/{slug}`) sends its signups to Kit the same way (the confirming form, the day's allowance, the retry), and
+then says "Check your email". A fan an admin adds (`fans.add`, from Roadie's chat or MCP) goes on the Kit list as `active`, with
+no confirmation email. Fans who signed up before Kit was connected wait for **Put them on the list**. The zip a fan typed is sent
+too when the account has a custom field with the key `zip`.
+
+## The Email list page
+
+`/email-list` (admins; in the menu after Booking) is the Kit account itself, as a spreadsheet: everyone in any state, the address,
+the first name and every custom field. `src/server/kit/list.ts` reads and writes Kit live and Roadie keeps no copy.
+
+- **Read** (`emailList.get`): `GET /v4/subscribers?status=all` (1,000 a page) and `GET /v4/custom_fields`, on opening the page and
+  on coming back to the tab. Search and sort happen in the browser and are never in the address.
+- **Add** (`emailList.add`): looks the address up first. Someone Kit has in any state is left exactly as they are. Anyone else is
+  created `active`: an admin typing someone in is the consent, so no confirmation email goes out.
+- **Edit** (`emailList.update`): `PUT /v4/subscribers/{id}` with the one thing changed. Checked against the real Kit on
+  2026-12-14, since its docs don't say: a name or field left out is kept, and `null` clears a field (`""` stores an empty string).
+- **Undo** writes the old value back. Kit edits aren't in Roadie's history.
+- **Unsubscribe** (`emailList.unsubscribe`): can't be undone from Roadie. Kit has no delete.
+- **+ New column** (`emailList.addColumn`) makes a custom field. Renaming one breaks the emails that use it and deleting one
+  deletes its values, so both stay in Kit.
+- A column with a few values used again and again (Yes / No / Maybe) offers them as choices; anything else can still be typed.
+- These commands are person only: never Roadie's chat or MCP.
+- Without Kit, the page shows the fans Roadie keeps, with + New fan and the CSV export.
 
 ## Consent
 
@@ -172,7 +194,7 @@ The show signup page (`/f/{slug}`) and paper sheets don't go to Kit on their own
 | **Confirm** | A contact message is sent only when Roadie's "Sending…" page has the visitor's browser post its token back (above). A confirm counts against the signup form's per-visitor limit. |
 | **Per visitor** | By a hash of the IP (never the IP itself; the counters expire after two days), per artist and per form. Contact: 5 an hour, 20 a day. Signup: 30 an hour, 100 a day, because a merch-table tablet or a venue's wifi is one address for many people. Past it: 429, "try again later". |
 | **Emails a day** | 30 contact emails per artist. Past it, messages are stored as `failed` ("Over 30 messages today") and the banner shows them. Resend isn't capped. |
-| **Kit a day** | 200 signups per artist are passed to Kit. Past it, the fan is still saved and waits for "Send to Kit again". |
+| **Kit a day** | 200 signups per artist are passed to Kit. Past it, the fan is still saved and waits for "Put them on the list". |
 | **Flood guard** | 2,000 a day per artist and form. Past it the visitor gets 429. A contact message past it is still stored (as `failed`, or `spam`). |
 
 - **No time trap, no CAPTCHA on the site.** Both need a script, and the sites allow none, so the script runs on Roadie's
@@ -231,8 +253,8 @@ key never reach Roadie's assistant or MCP.
 | A real message marked spam | "Message sent" | Stored as `spam`, no email, no banner | Read it in Website › Forms and answer by hand. |
 | A visitor with JavaScript off | "Sending…", then told to turn JavaScript on | Stored as `spam` (`unconfirmed`) | Read it in Website › Forms and answer by hand. |
 | A message from a domain the site doesn't know | "That didn't go through" (403) | Nothing stored | Publish live with the right `canonicalHost` in `site.json`. |
-| Kit is down, or the key was revoked | "Check your email" | The fan is saved with `kit.error` | Fix the key (Connect again), then Fans › Send to Kit again. |
-| No Kit form chosen | "You're on the list" | Fans wait with `kit.error`; Website › Forms warns | Choose a form, then Send to Kit again. |
+| Kit is down, or the key was revoked | "Check your email" | The fan is saved with `kit.error` | Fix the key (Connect again), then Email list › Put them on the list. |
+| No Kit form chosen | "You're on the list" | Fans wait with `kit.error`; Website › Forms warns | Choose a form, then Email list › Put them on the list. |
 | The Kit form's confirmation email is off | "Check your email", and no email comes | Kit holds them unconfirmed | Turn it on in Kit; Kit can resend confirmations. |
 | A returning subscriber who unsubscribed | The usual answer | The fan shows "Kit has this address as unsubscribed" | Resubscribe them in Kit if they ask. |
 | Kit's updates stop (bad signature) | | Website › Forms warns that updates are being refused | Connect Kit again. |

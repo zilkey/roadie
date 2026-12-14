@@ -8,7 +8,10 @@ export interface ToastItem {
   /** Same key replaces the earlier toast (a folded autosave keeps one toast). */
   key: string; text: string;
   /** When set, the toast shows an Undo button that undoes this run. */
-  undoRunId?: string; ms: number;
+  undoRunId?: string;
+  /** Or its own Undo, for what history can't undo (a change made in Kit). */
+  onUndo?(): void;
+  ms: number;
 }
 let items: ToastItem[] = [];
 const subs = new Set<() => void>();
@@ -45,7 +48,7 @@ function One({ t }: { t: ToastItem }) {
   return (
     <div className="toast" role="status" data-testid="toast">
       <span data-testid="toast-text">{t.text}</span>
-      {t.undoRunId && <button type="button" className="btn sm ghost" data-testid="undo-button" onClick={() => undo(t)}>Undo</button>}
+      {(t.undoRunId || t.onUndo) && <button type="button" className="btn sm ghost" data-testid="undo-button" onClick={() => { if (t.onUndo) { dismiss(t.key); t.onUndo(); } else void undo(t); }}>Undo</button>}
     </div>
   );
 }

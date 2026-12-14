@@ -21,7 +21,7 @@ const blank = { email: "", firstName: "", city: "", showId: "" };
 export function AddFan({ open, onOpen, onClose }: { open: boolean; onOpen(): void; onClose(): void }) {
   const { artistId } = useArtist();
   const { call, error, busy, setError } = useCommand();
-  const d = useDraft(draftPath.newIn("fans"), blank, { route: "/fans", title: (v) => `New fan${v.email.trim() ? ` · ${v.email.trim()}` : ""}` });
+  const d = useDraft(draftPath.newIn("fans"), blank, { route: "/email-list", title: (v) => `New fan${v.email.trim() ? ` · ${v.email.trim()}` : ""}` });
   const mutationId = useRef(newMutationId());
   const shows = useCollection<Show>("shows", { where: [["artistId", "==", artistId]] });
   const options = useMemo(

@@ -19,6 +19,10 @@ import { ARTIST_LINKS, normalizeInstagramUrl, paymentAppOf, type FanLink, type M
 import type { ShowFanPage } from "@/schema/shows";
 import { withScheme } from "@/lib/links";
 import { zoneOf } from "./zone";
+import { appUrl } from "@/lib/app-url";
+import { bump, dayId, KIT_SIGNUPS_DAY } from "./formCounts";
+import { getKit } from "./kit/connection";
+import { sendFanToKit } from "./kit/signup";
 import { publicShowName, showCity, type ShowPlaceLike } from "@/lib/shows";
 import { DEFAULT_LIST_WORDING, mergeCities, parseCity, sameCity, type CityLike } from "@/lib/fans";
 
@@ -263,9 +267,10 @@ export type SignupBody = z.infer<typeof SignupBody>;
 /**
  * The public signup. The show is never sent by the page: it is the one whose time is 1 hour ahead to 3 hours behind `now`
  * (signupShow). The fan's towns: the show's, plus the one their zip is in. Always {ok: true} for a valid request, so the answer
- * never says whether the address was already on the list.
+ * never says whether the address was already on the list. With Kit connected the fan goes into Kit too, as a website signup does:
+ * Kit emails the link to confirm, and `confirm` tells the page to say so.
  */
-export async function signup(slug: string, body: SignupBody, now: Date = new Date()): Promise<{ ok: true }> {
+export async function signup(slug: string, body: SignupBody, now: Date = new Date()): Promise<{ ok: true; confirm?: true }> {
   const artist = await listArtist(slug);
   const ctx = publicCtx(artist.id, now);
   const show = (await currentShow(ctx, now)) ?? undefined;
@@ -274,12 +279,15 @@ export async function signup(slug: string, body: SignupBody, now: Date = new Dat
     const z = await zipPlace(body.zip, mapsCharge(ctx));
     if (z && !cities.some((c) => sameCity(c, z))) cities.push(z);
   }
-  await upsertFan(ctx, {
+  const kitForm = (await getKit(artist.id))?.formId ?? null;
+  const { id } = await upsertFan(ctx, {
     artistId: artist.id, email: body.email, ...(body.name ? { firstName: body.name } : {}), ...(body.zip ? { zip: body.zip } : {}),
     cities, showIds: show ? [show.id] : [], source: "list",
     consent: { text: wordingOf(artist), at: now.toISOString(), page: body.page },
   });
-  return { ok: true };
+  if (kitForm === null) return { ok: true };
+  if ((await bump(dayId(artist.id, now), "signups", now)) <= KIT_SIGNUPS_DAY) await sendFanToKit(ctx, id, `${appUrl()}/f/${slug}`);
+  return { ok: true, confirm: true };
 }
 
 // ---------- reading and deleting (commands) ----------

@@ -11,6 +11,7 @@ import { firestore } from "@/server/admin";
 import { resetFakeHosting, fakeServe } from "@/server/integrations/hosting";
 import { createSiteDoc } from "@/server/sites/store";
 import { subscribe, LIMITS } from "@/server/sites/forms";
+import { signup, SignupBody } from "@/server/fans";
 import { USAGE } from "@/server/usage";
 import { signKit } from "@/server/kit/webhook";
 import { POST as webhook } from "@/app/api/kit-webhooks/[artistId]/route";
@@ -166,7 +167,7 @@ test("no Kit form chosen: nobody is added to Kit unconfirmed; signups wait in Ro
   assert.equal((await cmd("site.kit.connect", { apiKey: KEY })).formId, 502);
 });
 
-test("a signup whose try never finished, or that came past the day's Kit allowance, is sent by Send to Kit again", async () => {
+test("a signup whose try never finished, or that came past the day's Kit allowance, is sent by Put them on the list", async () => {
   await cmd("site.kit.connect", { apiKey: KEY });
   await firestore().collection(USAGE).doc(`siteForms_${TEST_ARTIST}_${new Date().toISOString().slice(0, 10)}`).set({ signups: LIMITS.kitDay });
   assert.ok((await subscribe(TEST_ARTIST, { email: "late@example.com" }, visitor)).redirect);
@@ -174,8 +175,7 @@ test("a signup whose try never finished, or that came past the day's Kit allowan
   const f = await fan();
   assert.deepEqual([f.email, f.sentAt, f.kit], ["late@example.com", undefined, undefined]);
   assert.equal((await cmd("fans.list", {})).fans[0].kitWaiting, true);
-  // a fan added by hand isn't a website signup: it is exported, never pushed
-  await cmd("fans.add", { email: "paper@example.com" });
+  assert.equal((await cmd("emailList.get", {})).waiting, 1);
   assert.deepEqual(await cmd("fans.retryKit", {}), { sent: 1, failed: 0, left: 0 });
   assert.deepEqual((await kit()).subscribers.map((x: any) => x.email_address), ["late@example.com"]);
   assert.deepEqual(await cmd("fans.retryKit", {}), { sent: 0, failed: 0, left: 0 });
@@ -220,7 +220,9 @@ test("removing a fan unsubscribes them in Kit, or says that Kit still has the ad
   assert.equal((await kit()).subscribers[0].state, "cancelled");
   assert.equal((await db.list(ctx, "fans")).length, 0);
 
-  await cmd("fans.add", { email: "paper@example.com" });
+  await tell("__fail", { path: "/v4/subscribers", status: 500 });
+  assert.equal((await cmd("fans.add", { email: "paper@example.com" })).kit, "failed");
+  await tell("__fail", {});
   assert.equal((await cmd("fans.remove", { id: (await fan()).id })).kit, "not_in_kit");
 
   await subscribe(TEST_ARTIST, { email: "b@example.com" }, visitor);
@@ -343,4 +345,95 @@ test("Roadie and MCP never get the Kit commands", () => {
     assert.equal(isEligible(n, "admin"), false, n);
     assert.equal(registry[n].roles.includes("mcp"), false, n);
   }
+});
+
+// ---------- the Email list page (emailList.*) ----------
+
+const people = async () => Object.fromEntries(((await cmd("emailList.get", {})).people as any[]).map((x) => [x.email, x]));
+const code = async (p: Promise<unknown>) => p.then(() => "ok", (e) => e.code as string);
+
+test("Email list: not connected says so; connected it is everyone in Kit, in any state, with the custom fields in order", async () => {
+  assert.deepEqual(await cmd("emailList.get", {}), { connected: false });
+  await cmd("site.kit.connect", { apiKey: KEY });
+  await tell("__subscribers", { subscribers: [{ email: "ann@example.com", first_name: "Ann", fields: { zip: "80302", notes: "" } }, { email: "gone@example.com", state: "cancelled" }] });
+  const l = await cmd("emailList.get", {});
+  assert.deepEqual(l.columns, [{ key: "last_name", label: "Last name" }, { key: "zip", label: "Zip" }, { key: "notes", label: "Notes" }]);
+  const p = await people();
+  assert.deepEqual([p["ann@example.com"].firstName, p["ann@example.com"].state, p["ann@example.com"].fields], ["Ann", "active", { zip: "80302" }]);
+  assert.equal(p["gone@example.com"].state, "cancelled");
+  // more than one of Kit's pages
+  await tell("__subscribers", { subscribers: Array.from({ length: 1200 }, (_, i) => ({ email: `p${i}@example.com` })) });
+  assert.equal((await cmd("emailList.get", {})).people.length, 1202);
+});
+
+test("Email list: adding subscribes at once; someone Kit already has is left alone, unsubscribed ones too", async () => {
+  await cmd("site.kit.connect", { apiKey: KEY });
+  const r = await cmd("emailList.add", { email: " New@Example.com ", firstName: "Nia", fields: { zip: "80301", notes: "" } });
+  assert.deepEqual([r.added, r.person.email, r.person.state, r.person.fields], [true, "new@example.com", "active", { zip: "80301" }]);
+  assert.deepEqual((await kit()).subscribers[0].forms, [], "no form, so no confirmation email");
+  const again = await cmd("emailList.add", { email: "new@example.com", firstName: "Other", fields: { zip: "11111" } });
+  assert.deepEqual([again.added, again.person.firstName, again.person.fields.zip], [false, "Nia", "80301"]);
+  await cmd("emailList.unsubscribe", { id: r.person.id });
+  const back = await cmd("emailList.add", { email: "new@example.com" });
+  assert.deepEqual([back.added, back.person.state], [false, "cancelled"]);
+  assert.equal((await people())["new@example.com"].state, "cancelled");
+});
+
+test("Email list: an edit changes one thing and keeps the rest; blank clears; a taken address and an unknown column are refused", async () => {
+  await cmd("site.kit.connect", { apiKey: KEY });
+  await tell("__subscribers", { subscribers: [{ email: "ann@example.com", first_name: "Ann", fields: { zip: "80302", notes: "VIP" } }, { email: "bo@example.com" }] });
+  const { id } = (await people())["ann@example.com"];
+  await cmd("emailList.update", { id, patch: { fields: { last_name: "Lee" } } });
+  await cmd("emailList.update", { id, patch: { fields: { notes: "" } } });
+  await cmd("emailList.update", { id, patch: { email: "Ann.Lee@example.com" } });
+  const ann = (await people())["ann.lee@example.com"];
+  assert.deepEqual([ann.firstName, ann.fields], ["Ann", { last_name: "Lee", zip: "80302" }]);
+  assert.equal((await kit()).subscribers[0].fields.notes, null);
+  await cmd("emailList.update", { id, patch: { firstName: "" } });
+  assert.equal((await people())["ann.lee@example.com"].firstName, "");
+  await assert.rejects(cmd("emailList.update", { id, patch: { email: "bo@example.com" } }), /already|has that address/);
+  await assert.rejects(cmd("emailList.update", { id, patch: { fields: { nope: "x" } } }), /didn't save/);
+  assert.equal(await code(cmd("emailList.update", { id: 99999, patch: { firstName: "x" } })), "not_found");
+  assert.deepEqual(await cmd("emailList.addColumn", { label: "Favorite song" }), { key: "favorite_song", label: "Favorite song" });
+  await cmd("emailList.update", { id, patch: { fields: { favorite_song: "Olive" } } });
+  assert.equal((await people())["ann.lee@example.com"].fields.favorite_song, "Olive");
+});
+
+test("Email list: Kit's trouble is said in words, and only admins get in, never the assistant or MCP", async () => {
+  await cmd("site.kit.connect", { apiKey: KEY });
+  await tell("__fail", { path: "/v4/subscribers", status: 429 });
+  assert.equal(await code(cmd("emailList.get", {})), "kit_busy");
+  await tell("__fail", { path: "/v4/subscribers", status: 500 });
+  assert.equal(await code(cmd("emailList.add", { email: "a@example.com" })), "kit_unavailable");
+  await tell("__fail", {});
+  await tell("__revoke", { key: KEY });
+  assert.equal(await code(cmd("emailList.get", {})), "kit_refused");
+  for (const n of Object.keys(registry).filter((k) => k.startsWith("emailList."))) {
+    assert.deepEqual(registry[n].roles, ["admin"], n);
+    assert.equal(isEligible(n, "admin"), false, n);
+  }
+  assert.equal(await code(cmd("emailList.get", {}, { ...ctx, role: "member" })), "forbidden");
+});
+
+test("a fan page signup goes into Kit like a website one, with the zip; someone Kit has as unsubscribed isn't waiting", async () => {
+  const body = (email: string) => SignupBody.parse({ email, name: "Fay", zip: "80302", page: "/f/ingrid-avison" });
+  assert.deepEqual(await signup("ingrid-avison", body("before@example.com")), { ok: true });
+  await cmd("site.kit.connect", { apiKey: KEY });
+  assert.equal((await cmd("emailList.get", {})).waiting, 1, "signed up before Kit was connected");
+  assert.deepEqual(await signup("ingrid-avison", body("fay@example.com")), { ok: true, confirm: true });
+  const fay = (await kit()).subscribers.find((x: any) => x.email_address === "fay@example.com");
+  assert.deepEqual([fay.first_name, fay.state, fay.forms, fay.fields.zip], ["Fay", "inactive", [501], "80302"]);
+  assert.deepEqual(await cmd("fans.retryKit", {}), { sent: 1, failed: 0, left: 0 });
+  await tell("__state", { email: "fay@example.com", state: "cancelled" });
+  await signup("ingrid-avison", body("fay@example.com"));
+  assert.equal((await cmd("emailList.get", {})).waiting, 0);
+});
+
+test("a fan added by hand goes on the Kit list, subscribed, and isn't offered for export", async () => {
+  await cmd("site.kit.connect", { apiKey: KEY });
+  const r = await cmd("fans.add", { email: "paper@example.com", firstName: "Pat" });
+  assert.deepEqual([r.created, r.kit], [true, "added"]);
+  assert.deepEqual([(await people())["paper@example.com"].state, (await people())["paper@example.com"].firstName], ["active", "Pat"]);
+  assert.equal((await cmd("fans.forExport", {})).total, 0);
+  assert.equal((await cmd("fans.add", { email: "paper@example.com" })).kit, "already_there");
 });

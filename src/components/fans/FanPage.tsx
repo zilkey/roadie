@@ -21,8 +21,8 @@ import { FansTab } from "./FansPage";
 
 /** The Fan Page's tabs, in order: [?tab= value, label, admins only]. */
 export const FAN_PAGE_TABS = [
-  ["fans", "Email List", false], ["price", "Merch Prices", true], ["money", "Money", true], ["qr", "QR code", true],
-  ["links", "Links", true], ["settings", "Settings", true],
+  ["price", "Merch Prices", true], ["money", "Money", true], ["qr", "QR code", true],
+  ["links", "Links", true], ["settings", "Settings", true], ["fans", "Signups", false],
 ] as const;
 export type FanPageTab = (typeof FAN_PAGE_TABS)[number][0];
 
@@ -150,7 +150,7 @@ async function shrinkImage(file: File): Promise<string | null> {
 /** Accent swatches offered on the Settings tab, besides any color picked by hand. */
 const SWATCHES = ["#5561e8", "#e8590c", "#d6336c", "#2f9e44", "#f0b400", "#111111"];
 
-/** The Fan Page (/fans): Email List for everyone; for admins also Merch Prices, Money (tips and show lines), QR code, links and settings of /f/{slug}. */
+/** The Fan Page (/fans): Merch Prices, Money (tips and show lines), QR code, links and settings of /f/{slug} for admins; Signups (counts) for everyone. */
 export function FanPage() {
   const ctx = useArtist();
   const artist = ctx.doc ?? undefined;
@@ -158,9 +158,9 @@ export function FanPage() {
   const router = useArtistRouter();
   const asked = useSearchParams().get("tab");
   const tabs = FAN_PAGE_TABS.filter(([, , adminOnly]) => admin || !adminOnly);
-  const tab: FanPageTab = tabs.find(([k]) => k === asked)?.[0] ?? "fans";
+  const tab: FanPageTab = tabs.find(([k]) => k === asked)?.[0] ?? tabs[0][0];
 
-  // Everything but the Fans tab is one autosaving edit of the artist.
+  // Everything but the Signups tab is one autosaving edit of the artist.
   const [items, setItems] = useState<Line[]>([]);
   const [links, setLinks] = useState<Line[]>([]);
   const [publicName, setPublicName] = useState("");
@@ -230,7 +230,7 @@ export function FanPage() {
 
   return (
     <div className="grid gap-5" data-testid="fan-page" onBlur={() => admin && void as.flush()}>
-      <PageTitle title="Fan Page" sub="The page fans open from the QR code: the email list, merch and links." actions={(
+      <PageTitle title="Fan Page" sub="The page fans open from the QR code: signup, merch and links." actions={(
         <>
           {admin && tab !== "fans" && <SaveStatus {...as.statusProps} />}
           <a className="btn outline" href={`/f/${artist.slug}`} target="_blank" rel="noopener noreferrer" data-testid="fan-page-preview">Preview fan page</a>

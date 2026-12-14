@@ -5,14 +5,14 @@ import { z } from "zod";
  * Per-user prefs, not business data: top-level `userPrefs/{uid}` = { hiddenSections: SectionId[], order: SectionId[] }, written with firebase-admin
  * directly (no history, not undoable), owner-only read by rules. A hidden section's routes still work when visited directly.
  */
-export const SECTION_IDS = ["shows", "booking", "contacts", "templates", "tours", "songs", "releases", "setlists", "rehearsals", "stagePlots", "money", "fans", "posts", "todos", "website"] as const;
+export const SECTION_IDS = ["shows", "booking", "emailList", "contacts", "templates", "tours", "songs", "releases", "setlists", "rehearsals", "stagePlots", "money", "fans", "posts", "todos", "website"] as const;
 export type SectionId = (typeof SECTION_IDS)[number];
 export const SectionIdSchema = z.enum(SECTION_IDS);
 export const isSectionId = (s: unknown): s is SectionId => (SECTION_IDS as readonly unknown[]).includes(s);
 /** A stored section id, with the old name of a renamed section mapped to its new one ("albums" became "releases"; Merch folded into the Fan Page, "fans"). */
 export const legacySectionId = (s: unknown): unknown => (s === "albums" ? "releases" : s === "merch" ? "fans" : s);
 
-export const SECTION_LABEL: Record<SectionId, string> = { booking: "Booking", contacts: "Contacts", templates: "Email templates", tours: "Tours", shows: "Shows", songs: "Songs", releases: "Releases", setlists: "Setlist Templates", rehearsals: "Rehearsals", stagePlots: "Stage plots", money: "Money", fans: "Fan Page", posts: "Social Media", todos: "To Dos", website: "Website" };
+export const SECTION_LABEL: Record<SectionId, string> = { booking: "Booking", emailList: "Email list", contacts: "Contacts", templates: "Email templates", tours: "Tours", shows: "Shows", songs: "Songs", releases: "Releases", setlists: "Setlist Templates", rehearsals: "Rehearsals", stagePlots: "Stage plots", money: "Money", fans: "Fan Page", posts: "Social Media", todos: "To Dos", website: "Website" };
 export const SectionSetInput = z.strictObject({ section: SectionIdSchema, hidden: z.boolean() });
 
 /**
@@ -43,9 +43,13 @@ export function hiddenFromPrefs(prefs: { hiddenSections?: unknown; seenSections?
 
 /** The default left-to-right order of the sections (also the order of SECTION_IDS). */
 export const DEFAULT_SECTION_ORDER: readonly SectionId[] = SECTION_IDS;
-/** A stored order made whole: unknown and repeated ids dropped, sections it doesn't mention appended in the default order. */
+/**
+ * A stored order made whole: unknown and repeated ids dropped, sections it doesn't mention appended in the default order. Email list
+ * goes right after Booking instead (its default place): at the end it would land in More for everyone who saved an order before it.
+ */
 export function normalizeOrder(v: unknown): SectionId[] {
   const seen = (Array.isArray(v) ? v : []).map(legacySectionId).filter(isSectionId).filter((s, i, a) => a.indexOf(s) === i);
+  if (!seen.includes("emailList") && seen.includes("booking")) seen.splice(seen.indexOf("booking") + 1, 0, "emailList");
   return [...seen, ...DEFAULT_SECTION_ORDER.filter((s) => !seen.includes(s))];
 }
 export const SectionOrderInput = z.strictObject({ order: z.array(SectionIdSchema).max(SECTION_IDS.length).refine((a) => new Set(a).size === a.length, "Each section once") });

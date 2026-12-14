@@ -2,7 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { A, APP, ARTIST_SLUG } from "./env";
 import { SEED, fmtLong } from "./dates";
 
-// The Fan Page (/fans): Email List, Merch Prices, Money, QR code, Links and Settings tabs. Each test puts back what it changed;
+// The Fan Page (/fans): Merch Prices, Money, QR code, Links, Settings and Signups tabs. Each test puts back what it changed;
 // the file runs one test at a time because they all edit the same artist.
 test.describe.configure({ mode: "serial" });
 
@@ -21,7 +21,7 @@ test("tabs, with Preview on every one; the old Merch page lands on Price list; m
   await signIn(page);
   await page.goto(A("/fans"));
   await expect(page.getByTestId("page-title")).toHaveText("Fan Page");
-  await expect(page.getByTestId("fan-page-tabs").getByRole("tab")).toHaveText(["Email List", "Merch Prices", "Money", "QR code", "Links", "Settings"]);
+  await expect(page.getByTestId("fan-page-tabs").getByRole("tab")).toHaveText(["Merch Prices", "Money", "QR code", "Links", "Settings", "Signups"]);
   for (const k of ["fans", "price", "money", "qr", "links", "settings"]) {
     await tab(page, k);
     await expect(page.getByTestId("fan-page-preview")).toHaveAttribute("href", `/f/${ARTIST_SLUG}`);

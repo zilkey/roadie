@@ -292,7 +292,7 @@ export const siteForms = defineCommand({
 
 export const siteKitConnect = defineCommand({
   name: "site.kit.connect", roles: [...PERSON], input: strict({ apiKey: z.string().trim().min(8, "Paste your Kit API key").max(200).regex(/^\S+$/, "A key has no spaces") }),
-  description: "Connect the band's Kit account with its API key (admins, person only): website signups then go into Kit, and Kit's unsubscribes and bounces show on Fans.",
+  description: "Connect the band's Kit account with its API key (admins, person only): website signups then go into Kit, and Kit's unsubscribes and bounces come back to Roadie.",
   async run(ctx, { apiKey }) {
     requireAdmin(ctx);
     await requireSite(ctx);

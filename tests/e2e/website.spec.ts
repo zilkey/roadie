@@ -79,7 +79,7 @@ test("forms: connecting Kit with an API key shows the account, the confirming fo
   await page.getByTestId("site-kit-connect").click();
   await expect(page.getByTestId("site-kit")).toContainText("Connected to Kit: Fake Kit account");
   await expect(page.getByTestId("site-kit-webhooks")).toContainText("Updates from Kit are set up; none has come yet");
-  await expect(page.getByTestId("site-signup-state")).toContainText("sent to Kit right away");
+  await expect(page.getByTestId("site-signup-state")).toContainText("on your email list in Kit right away");
   await expect(page.getByTestId("site-kit-form")).toHaveValue("501");
   // there is no "add them without confirming" choice
   await expect(page.getByTestId("site-kit-form").locator("option")).toHaveText(["Website signup"]);

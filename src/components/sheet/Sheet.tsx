@@ -69,6 +69,8 @@ interface Props<R> {
   /** Rows a PageUp / PageDown moves. */
   page?: number;
   empty?: ReactNode;
+  /** What the cell bar says before a cell is picked. */
+  hint?: string;
   /** A row's tint (the money sheets: "owe" for a line we still owe). */
   tone?(r: R): string | undefined;
   /** Shorter rows and smaller type (the money sheets). */
@@ -232,7 +234,7 @@ export function Sheet<R>(p: Props<R>) {
           <span className="sheet-bar-value">{cur.col.text(cur.row) || <span className="s">Blank</span>}{cur.col.detail?.(cur.row) ? <span className="s"> · {cur.col.detail(cur.row)}</span> : null}</span>
           {p.cellNote?.(g.cell!.row, g.cell!.col) ?? (noteFor ? <span className="sheet-bar-note">{cur.col.edit ? "" : "Not changed here. "}<a href={noteFor.href} onClick={(e) => { e.preventDefault(); p.onNavigate(noteFor.href, e.metaKey || e.ctrlKey); }}>{noteFor.label}</a></span>
             : cur.col.edit && !cur.col.readOnly?.(cur.row) ? <span className="sheet-bar-hint s">Enter edits</span> : cur.col.link?.(cur.row) ? <span className="sheet-bar-hint s">⌘Enter opens it</span> : null)}
-        </>) : <span className="s">Click a cell, or Tab into the sheet; the arrows move, Enter edits.</span>}
+        </>) : <span className="s">{p.hint ?? "Click a cell, or Tab into the sheet; the arrows move, Enter edits."}</span>}
       </div>
       <div className="sheet-scroll">
         <table className={p.dense ? "sheet dense" : "sheet"} role="grid" aria-label={p.label} aria-rowcount={total + 1} aria-colcount={cols.length + 1} aria-multiselectable data-testid="sheet" onKeyDown={onKeyDown}>

@@ -148,7 +148,7 @@ export function FanList({ slug, showId }: { slug: string; showId?: string }) {
   const [zip, setZip] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState(false);
+  const [done, setDone] = useState<false | "in" | "confirm">(false); // confirm: Kit has emailed them a link to press
 
   useEffect(() => {
     let live = true;
@@ -195,7 +195,7 @@ export function FanList({ slug, showId }: { slug: string; showId?: string }) {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ email: em, page: `/f/${slug}`, ...(name.trim() ? { name: name.trim() } : {}), ...(z ? { zip: z } : {}) }),
       });
-      if (res.ok) { setDone(true); return; }
+      if (res.ok) { setDone(((await res.json().catch(() => ({}))) as { confirm?: boolean }).confirm ? "confirm" : "in"); return; }
       const j = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
       setError(j.error?.message ?? "Something went wrong. Try again.");
     } catch { setError("Couldn't reach the server. Try again."); } finally { setBusy(false); }
@@ -218,10 +218,10 @@ export function FanList({ slug, showId }: { slug: string; showId?: string }) {
     const first = name.trim().split(/\s+/)[0];
     return (
       <main className={css.page} data-testid="fans-page" {...look(view.style)}><div className={css.col}>
-        <Name view={view} eyebrow="You're on the list" />
+        <Name view={view} eyebrow={done === "confirm" ? "Check your email" : "You're on the list"} />
         <div className={css.thanks} data-testid="fans-thanks">
           <div className={css.big}>Thanks{first ? <>, <span>{first}</span></> : null}.</div>
-          <p className={css.pitch}>We&apos;ll write when there&apos;s a new song or a show.</p>
+          <p className={css.pitch}>{done === "confirm" ? <>We sent a link to {email.trim()}. Press it and you&apos;re on the list.</> : <>We&apos;ll write when there&apos;s a new song or a show.</>}</p>
         </div>
         {rest}
       </div></main>
