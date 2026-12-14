@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import { A, KIT } from "./env";
 
 // The Email list page with Kit connected (fakes/fake-kit): the band's Kit account as a spreadsheet, live. Without Kit: fans.spec.ts.
@@ -117,6 +117,22 @@ test("click a cell and type: it saves to Kit, Undo puts it back, and a refused a
   await expect(page.getByTestId("cell-failed")).toContainText("Someone else on the list has that address");
   await page.reload();
   await expect(row(page, "bo@kit.example")).toBeVisible();
+});
+
+test("picking an Email cell leaves it in its column, beside the row number, scrolled sideways too", async ({ page }) => {
+  await open(page);
+  await page.setViewportSize({ width: 900, height: 800 }); // narrow enough that the sheet scrolls sideways
+  const email = cell(page, "bo@kit.example", "email");
+  const left = async (l: Locator) => Math.round((await l.boundingBox())!.x);
+  const lined = async () => expect.poll(async () => (await left(email)) - (await left(page.getByTestId("sheet").locator("thead th.frz")))).toBe(0);
+  await email.click();
+  await expect(email).toHaveClass(/\bon\b/);
+  await lined();
+  const before = await left(email);
+  const scrolled = await page.locator(".sheet-scroll").evaluate((el) => { el.scrollLeft = 200; return el.scrollLeft; });
+  expect(scrolled).toBeGreaterThan(0);
+  await lined();
+  expect(await left(email)).toBe(before);
 });
 
 test("a new column; one with a few repeated answers offers them, and still takes a new one", async ({ page }) => {

@@ -1156,7 +1156,8 @@ table.sheet thead .frz { z-index: 3; }
 table.sheet tr.picked td, table.sheet tr.picked .gut { background: var(--accent-soft); }
 table.sheet tr[data-mark="hidden"] td { color: var(--muted); }
 table.sheet td.on { outline: 2px solid var(--accent); outline-offset: -2px; position: relative; z-index: 1; }
-table.sheet td.frz.on { z-index: 2; }
+/* The first column stays sticky when picked: relative would push it right by its 44px left. */
+table.sheet td.frz.on { position: sticky; z-index: 2; }
 table.sheet td:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
 table.sheet td.st-saved, table.sheet td.st-failed, table.sheet td.st-conflict, table.sheet td.st-saving { background-repeat: no-repeat; background-position: top right; background-size: 8px 8px; }
 table.sheet td.st-saved { background-image: linear-gradient(225deg, var(--success-dot) 50%, transparent 50%); }
