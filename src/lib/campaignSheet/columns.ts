@@ -56,7 +56,8 @@ const thread = (id?: string) => (id ? { href: `/booking/email/${id}` } : null);
 const host = (w?: string) => { const h = siteHref(w); try { return h ? new URL(h).hostname.replace(/^www\./, "") : ""; } catch { return ""; } };
 /** A link as a cell shows it: the host and path, no scheme, "www." or trailing slash. */
 const linkText = (u?: string) => { const h = siteHref(u); try { if (!h) return ""; const x = new URL(h); return `${x.hostname.replace(/^www\./, "")}${x.pathname.replace(/\/$/, "")}`; } catch { return ""; } };
-const sure = (d?: { date: string; sure: string }) => (d ? `${fmtDate(d.date)}${d.sure === "target" ? " (target)" : d.sure !== "confirmed" ? " (est.)" : ""}` : "");
+/** A date cell: just the date, with " (est.)" only when it's an estimate (our own target dates show plain). */
+const sure = (d?: { date: string; sure: string }) => (d ? `${fmtDate(d.date)}${d.sure === "estimated" ? " (est.)" : ""}` : "");
 
 /** The Initial email cell when there's no thread: what it says instead (Write it, Draft / Scheduled in Gmail, Not in Roadie). */
 function initialWord(r: SheetRow): string {

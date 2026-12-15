@@ -11,20 +11,25 @@ import type { ShowFacts } from "@/lib/tours";
 import { buildTourLayer, overlaps, type LayerEntry, type LayerTour, type TourLayer } from "@/lib/calendarTours";
 import type { Show, Tour } from "@/schema";
 
-/** Live "Tours" switch of the signed-in user (userPrefs/{uid}.calendarTours; owner-only read), off until set. `set` saves it (command calendar.setTours) and flips at once. */
+/**
+ * Live "Tours" switch of the signed-in user (userPrefs/{uid}.calendarTours; owner-only read), off until set. `set` saves it
+ * (command calendar.setTours) and flips at once. `ready` is false until the saved value has been read: a flip before then
+ * would be undone by the first read, so the switch waits for it.
+ */
 export function useToursPref() {
   const { state } = useAuth();
   const uid = state.status === "ready" ? state.profile.uid : null;
   const [on, setOn] = useState(false);
+  const [ready, setReady] = useState(false);
   useEffect(() => {
     if (!uid) return;
-    return onSnapshot(doc(clientDb(), "userPrefs", uid), (s) => setOn(s.data()?.calendarTours === true), () => undefined);
+    return onSnapshot(doc(clientDb(), "userPrefs", uid), (s) => { setOn(s.data()?.calendarTours === true); setReady(true); }, () => setReady(true));
   }, [uid]);
   const set = useCallback((v: boolean) => {
     setOn(v);
     runCommand("calendar.setTours", { on: v }).catch(() => setOn(!v));
   }, []);
-  return { on, set };
+  return { on, ready, set };
 }
 
 /** Reads one tour's entries (members: band ones only, as the rules require) and hands them up; renders nothing. */

@@ -17,11 +17,11 @@ const ROW: Record<CalendarKey, { label: string; swatch: React.ReactNode }> = {
 
 /**
  * The calendar's key, one row per kind with a checkbox that shows or hides it. `counts` are this month's items per key.
- * Tours is the same per-person switch as before (userPrefs.calendarTours). Conflict and Today are a key only.
+ * Tours is the same per-person switch as before (userPrefs.calendarTours), off limits until it has been read. Conflict and Today are a key only.
  */
-export function Legend({ admin, on, counts, onToggle, tours, onTours }: {
+export function Legend({ admin, on, counts, onToggle, tours, toursReady = true, onTours }: {
   admin: boolean; on: ReadonlySet<CalendarKey>; counts: ReadonlyMap<CalendarKey, number>;
-  onToggle(key: CalendarKey, on: boolean): void; tours: boolean; onTours(on: boolean): void;
+  onToggle(key: CalendarKey, on: boolean): void; tours: boolean; toursReady?: boolean; onTours(on: boolean): void;
 }) {
   return (
     <section className={s.card} data-testid="calendar-legend" aria-label="Show on the calendar">
@@ -37,7 +37,7 @@ export function Legend({ admin, on, counts, onToggle, tours, onTours }: {
         ))}
         <li>
           <label className={s.lrow}>
-            <input type="checkbox" checked={tours} onChange={(e) => onTours(e.target.checked)} data-testid="calendar-tours-toggle" />
+            <input type="checkbox" checked={tours} disabled={!toursReady} onChange={(e) => onTours(e.target.checked)} data-testid="calendar-tours-toggle" />
             {sw(s["k-tour"])}<span className={s.lname}>Tours</span>
           </label>
         </li>

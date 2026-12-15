@@ -118,7 +118,7 @@ function Calendar() {
           <ComingUp items={comingUp} today={today} />
         </div>
         <aside className={s.side}>
-          <Legend admin={admin} on={keys.on} counts={counts} onToggle={keys.toggle} tours={pref.on} onTours={pref.set} />
+          <Legend admin={admin} on={keys.on} counts={counts} onToggle={keys.toggle} tours={pref.on} toursReady={pref.ready} onTours={pref.set} />
           {tourLayers.filter((l) => onTour(l, selected)).map((l) => <TourPanel key={l.id} layer={l} tour={tours.find((t) => t.id === l.id)!} />)}
           <DayPanel date={selected} allItems={allByDay.get(selected) ?? []} items={shownByDay.get(selected) ?? []} />
         </aside>
