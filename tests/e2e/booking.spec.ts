@@ -411,3 +411,20 @@ test("a comment pasted from a venue's booking form keeps its lines and spacing o
   // Nothing runs off the card.
   expect(await text.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
+
+test("+ New › New venue opens its form where you can see it, on Ongoing (list and sheet) and on Venues", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 600 }); // a short window: the page runs past the fold
+  await signInAs(page, "rudy");
+  for (const path of ["/booking/venues", "/booking?view=list", "/booking?view=sheet"]) {
+    await page.goto(A(path));
+    await expect(page.getByTestId(/^(booking-list|pitch-list|campaign-sheet|campaign-empty)$/).first()).toBeVisible();
+    await page.getByTestId("booking-add-actions").click();
+    await page.getByTestId("add-venue").click();
+    await expect(page.getByTestId("new-venue")).toBeInViewport();
+    await expect(page.getByTestId("new-venue-name")).toBeFocused();
+    await page.keyboard.type("Ro"); // typing goes to the form, not the sheet's own keys
+    await expect(page.getByTestId("new-venue-name")).toHaveValue("Ro");
+    await page.getByTestId("new-venue").getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByTestId("new-venue")).toHaveCount(0);
+  }
+});

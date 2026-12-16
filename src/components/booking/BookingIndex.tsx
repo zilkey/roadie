@@ -221,13 +221,29 @@ function Booking({ seg, campaign }: { seg: Tab; campaign?: CampaignKey }) {
         onSelect: () => setAdd(add === k ? "none" : k),
       }))} />
   );
+  // The form opens right under the page header and is brought into view with its first field focused: at the foot of a
+  // long list (Venues, Ongoing) it opened off screen and the button looked like it did nothing.
+  const formRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!explicit || explicit === "none") return;
+    // The draft form renders its fields once its saved draft has loaded, so wait a few frames for the first one.
+    let frame = 0, tries = 0;
+    const settle = () => {
+      const el = formRef.current, field = el?.querySelector<HTMLElement>("input, select, textarea");
+      if (!field) { if (tries++ < 120) frame = requestAnimationFrame(settle); return; }
+      el!.scrollIntoView?.({ block: "nearest" });
+      field.focus({ preventScroll: true });
+    };
+    settle();
+    return () => cancelAnimationFrame(frame);
+  }, [explicit]);
   const form = add && (
-    <>
+    <div ref={formRef} className="grid gap-2 scroll-mt-4">
     <EntityForm key={add} testid={`new-${add}`} fields={forms[add].fields} initial={forms[add].blank} build={forms[add].build}
       submitLabel={`Create ${add}`} onSubmit={(d, meta) => create(add, d, meta)} onCancel={() => setAdd("none")}
       draft={{ path: draftPath.newIn(`${add}s`), title: (v) => `New ${add}${v.name ? ` · ${v.name}` : ""}` }} />
     {add === "venue" && <p className="s" data-testid="new-venue-shared-note">Other bands will see this venue&apos;s name, address and details.</p>}
-    </>
+    </div>
   );
   // No data at all: only the welcome card (and the open "new X" form), none of the usual search, tabs and lists.
   const nothingYet = !b.loading && [b.venues, b.promoters, b.festivals, b.editions, b.contacts, b.pitches].every((x) => x.length === 0);
@@ -280,6 +296,7 @@ function Booking({ seg, campaign }: { seg: Tab; campaign?: CampaignKey }) {
         ]} />}
       </>} />
       <ErrorBox error={error} />
+      {form}
 
       {seg === "pitches" && !q.trim() && !sheetView && cv.loaded && (
         <div className="pitch-filter flex flex-wrap items-center gap-2" data-testid="pitch-filter">
@@ -372,7 +389,6 @@ function Booking({ seg, campaign }: { seg: Tab; campaign?: CampaignKey }) {
         onDone={(m) => { setNote(m); setPicked([]); }} />
       <PitchModal target={target} onClose={() => setTarget(null)} />
       {camp && !sheetView && <CampaignColumnsDialog open={columnsOpen} onClose={() => setColumnsOpen(false)} campaign={camp} />}
-      {form}
     </div>
   );
 }
