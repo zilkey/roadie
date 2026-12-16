@@ -75,6 +75,8 @@ test("Our list: add a to do, click to edit it and pick who", async ({ page }) =>
   await page.getByTestId(`${textId}-input`).fill(`Order 500 stickers ${STAMP}`);
   await page.getByTestId(`${textId}-input`).press("Enter");
   const item = our.locator('[data-testid^="todos-item-todo:"]').filter({ hasText: `Order 500 stickers ${STAMP}` });
+  // Let the new text land (resting, with the saved words) before touching who: a click while the save is in flight races the re-render.
+  await expect(item.getByTestId(textId)).toBeVisible();
   const whoId = textId.replace("todos-text-", "todos-who-");
   await page.getByTestId(whoId).click();
   await page.getByTestId(`${whoId}-input`).selectOption({ label: "Hugo" });

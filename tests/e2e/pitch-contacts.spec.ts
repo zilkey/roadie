@@ -23,7 +23,7 @@ async function signIn(page: Page) {
   await expect(page).toHaveURL(/\/calendar$/);
 }
 
-test("a festival-year pitch shows the festival's contacts on Pitch and Festival details, and the plus adds one", async ({ page }) => {
+test("a festival-year pitch shows the festival's contacts on Pitch and Festival details; the plus adds one and the pencil edits it", async ({ page }) => {
   const cmd = await commands(page);
   const stamp = Date.now().toString(36);
   const f = await cmd("festivals.create", { name: `Peoplefest ${stamp}`, type: "festival", address: { city: "Salida", state: "CO" } });
@@ -58,6 +58,20 @@ test("a festival-year pitch shows the festival's contacts on Pitch and Festival 
     await page.getByTestId("place-tab-details").click();
     await expect(page.getByTestId("edition-notes-card")).toBeVisible();
     await expect(page.getByTestId("place-contacts").getByTestId(`contact-${name}`)).toContainText("(303) 555-0142");
+
+    // The pencil edits the person right here (Jeff, 2026-12-16): add a second phone, change the email; it autosaves, Done closes it.
+    const details = page.getByTestId("place-contacts");
+    await details.getByTestId(`contact-edit-${name}`).click();
+    const saved = page.waitForResponse((r) => r.url().endsWith("/api/commands/contacts.update") && r.ok());
+    await details.getByTestId("contact-row-edit-phones").fill("(303) 555-0142, (970) 555-0199");
+    await details.getByTestId("contact-row-edit-emails").fill(`fest-new${stamp}@example.com`);
+    await details.getByTestId("contact-row-edit-emails").blur();
+    await saved;
+    await details.getByTestId("contact-row-edit-done").click();
+    const edited = details.getByTestId(`contact-${name}`);
+    await expect(edited.getByRole("link", { name: "(970) 555-0199" })).toHaveAttribute("href", "tel:+19705550199");
+    await expect(edited.getByRole("link", { name: `fest-new${stamp}@example.com` })).toBeVisible();
+    await expect(edited).not.toContainText(`fest${stamp}@example.com`);
   } finally {
     for (const id of made) await cmd("contacts.remove", { id });
     await cmd("pitches.remove", { id: p.id });

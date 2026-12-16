@@ -8,7 +8,7 @@ import { Menu } from "@/components/Menu";
 import { useCollection, useDoc, type Row } from "@/lib/firestore-hooks";
 import { formatCents } from "@/lib/money";
 import { fmtLongYear, showCity, showName } from "@/lib/shows";
-import { BackLink, ContactLinks, CopyButton, EntityForm, contactForm, hrefFor, useBooking, useNotFound, type Values } from "@/components/booking/common";
+import { BackLink, ContactLinks, CopyButton, EntityForm, contactForm, contactInfoForm, hrefFor, useBooking, useNotFound } from "@/components/booking/common";
 import { CardGroup, DetailCard, DetailPage, KV, useSingleEdit } from "@/components/booking/DetailCards";
 import { STATUS_CHIP } from "@/components/shows/common";
 import { InlineValue, PlusButton } from "@/components/InlineValue";
@@ -23,13 +23,6 @@ export default function Page() { return <AdminOnly><ContactPage /></AdminOnly>; 
 type Parent = "venues" | "promoters" | "festivals";
 const PARENT: Record<"venue" | "promoter" | "festival", Parent> = { venue: "venues", promoter: "promoters", festival: "festivals" };
 const PARENT_NOUN: Record<Parent, string> = { venues: "venue", promoters: "promoter", festivals: "festival" };
-
-// Each card autosaves its own fields, so each form builds only its own keys: a key left out would be cleared on the server.
-/** Contact info: everything but the notes (the notes card saves those in place, into this band's contactNotes). */
-const infoForm = {
-  fields: contactForm.fields.filter((f) => f.key !== "notes"),
-  build: (v: Values) => Object.fromEntries(Object.entries(contactForm.build(v)).filter(([k]) => k !== "notes")),
-};
 
 function ContactPage() {
   const { id } = useParams<{ id: string }>();
@@ -94,7 +87,7 @@ function ContactPage() {
         <DetailCard private title="Contact info" editKey="info" edit={edit} editTestid="edit-toggle"
           editChildren={
             <div>
-              <EntityForm testid="contact-edit" fields={infoForm.fields} initial={contactForm.initial(c)} build={infoForm.build}
+              <EntityForm testid="contact-edit" fields={contactInfoForm.fields} initial={contactForm.initial(c)} build={contactInfoForm.build}
                 autosave={{ command: "contacts.update", id, rev: c.rev, title: c.name }} />
             </div>
           }>

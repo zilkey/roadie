@@ -8,6 +8,7 @@ import { CONTACT_ROLES, ROLE_LABEL, fmtPhone, rolesOf, withNotes, type NoteField
 import { withBandNote, type BandNoteFields } from "@/lib/bandNotes";
 import { REGION_LABEL } from "@/lib/regions";
 import { SaveStatus } from "@/components/SaveStatus";
+import { PencilButton } from "@/components/InlineValue";
 import { DraftNote } from "@/components/drafts/UnfinishedCard";
 import { useAutosave } from "@/lib/autosave";
 import { useDraft } from "@/lib/drafts";
@@ -564,6 +565,15 @@ export const contactForm = {
   build: (v: Values) => ({ name: v.name, title: opt(v.title ?? ""), emails: list(v.emails ?? ""), phones: list(v.phones ?? ""), instagram: opt(v.instagram ?? ""), links: list(v.links ?? "").map(withScheme), notes: opt(v.notes ?? "") }),
 };
 
+/**
+ * A contact's own info, everything but the notes (those save in place, into this band's contactNotes). It autosaves, so it builds only its
+ * own keys: a key left out would be cleared on the server. The contact page's Contact info card and the pencil on a Contacts card's row.
+ */
+export const contactInfoForm = {
+  fields: contactForm.fields.filter((f) => f.key !== "notes"),
+  build: (v: Values) => Object.fromEntries(Object.entries(contactForm.build(v)).filter(([k]) => k !== "notes")),
+};
+
 /** Turn builder output into a patch: undefined means clear. */
 export const toPatch = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v === undefined ? null : v]));
 
@@ -571,7 +581,9 @@ const NOUN = { venues: "venue", promoters: "promoter", festivals: "festival", ac
 
 /**
  * A place's people, for the body of a "Contacts" DetailCard (its plus opens AddContactDialog). Each row: name, title, emails with Email
- * and copy buttons, phones; on a venue (`roles`) Booking and Day-of chips that toggle on tap; an × that unlinks the person (they stay in Contacts).
+ * and copy buttons, phones; on a venue (`roles`) Booking and Day-of chips that toggle on tap; a pencil that opens the person's info (name,
+ * role, emails, phones, links) in place, autosaving, with Done (Jeff, 2026-12-16: fix a phone or email right on a pitch); an × that unlinks
+ * the person (they stay in Contacts).
  * `canEdit` false (members): the same rows as plain text, roles as pills, no toggles and no ×.
  */
 export function ContactsPanel({ kind, parentId, contactIds, contacts, roles, canEdit = true, pitchId }: {
@@ -581,6 +593,7 @@ export function ContactsPanel({ kind, parentId, contactIds, contacts, roles, can
   pitchId?: string;
 }) {
   const { call, error, busy } = useCommand();
+  const [editing, setEditing] = useState<string | null>(null);
   const mine = contactIds.map((id) => contacts.find((c) => c.id === id)).filter((c): c is Row<Contact> => !!c);
   const noun = NOUN[kind];
   return (
@@ -591,6 +604,13 @@ export function ContactsPanel({ kind, parentId, contactIds, contacts, roles, can
         <div>
           {mine.map((c) => {
             const has = roles ? rolesOf(roles, c.id) : [];
+            if (canEdit && editing === c.id) return (
+              <div key={c.id} className="d-row contact-row grid gap-2" data-testid={`contact-${c.name}`}>
+                <EntityForm testid="contact-row-edit" fields={contactInfoForm.fields} initial={contactForm.initial(c)} build={contactInfoForm.build}
+                  autosave={{ command: "contacts.update", id: c.id, rev: c.rev, title: c.name }} />
+                <div><button type="button" className="btn acc" data-testid="contact-row-edit-done" onClick={() => setEditing(null)}>Done</button></div>
+              </div>
+            );
             return (
               <div key={c.id} className="d-row contact-row" data-testid={`contact-${c.name}`}>
                 <div className="grid min-w-0 flex-[1_1_260px] gap-1">
@@ -626,6 +646,7 @@ export function ContactsPanel({ kind, parentId, contactIds, contacts, roles, can
                     </div>
                   )
                   : has.length > 0 && <div className="flex gap-1.5">{has.map((r) => <span key={r} className="chip a" data-testid={`contact-role-${r}`}>{ROLE_LABEL[r]}</span>)}</div>)}
+                {canEdit && <PencilButton label={`Edit ${c.name}`} onClick={() => setEditing(c.id)} testid={`contact-edit-${c.name}`} />}
                 {canEdit && (
                   <button type="button" className="row-x" aria-label={`Remove ${c.name} from this ${noun}`} title={`Remove from this ${noun}`} disabled={busy}
                     onClick={() => call("contacts.detach", { contactId: c.id, kind, id: parentId })} data-testid={`contact-remove-${c.name}`}>
