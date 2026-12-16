@@ -145,6 +145,11 @@ test("a website message whose email failed: admins see a banner when they open t
   await expect(nora.getByTestId("site-messages-banner")).toContainText("1 new website message");
   await nora.getByTestId("site-messages-link").click();
   await expect(nora.getByTestId("site-messages")).toContainText(words);
+  // and she can delete it
+  nora.once("dialog", (d) => void d.accept());
+  await nora.getByTestId("site-messages").locator("li", { hasText: words }).getByTestId("site-message-delete").click();
+  await expect(nora.getByText("Deleted 1 message.")).toBeVisible();
+  await expect(nora.getByText(words)).toHaveCount(0);
   await hers.close();
 });
 

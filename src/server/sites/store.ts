@@ -250,7 +250,7 @@ export async function settleMessage(artistId: string, id: string, patch: Partial
 
 export async function getMessage(artistId: string, id: string): Promise<SiteMessage | null> {
   const s = await (await refs(artistId)).messages.doc(id).get();
-  return s.exists ? ({ ...(s.data() as SiteMessage), id: s.id }) : null;
+  return s.exists && !s.data()!.deletedAt ? ({ ...(s.data() as SiteMessage), id: s.id }) : null;
 }
 
 /** Take a message for (another) send: back to `pending`, unless it is already sent or a send began under `staleMs` ago. One caller wins. */
@@ -258,7 +258,7 @@ export async function claimMessage(artistId: string, id: string, staleMs: number
   const ref = (await refs(artistId)).messages.doc(id);
   return firestore().runTransaction(async (tx) => {
     const s = await tx.get(ref);
-    if (!s.exists) return null;
+    if (!s.exists || s.data()!.deletedAt) return null;
     const m = { ...(s.data() as SiteMessage), id: s.id };
     const began = (s.data()!.updatedAt as Timestamp | undefined)?.toMillis() ?? m.at;
     if (m.state === "sent" || m.state === "spam" || (m.state === "pending" && Date.now() - began < staleMs)) return null;
@@ -276,7 +276,7 @@ export async function confirmMessage(artistId: string, id: string, token: string
   const ref = (await refs(artistId)).messages.doc(id);
   return firestore().runTransaction(async (tx) => {
     const s = await tx.get(ref);
-    if (!s.exists) return null;
+    if (!s.exists || s.data()!.deletedAt) return null;
     const m = { ...(s.data() as SiteMessage), id: s.id };
     const a = Buffer.from(m.check ?? ""), b = Buffer.from(token);
     if (!m.check || a.length !== b.length || !timingSafeEqual(a, b)) return null;
@@ -293,9 +293,40 @@ export async function markMessagesSeen(artistId: string, uid: string) {
   await (await refs(artistId)).site.update({ [`forms.seen.${uid}`]: Date.now() });
 }
 
+/** The latest `limit` messages an admin hasn't deleted, newest first. Deleted ones are skipped page by page (no index on deletedAt). */
 export async function listMessages(artistId: string, limit = 50): Promise<SiteMessage[]> {
-  const s = await (await refs(artistId)).messages.orderBy("at", "desc").limit(limit).get();
-  return s.docs.map((d) => ({ ...(d.data() as SiteMessage), id: d.id }));
+  const col = (await refs(artistId)).messages;
+  const out: SiteMessage[] = [];
+  let q = col.orderBy("at", "desc").limit(Math.max(limit, 100));
+  for (;;) {
+    const s = await q.get();
+    for (const d of s.docs) if (!d.data().deletedAt && out.length < limit) out.push({ ...(d.data() as SiteMessage), id: d.id });
+    if (out.length >= limit || s.size < Math.max(limit, 100)) return out;
+    q = q.startAfter(s.docs[s.size - 1]);
+  }
+}
+
+/**
+ * Website › Forms' Delete: a soft delete (deletedAt set, the doc kept), so the message leaves every list and the alert but a
+ * backup or a one-off can bring it back. Returns how many were deleted now (already-deleted and missing ids are skipped).
+ */
+export async function deleteMessages(artistId: string, ids: string[], by: string): Promise<number> {
+  const col = (await refs(artistId)).messages;
+  const snaps = ids.length ? await firestore().getAll(...ids.map((id) => col.doc(id))) : [];
+  const live = snaps.filter((s) => s.exists && !s.data()!.deletedAt);
+  const now = Timestamp.now();
+  for (let i = 0; i < live.length; i += 400) {
+    const batch = firestore().batch();
+    for (const s of live.slice(i, i + 400)) batch.update(s.ref, { deletedAt: now, updatedAt: now, updatedBy: by, via: "app", rev: ((s.data()!.rev as number | undefined) ?? 0) + 1 });
+    await batch.commit();
+  }
+  return live.length;
+}
+
+/** Every message stored as spam that isn't deleted yet: Website › Forms' "Delete all spam". */
+export async function spamMessageIds(artistId: string): Promise<string[]> {
+  const s = await (await refs(artistId)).messages.where("state", "==", "spam").get();
+  return s.docs.filter((d) => !d.data().deletedAt).map((d) => d.id);
 }
 
 export const pointerOf = (site: SiteDoc, target: SiteTarget) => (target === "live" ? site.liveVersion : site.stagingVersion);

@@ -94,6 +94,43 @@ test("spam is kept, never emailed: a filled honeypot and a message full of links
   await assert.rejects(cmd("site.forms.resend", { id: (await listMessages(TEST_ARTIST))[0].id }), /looks like spam/);
 });
 
+test("an admin deletes a message, or all the spam at once: they leave the list and the alert, and the docs are kept", async () => {
+  await send(TEST_ARTIST, hello, visitor());
+  await send(TEST_ARTIST, { ...hello, message: "Buy now", website: "http://spam" }, visitor());
+  await send(TEST_ARTIST, { ...hello, message: "http://a http://b http://c http://d" }, visitor());
+  const rows = await listMessages(TEST_ARTIST);
+  assert.equal(rows.length, 3);
+  const real = rows.find((m) => m.state === "sent")!;
+  assert.deepEqual(await cmd("site.forms.delete", { spam: true }), { deleted: 2 });
+  assert.deepEqual((await listMessages(TEST_ARTIST)).map((m) => m.id), [real.id]);
+  assert.deepEqual(await cmd("site.forms.delete", { spam: true }), { deleted: 0 });
+  assert.deepEqual(await cmd("site.forms.alert", {}), { new: 1, notEmailed: 0 });
+  assert.deepEqual(await cmd("site.forms.delete", { ids: [real.id] }), { deleted: 1 });
+  assert.deepEqual((await cmd("site.forms", {})).messages, []);
+  assert.deepEqual(await cmd("site.forms.alert", {}), { new: 0, notEmailed: 0 });
+  // soft: the doc is still there, marked deleted; a Resend or the same words again today don't bring it back
+  const doc = (await (await refs(TEST_ARTIST)).messages.doc(real.id).get()).data()!;
+  assert.ok(doc.deletedAt);
+  assert.equal(doc.updatedBy, ctx.uid);
+  await assert.rejects(cmd("site.forms.resend", { id: real.id }), /gone/);
+  await send(TEST_ARTIST, hello, visitor());
+  assert.deepEqual(await listMessages(TEST_ARTIST), []);
+  // admins only, and it says which
+  const member = await makeUser("m2@example.com", "member");
+  await assert.rejects(cmd("site.forms.delete", { ids: [real.id] }, { ...ctx, uid: member.uid, role: "member" }), (e: AppError) => e.status === 403);
+  assert.throws(() => registry["site.forms.delete"].input.parse({}));
+});
+
+test("the list skips deleted messages page by page, so a flood of deleted spam never hides the real ones", async () => {
+  const col = (await refs(TEST_ARTIST)).messages;
+  const now = Date.now();
+  for (let i = 0; i < 120; i += 1) await createMessage(TEST_ARTIST, i.toString(16).padStart(40, "c"), { artistId: TEST_ARTIST, name: "Bot", email: "bot@example.com", message: `spam ${i}`, at: now - i, state: "spam", why: "links" });
+  await createMessage(TEST_ARTIST, "e".repeat(40), { artistId: TEST_ARTIST, name: "Fan", email: "fan@example.com", message: "Real", at: now - 1000, state: "sent" });
+  assert.deepEqual(await cmd("site.forms.delete", { spam: true }), { deleted: 120 });
+  assert.deepEqual((await listMessages(TEST_ARTIST, 50)).map((m) => m.message), ["Real"]);
+  assert.equal((await col.get()).size, 121);
+});
+
 test("a message is sent only once the visitor's browser confirms it: a bot that just posts the form leaves it as spam", async () => {
   const before = (await sent()).length;
   const r = await contact(TEST_ARTIST, hello, visitor());

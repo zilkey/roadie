@@ -20,7 +20,7 @@ import { promoteStaging, publishDraft, reconcile, rollbackTo } from "../sites/pu
 import { diffSources, hosts } from "../sites/release";
 import { siteChatCommands } from "./siteChat";
 import {
-  deleteField, draftFile, draftFiles, getVersion, listMessages, listVersions, loadSources, markMessagesSeen, readSite, removeDraft, requireSite, siteTx, sourceHash, writeDraft,
+  deleteField, deleteMessages, draftFile, draftFiles, getVersion, listMessages, listVersions, loadSources, markMessagesSeen, readSite, removeDraft, requireSite, siteTx, sourceHash, spamMessageIds, writeDraft,
   type SiteDoc,
 } from "../sites/store";
 import { signUrl } from "../signedUrl";
@@ -333,6 +333,19 @@ export const siteFormsResend = defineCommand({
   },
 });
 
+export const siteFormsDelete = defineCommand({
+  name: "site.forms.delete", roles: [...PERSON],
+  input: strict({ ids: z.array(z.string().regex(/^[a-f0-9]{40}$/)).max(200).optional(), spam: z.literal(true).optional() })
+    .refine((i) => !!i.ids?.length || i.spam, "Say which messages to delete"),
+  description: "Delete website contact messages (admins, person only): Website › Forms' Delete on one message, or every message marked as spam with spam: true. They leave the list; nothing is emailed.",
+  async run(ctx, { ids, spam }) {
+    requireAdmin(ctx);
+    await requireSite(ctx);
+    const all = [...new Set([...(ids ?? []), ...(spam ? await spamMessageIds(ctx.artistId) : [])])];
+    return { deleted: await deleteMessages(ctx.artistId, all, ctx.uid) };
+  },
+});
+
 export const siteFormsAlert = defineCommand({
   name: "site.forms.alert", roles: [...PERSON], input: strict({}),
   description: "How many website contact messages this admin hasn't seen yet, and how many of those weren't emailed (admins, person only): the app's banner.",
@@ -352,4 +365,4 @@ export const siteFormsSeen = defineCommand({
   },
 });
 
-export const siteCommands = [...siteChatCommands, siteFormsResend, siteFormsAlert, siteFormsSeen, siteKitConnect, siteKitForm, siteKitDisconnect, siteStatus, sitePages, siteRead, siteWrite, siteEdit, siteRemove, sitePreview, siteVersions, sitePublish, sitePromote, siteRollback, siteReconcile, siteSettings, siteForms];
+export const siteCommands = [...siteChatCommands, siteFormsResend, siteFormsDelete, siteFormsAlert, siteFormsSeen, siteKitConnect, siteKitForm, siteKitDisconnect, siteStatus, sitePages, siteRead, siteWrite, siteEdit, siteRemove, sitePreview, siteVersions, sitePublish, sitePromote, siteRollback, siteReconcile, siteSettings, siteForms];

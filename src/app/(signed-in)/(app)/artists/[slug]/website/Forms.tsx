@@ -62,6 +62,13 @@ export function SiteForms({ onDraftChange }: { onDraftChange: () => void }) {
     if (r) { setNote(r.state === "sent" ? `Emailed to ${r.to}.` : null); await load(); }
   }
 
+  async function remove(input: { ids: string[] } | { spam: true }, ask: string) {
+    if (!confirm(ask)) return;
+    setNote(null);
+    const r = await cmd.call<{ deleted: number }>("site.forms.delete", input);
+    if (r) { setNote(r.deleted === 1 ? "Deleted 1 message." : `Deleted ${r.deleted} messages.`); await load(); }
+  }
+
   async function kit(name: string, input: object, done: string) {
     setNote(null);
     if (await cmd.call(name, input)) { setNote(done); setApiKey(""); await load(); onDraftChange(); }
@@ -150,13 +157,23 @@ export function SiteForms({ onDraftChange }: { onDraftChange: () => void }) {
       <ErrorBox error={cmd.error} />
 
       <div className="grid gap-2 text-sm" id="messages">
-        <b>Messages</b>
-        <p className="s">Every message sent through your website is kept here, whether or not its email went out.</p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <b>Messages</b>
+          {forms.messages.some((m) => m.state === "spam") && (
+            <button type="button" className="btn text" data-testid="site-messages-delete-spam" disabled={cmd.busy}
+              onClick={() => void remove({ spam: true }, "Delete every message marked as spam?")}>Delete all spam</button>
+          )}
+        </div>
+        <p className="s">Every message sent through your website is kept here, whether or not its email went out, until you delete it.</p>
         {forms.messages.length === 0 ? <p className="s">None yet.</p> : (
           <ul className="grid gap-2" data-testid="site-messages">
             {forms.messages.map((m) => (
               <li key={m.id} className="grid gap-1 border-b border-divider pb-2">
-                <span><b>{m.name}</b> · <a href={`mailto:${m.email}`}>{m.email}</a> <span className="text-muted">· {when(m.at)}</span></span>
+                <span className="flex items-start justify-between gap-2">
+                  <span className="min-w-0 break-words"><b>{m.name}</b> · <a href={`mailto:${m.email}`}>{m.email}</a> <span className="text-muted">· {when(m.at)}</span></span>
+                  <button type="button" className="btn text shrink-0" data-testid="site-message-delete" disabled={cmd.busy} aria-label={`Delete the message from ${m.name}`}
+                    onClick={() => void remove({ ids: [m.id] }, `Delete the message from ${m.name}?`)}>Delete</button>
+                </span>
                 <span className="whitespace-pre-wrap break-words">{m.message}</span>
                 <span className={m.resend ? "text-danger" : "text-muted"} data-testid="site-message-state">
                   {m.state === "sent" ? `Emailed to ${m.to}` : m.state === "spam" ? `Looks like spam: not emailed${SPAM_WHY[m.why ?? ""] ?? ""}` : m.state === "failed" ? `Not emailed: ${m.error}` : m.resend ? "Not emailed: sending it was cut off" : "Sending"}
