@@ -82,6 +82,18 @@ test("the legend's boxes and the All / Confirmed / Possible picks show just what
   await expect(page.getByTestId("legend-nextStep")).toBeChecked();
 });
 
+/** Seeded in scripts/seed.ts: Rocky Mountain Folks Festival 2027 runs 2027-08-20 to 2027-08-22 (a fixed future edition). */
+test("a festival shows on every day it runs, matching the day panel", async ({ page }) => {
+  await signInAs(page, "rudy");
+  await page.goto(A("/calendar?m=2027-08"));
+  for (const d of ["2027-08-20", "2027-08-21", "2027-08-22"]) {
+    await expect(page.getByRole("button", { name: d })).toContainText("Rocky Mountain Folks Festival");
+  }
+  await expect(page.getByRole("button", { name: "2027-08-23" })).not.toContainText("Rocky Mountain Folks Festival");
+  await page.getByRole("button", { name: "2027-08-21" }).click();
+  await expect(page.getByTestId("day-panel")).toContainText("Rocky Mountain Folks Festival");
+});
+
 test("a member sees the Calendar nav link, and no booking boxes in the legend", async ({ page }) => {
   await signInAs(page, "hugo");
   await expect(page.getByTestId("tab-calendar")).toBeVisible(); // fixed first item: never in More

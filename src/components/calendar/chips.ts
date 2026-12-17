@@ -18,7 +18,8 @@ export function chipText(i: CalendarItem): string {
 export function chipClass(i: CalendarItem): string {
   const outl = i.kind === "deadline" && (i.estimated || i.target) ? ` ${s.outl}` : "";
   const k = i.kind === "show" && i.hold ? "hold" : i.kind;
-  return `${s.chip} ${s[`k-${k}`]}${outl}${i.kind === "pitchDate" && i.past ? ` ${s.past}` : ""}`;
+  const cont = i.kind === "festivalDay" && !i.firstDay ? ` ${s.cont}` : "";
+  return `${s.chip} ${s[`k-${k}`]}${outl}${cont}${i.kind === "pitchDate" && i.past ? ` ${s.past}` : ""}`;
 }
 
 export function dotClass(i: CalendarItem): string {

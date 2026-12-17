@@ -9,8 +9,8 @@ export function DayCell({ date, items, inMonth, today, selected, conflict, festi
   tourChips?: TourChip[]; underTour?: boolean; place?: React.CSSProperties;
   onSelect(d: string): void;
 }) {
-  // A festival's later days are only a shade; they get no chip or dot of their own.
-  const shown = items.filter((i) => i.kind !== "festivalDay" || i.firstDay);
+  // A festival shows on every day it runs (the day panel lists it on each of them too); later days read as a continuation.
+  const shown = items;
   const cls = [s.cell, !inMonth && s.other, festival && s.fest, conflict && s.conflict, selected && s.sel, today && s.today, underTour && s.underTour].filter(Boolean).join(" ");
   return (
     <button type="button" className={cls} aria-label={date} aria-pressed={selected} style={place} data-testid={`day-${date}`} onClick={() => onSelect(date)}>

@@ -32,6 +32,8 @@
 .k-opens { background: var(--success-bg); color: var(--success-text); }
 .k-seriesStart { background: var(--divider); color: var(--ink); border-color: var(--muted); }
 .k-festivalDay { background: transparent; color: var(--accent-soft-text); border-color: var(--accent); }
+/* A festival's later days: same chip, flat left edge and no left border, so it reads as carrying on from the day before. */
+.k-festivalDay.cont { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left-color: transparent; opacity: 0.8; }
 @media (prefers-color-scheme: dark) { :global(:root:not([data-theme="light"])) .k-nextStep { color: #2b0a16; } :global(:root:not([data-theme="light"])) .k-deadline { background: #d97706; } :global(:root:not([data-theme="light"])) .k-deadline.outl { color: #f0a640; border-color: #f0a640; background: transparent; } }
 :global(:root[data-theme="dark"]) .k-nextStep { color: #2b0a16; } :global(:root[data-theme="dark"]) .k-deadline { background: #d97706; } :global(:root[data-theme="dark"]) .k-deadline.outl { color: #f0a640; border-color: #f0a640; background: transparent; }
 .past { text-decoration: line-through; opacity: .7; }
