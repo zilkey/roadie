@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import Link, { useArtist } from "@/lib/artist";
-import { ErrorBox, useCommand } from "@/components/ui";
+import { ErrorBox, useCommand, useUndo } from "@/components/ui";
 import { FileIcon } from "@/components/music/common";
 import { DrivePicker, type Pick } from "@/components/music/DrivePicker";
 import { Upload } from "@/components/music/Upload";
@@ -41,7 +41,7 @@ export function ReleaseFiles({ data }: { data: ReleaseData }) {
   const outsideOwners = [...new Set(gaps.filter((f) => f.inBandFolder === false).map((f) => localPart(f.ownerEmail)).filter(Boolean))];
 
   return (
-    <div className="grid gap-5" data-testid="release-files">
+    <div className="grid gap-6" data-testid="release-files">
       {data.admin && gaps.length > 0 && (
         <div className="sg-strip" data-testid="files-gap">
           <span className="sg-strip-t">
@@ -50,11 +50,11 @@ export function ReleaseFiles({ data }: { data: ReleaseData }) {
           </span>
           <span className="flex flex-wrap gap-2">
             {gaps.some((f) => missingOf(f).length > 0) && (
-              <button type="button" className="btn outline sm" disabled={busy} data-testid="fix-share"
+              <button type="button" className="btn ghost sm" disabled={busy} data-testid="fix-share"
                 onClick={() => call("files.shareWithBand", { ids: gaps.filter((f) => missingOf(f).length > 0).map((f) => f.id) })}>Share with band</button>
             )}
             {gaps.some((f) => f.inBandFolder === false) && (
-              <button type="button" className="btn outline sm" disabled={busy} data-testid="fix-copy"
+              <button type="button" className="btn ghost sm" disabled={busy} data-testid="fix-copy"
                 onClick={() => call("releases.files.copyToFolder", { releaseId: release.id, ids: gaps.filter((f) => f.inBandFolder === false).map((f) => f.id) })}>Copy into release folder</button>
             )}
           </span>
@@ -71,7 +71,7 @@ export function ReleaseFiles({ data }: { data: ReleaseData }) {
         <h2 id="track-files-h" className="card-h">Track files</h2>
         <span className="s">Mixes, masters, stems and session files live on each track.</span>
         {data.tracks.length === 0 && <span className="s">No tracks yet.</span>}
-        <div className="flex flex-wrap gap-x-5 gap-y-2">
+        <div className="flex flex-wrap gap-x-6 gap-y-2">
           {data.tracks.map((t) => {
             const n = data.files.filter((f) => f.releaseTrackId === t.id).length;
             return (
@@ -90,6 +90,7 @@ function FileGroup({ releaseId, hasFolder, kind, label, hint, admin, files, excl
   releaseId: string; hasFolder: boolean; kind: FileKind; label: string; hint: string; admin: boolean; files: FileRow[]; exclude: string[];
 }) {
   const { call, error, busy } = useCommand();
+  const undo = useUndo();
   const artistDoc = useArtist().doc;
   const [adding, setAdding] = useState(false);
   const [picks, setPicks] = useState<Pick[]>([]);
@@ -102,7 +103,7 @@ function FileGroup({ releaseId, hasFolder, kind, label, hint, admin, files, excl
 
   return (
     <section className="sg-files" data-testid={`files-group-${kind}`} aria-labelledby={`files-h-${kind}`}>
-      <div className="sg-sech px-5 pb-2.5 pt-3.5">
+      <div className="sg-sech px-6 pb-3 pt-4">
         <span className="grid gap-0.5">
           <h3 id={`files-h-${kind}`} className="text-base font-extrabold">{label}</h3>
           <span className="s">{hint}</span>
@@ -117,7 +118,7 @@ function FileGroup({ releaseId, hasFolder, kind, label, hint, admin, files, excl
         )}
       </div>
       {admin && adding && (
-        <div className="grid gap-2 border-t border-line px-5 py-3">
+        <div className="grid gap-2 border-t border-line px-6 py-3">
           <DrivePicker all kinds={RELEASE_FILE_KINDS} defaultKind={kind} placeholder="Search Drive…" exclude={exclude} onChange={setPicks} testid={`picker-${kind}`} />
           <button type="button" className="btn acc justify-self-start" disabled={busy || picks.length === 0} onClick={attach} data-testid={`attach-${kind}`}>
             Attach {picks.length || ""} file{picks.length === 1 ? "" : "s"}
@@ -132,19 +133,19 @@ function FileGroup({ releaseId, hasFolder, kind, label, hint, admin, files, excl
             <div className="sg-rowh">
               <FileIcon mime={f.mimeType} kind={f.kind} provider={f.driveFileId ? undefined : f.provider ?? providerFor(f.url)} />
               <span className="sg-rowt">
-                <a href={f.url} target="_blank" rel="noreferrer" className="truncate font-bold" data-testid="file-label">{f.title}</a>
+                <a href={f.url} target="_blank" rel="noreferrer" className="truncate font-semibold" data-testid="file-label">{f.title}</a>
                 <span className="s">{[fileTypeLabel(f), f.ownerEmail ? `added by ${localPart(f.ownerEmail)}` : null].filter(Boolean).join(" · ")}</span>
               </span>
               <span className="sg-rowa items-center">
                 {tag}
-                {admin && <button type="button" className="btn danger sm" disabled={busy} data-testid="file-remove"
-                  onClick={() => confirm(`Remove ${f.title} from this release? ${f.driveFileId ? "The Drive file stays put." : "The link itself is untouched."}`) && call("files.remove", { id: f.id })}>Remove</button>}
+                {admin && <button type="button" className="btn quiet sm" disabled={busy || undo.busy} data-testid="file-remove"
+                  onClick={() => void undo.run("files.remove", { id: f.id }, { done: `Removed ${f.title}${f.driveFileId ? ". The Drive file stays put" : ""}` })}>Remove</button>}
               </span>
             </div>
           </div>
         );
       })}
-      <ErrorBox error={error} />
+      <ErrorBox error={error ?? undo.error} />
     </section>
   );
 }

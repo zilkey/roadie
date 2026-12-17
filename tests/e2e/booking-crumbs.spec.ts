@@ -41,37 +41,47 @@ test("a pitch in a campaign: the sidebar marks the campaign and the crumbs lead 
     const select = page.getByTestId("pitch-campaign-select");
     await select.selectOption({ label: name });
     moved = true;
-    await expect(page.getByTestId("crumb-2")).toHaveText(name); // Booking › Campaigns › the campaign › Pine Hollow Lounge
+    await expect(select.locator("option:checked")).toHaveText(name);
+    // The crumbs are the way taken, so go in through the campaign: Booking › the campaign › the pitch
+    const open = async () => {
+      await page.goto(A("/booking/campaigns/" + campaignId));
+      await pine(page).click();
+      await expect(page.getByTestId(/^pitch-(page|body)$/)).toBeVisible();
+    };
+    await open();
+    await expect(page.getByTestId("breadcrumbs-0")).toHaveText("Booking");
+    await expect(page.getByTestId("breadcrumbs-1")).toHaveText(name);
     await expectCurrent(page, seg);
 
-    // Search Gmail: Booking › Campaigns › the campaign › the pitch › Search Gmail, the campaign still marked
+    // Search Gmail: Booking › the campaign › the pitch › Search Gmail, the campaign still marked
     await page.getByTestId("search-gmail").click();
     await expect(page.getByTestId("gmail-search-page")).toBeVisible();
     await expect(page.getByTestId("gmail-search-page").locator(".page-meta")).toContainText("Looks in rudy@example.com"); // no booking mailbox set: the caller's own
-    await expect(page.getByTestId("crumb-1")).toHaveText("Campaigns");
-    await expect(page.getByTestId("crumb-2")).toHaveText(name);
-    await expect(page.getByTestId("crumb-3")).toHaveText("Pine Hollow Lounge");
-    await expect(page.getByTestId("crumb-current")).toHaveText("Search Gmail");
+    await expect(page.getByTestId("breadcrumbs-1")).toHaveText(name);
+    await expect(page.getByTestId("breadcrumbs-2")).toHaveText("Pine Hollow Lounge");
+    await expect(page.getByTestId("breadcrumbs-current")).toHaveText("Search Gmail");
     await expectCurrent(page, seg);
     const query = new URL(page.url()).search;
 
     // New email on the pitch: the same trail
+    await open();
     await page.goto(A(`/booking/email/new${query}`));
     await expect(page.getByTestId("compose-page")).toBeVisible();
-    await expect(page.getByTestId("crumb-2")).toHaveText(name);
-    await expect(page.getByTestId("crumb-3")).toHaveText("Pine Hollow Lounge");
+    await expect(page.getByTestId("breadcrumbs-1")).toHaveText(name);
+    await expect(page.getByTestId("breadcrumbs-2")).toHaveText("Pine Hollow Lounge");
     await expectCurrent(page, seg);
 
-    // Find sent emails for the campaign: Booking › Campaigns › the campaign › Find sent emails
+    // Find sent emails for the campaign: Booking › the campaign › Find sent emails
+    await page.goto(A("/booking/campaigns/" + campaignId));
     await page.goto(A(`/booking/email/find?campaign=${campaignId}`));
-    await expect(page.getByTestId("crumb-1")).toHaveText("Campaigns");
-    await expect(page.getByTestId("crumb-2")).toHaveText(name);
-    await expect(page.getByTestId("crumb-current")).toHaveText("Find sent emails");
+    await expect(page.getByTestId("breadcrumbs-1")).toHaveText(name);
+    await expect(page.getByTestId("breadcrumbs-current")).toHaveText("Find sent emails");
     await expectCurrent(page, seg);
 
     // The campaign crumb goes back to the campaign
+    await open();
     await page.goto(A(`/booking/email/search${query}`));
-    await page.getByTestId("crumb-2").click();
+    await page.getByTestId("breadcrumbs-1").click();
     await expect(page).toHaveURL(new RegExp(`/booking/campaigns/${campaignId}$`));
     await expect(page.getByTestId("pitch-list")).toContainText("Pine Hollow Lounge");
   } finally {
@@ -80,14 +90,26 @@ test("a pitch in a campaign: the sidebar marks the campaign and the crumbs lead 
         await page.goto(A("/booking/campaigns/" + campaignId));
         await pine(page).click();
         await page.getByTestId("pitch-campaign-select").selectOption({ label: "Ongoing (no campaign)" });
-        await expect(page.getByTestId("crumb-2")).toHaveText("Ongoing");
+        // The trail is the way taken (Booking › the campaign › the pitch), so it no longer follows the pitch into Ongoing: the select does.
+        await expect(page.getByTestId("pitch-campaign-select").locator("option:checked")).toHaveText("Ongoing (no campaign)");
       }
       // and close the campaign: while one is active, a flag asks which campaign (booking.spec flags straight onto Ongoing)
       await page.goto(A("/booking/campaigns/" + campaignId));
-      page.once("dialog", (d) => void d.accept());
       await page.getByTestId("campaign-more-actions").click();
       await page.getByTestId("campaign-close").click();
       await expect(page.getByTestId("campaign-closed")).toBeVisible();
     }
+  }
+});
+
+test("All campaigns is a plain list to navigate from: no Grid / List toggle, and an old ?view=sheet shows the list", async ({ page }) => {
+  await signInAs(page, "rudy");
+  for (const q of ["", "?view=sheet"]) {
+    await page.goto(A(`/booking/campaigns${q}`));
+    await expect(page.getByTestId("campaigns-active")).toBeVisible();
+    await expect(page.getByTestId("campaign-row-ongoing")).toBeVisible();
+    await expect(page.getByTestId("list-view-grid")).toHaveCount(0);
+    await expect(page.getByTestId("list-view-list")).toHaveCount(0);
+    await expect(page.getByTestId("campaigns-page").getByRole("grid")).toHaveCount(0);
   }
 });

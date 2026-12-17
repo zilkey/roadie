@@ -283,7 +283,7 @@ describe("how a show reads (Events tab, Booking's Venue calendars)", () => {
     assert.equal(eventTime({}), "");
   });
   test("calendar days carry no zone", () => {
-    assert.equal(fmtEventDay("2031-03-14"), "Fri, Mar 14");
+    assert.equal(fmtEventDay("2031-03-14"), "Fri, Mar 14, 2031");
     assert.equal(fmtEventYear("2020-02-08"), "Sat, Feb 8, 2020");
   });
   test("headliners, then everyone else", () =>

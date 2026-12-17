@@ -12,7 +12,7 @@ export const isSectionId = (s: unknown): s is SectionId => (SECTION_IDS as reado
 /** A stored section id, with the old name of a renamed section mapped to its new one ("albums" became "releases"; Merch folded into the Fan Page, "fans"). */
 export const legacySectionId = (s: unknown): unknown => (s === "albums" ? "releases" : s === "merch" ? "fans" : s);
 
-export const SECTION_LABEL: Record<SectionId, string> = { booking: "Booking", emailList: "Email list", contacts: "Contacts", templates: "Email templates", tours: "Tours", shows: "Shows", songs: "Songs", releases: "Releases", setlists: "Setlist Templates", rehearsals: "Rehearsals", stagePlots: "Stage plots", money: "Money", fans: "Fan Page", posts: "Social Media", todos: "To Dos", website: "Website" };
+export const SECTION_LABEL: Record<SectionId, string> = { booking: "Booking", emailList: "Email list", contacts: "Contacts", templates: "Email templates", tours: "Tours", shows: "Shows", songs: "Songs", releases: "Releases", setlists: "Setlist templates", rehearsals: "Rehearsals", stagePlots: "Stage plots", money: "Money", fans: "Fan page", posts: "Social media", todos: "To-dos", website: "Website" };
 export const SectionSetInput = z.strictObject({ section: SectionIdSchema, hidden: z.boolean() });
 
 /**

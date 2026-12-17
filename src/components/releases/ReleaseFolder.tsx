@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import Link from "@/lib/artist";
 import { FolderPicker } from "@/components/google/FolderPicker";
 import type { Status } from "@/components/google/shared";
-import { ErrorBox, useCommand } from "@/components/ui";
+import { ErrorBox, useCommand, TextInput } from "@/components/ui";
 import { runCommand } from "@/lib/commands";
 import type { ReleaseRow } from "./common";
 
@@ -40,7 +40,7 @@ export function ReleaseFolder({ release, admin }: { release: ReleaseRow; admin: 
       {!open && (
         <div className="flex flex-wrap items-center gap-2">
           {link}
-          <button type="button" className={link ? "btn text sm" : "btn outline sm"} onClick={() => { setName(release.title); setOpen(true); }} data-testid={link ? "release-folder-change" : "connect-folder-btn"}>
+          <button type="button" className={link ? "btn quiet sm" : "btn ghost sm"} onClick={() => { setName(release.title); setOpen(true); }} data-testid={link ? "release-folder-change" : "connect-folder-btn"}>
             {link ? "Change" : "Connect Drive folder"}
           </button>
         </div>
@@ -54,7 +54,7 @@ export function ReleaseFolder({ release, admin }: { release: ReleaseRow; admin: 
           <form className="grid gap-1" onSubmit={(e) => { e.preventDefault(); if (name.trim() && hasReleases) void create(); }}>
             <label htmlFor="new-folder-name" className="lbl">Or create a new one</label>
             <div className="flex gap-2">
-              <input id="new-folder-name" className="input" value={name} disabled={!hasReleases} onChange={(e) => setName(e.target.value)} data-testid="new-folder-name" />
+              <TextInput id="new-folder-name"  value={name} disabled={!hasReleases} onChange={(e) => setName(e.target.value)} data-testid="new-folder-name" />
               <button className="btn acc" disabled={busy || !hasReleases || !name.trim()} data-testid="new-folder-create">Create</button>
             </div>
             {status && !hasReleases && (
@@ -62,7 +62,7 @@ export function ReleaseFolder({ release, admin }: { release: ReleaseRow; admin: 
             )}
           </form>
           <ErrorBox error={error} />
-          <div><button type="button" className="btn text" onClick={close} data-testid="connect-folder-cancel">Cancel</button></div>
+          <div><button type="button" className="btn quiet" onClick={close} data-testid="connect-folder-cancel">Cancel</button></div>
         </div>
       )}
     </div>

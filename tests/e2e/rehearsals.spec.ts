@@ -1,3 +1,4 @@
+import { backCrumb } from "./crumbs";
 import { test, expect, type Browser, type Page } from "@playwright/test";
 import { A, CAL } from "./env";
 
@@ -13,7 +14,10 @@ async function as(browser: Browser, key: string) {
 /** Opens a rehearsal from the rehearsal list, by its date label or name. */
 async function openRehearsal(page: Page, label: string) {
   await page.goto(A("/rehearsals"));
-  await page.getByTestId("rehearsals-list").getByText(label).first().click();
+  const list = page.getByTestId("rehearsals-list");
+  await expect(list.getByTestId("rehearsals-tabs")).toBeVisible();
+  if (!(await list.getByText(label).count())) await list.getByTestId("rehearsals-tabs-past").click(); // Upcoming is the first tab
+  await list.getByText(label).first().click();
   await expect(page).toHaveURL(/\/rehearsals\/[^/]+$/);
   await expect(page.getByTestId("rehearsal-page")).toBeVisible();
 }
@@ -54,8 +58,9 @@ test("a member adds an expense on a rehearsal (the card links to the full form) 
   await card.getByTestId("expenses-full-form").click();
   // the full form opens for this rehearsal, gas the default; Back returns to its Money tab
   await expect(hugo.page).toHaveURL(/\/money\/expense\?rehearsalId=/);
-  await expect(hugo.page.getByText(/^Rehearsal · /)).toContainText("Oct 29");
-  await hugo.page.getByTestId("back").click();
+  await expect(hugo.page.getByTestId("add-expense")).toContainText("Rehearsal · ");
+  await expect(hugo.page.getByTestId("add-expense")).toContainText("Oct 29");
+  await hugo.page.getByTestId("add-expense-close").click(); // Close goes back to the rehearsal's Money tab
   await expect(hugo.page).toHaveURL(/\/rehearsals\/[^/]+\?tab=money$/);
   await card.getByTestId("expenses-full-form").click();
   await hugo.page.getByTestId("exp-cat").click();
@@ -140,20 +145,23 @@ test("a rehearsal goes on the band calendar only from its button, after a previe
 });
 
 /** The seed has Oct 18 (Rudy's basement) and Oct 29 (The Attic); the clock is pinned between them. */
-test("rehearsals page splits into Upcoming and Past tables", async ({ browser }) => {
+test("rehearsals page splits into Upcoming and Past tabs, with counts", async ({ browser }) => {
   const { page, close } = await as(browser, "rudy");
   await page.clock.setFixedTime(new Date("2026-10-26T12:00:00-06:00"));
   await page.goto(A("/rehearsals"));
   const upcoming = page.getByTestId("rehearsals-upcoming");
-  const past = page.getByTestId("rehearsals-past");
-  await expect(upcoming.getByRole("heading", { name: "Upcoming" })).toBeVisible();
-  await expect(past.getByRole("heading", { name: "Past" })).toBeVisible();
+  await expect(page.getByTestId("rehearsals-tabs-upcoming")).toHaveText(/^Upcoming · \d+$/);
+  await expect(page.getByTestId("rehearsals-tabs-past")).toHaveText(/^Past · \d+$/);
   await expect(upcoming.getByText("The Attic")).toBeVisible();
   await expect(upcoming.getByText("Rudy's basement")).toHaveCount(0);
+  await expect(page.getByTestId("rehearsals-past")).toHaveCount(0);
+  await page.getByTestId("rehearsals-tabs-past").click();
+  const past = page.getByTestId("rehearsals-past");
   await expect(past.getByText("Rudy's basement")).toBeVisible();
-  await expect(past.getByText("The Attic")).toHaveCount(0);
+  await expect(past.getByText("Oct 29")).toHaveCount(0); // (not the place: other specs add past rehearsals at The Attic)
   await close();
 });
+
 
 /** The Notes card edits in place: an admin taps the text, types, leaves it, and it saves; a member reads plain text. */
 test("rehearsal notes edit in place for an admin and read as plain text for a member", async ({ browser }) => {
@@ -204,7 +212,7 @@ test("an admin reorders a rehearsal's songs by dragging, and the order sticks", 
   const grip = (t: string) => page.getByTestId(`reh-song-row-${t}`).getByTestId("reh-song-grip");
   await grip("Gold Hour").dragTo(page.getByTestId("reh-song-row-Kerosene"));
   await expect(titles).toHaveText(["Gold Hour", "Kerosene"]);
-  await expect(page.getByTestId("save-status")).toHaveText("Saved");
+  await expect(page.getByTestId("save-status")).toHaveText(/^Saved/);
   await page.reload();
   await expect(titles).toHaveText(["Gold Hour", "Kerosene"]);
   await expect(page.getByTestId("reh-song-row-Gold Hour").getByTestId("reh-song-note")).toContainText("Check the key change");
@@ -217,7 +225,7 @@ test("an admin reorders a rehearsal's songs by dragging, and the order sticks", 
 
   await grip("Kerosene").dragTo(page.getByTestId("reh-song-row-Gold Hour"));
   await expect(titles).toHaveText(["Kerosene", "Gold Hour"]);
-  await expect(page.getByTestId("save-status")).toHaveText("Saved");
+  await expect(page.getByTestId("save-status")).toHaveText(/^Saved/);
   await close();
 });
 
@@ -231,11 +239,11 @@ test("an admin adds an agenda item and drags it between the songs", async ({ bro
   await page.getByTestId("reh-item-input").fill(item);
   await page.getByTestId("reh-item-add").click();
   await expect.poll(texts).toEqual(["Kerosene", "Gold Hour", item]);
-  await expect(page.getByTestId("save-status")).toHaveText("Saved");
+  await expect(page.getByTestId("save-status")).toHaveText(/^Saved/);
 
   await page.getByTestId(`reh-item-row-${item}`).getByTestId("reh-item-grip").dragTo(page.getByTestId("reh-song-row-Gold Hour"));
   await expect.poll(texts).toEqual(["Kerosene", item, "Gold Hour"]);
-  await expect(page.getByTestId("save-status")).toHaveText("Saved");
+  await expect(page.getByTestId("save-status")).toHaveText(/^Saved/);
   await page.reload();
   await expect.poll(texts).toEqual(["Kerosene", item, "Gold Hour"]);
 
@@ -243,7 +251,7 @@ test("an admin adds an agenda item and drags it between the songs", async ({ bro
   await page.getByTestId("reh-item-text-input").fill(`${item} and tune`);
   await page.getByTestId("reh-item-text-input").press("Enter");
   await expect(page.getByTestId(`reh-item-row-${item} and tune`)).toBeVisible();
-  await expect(page.getByTestId("save-status")).toHaveText("Saved");
+  await expect(page.getByTestId("save-status")).toHaveText(/^Saved/);
 
   const hugo = await as(browser, "hugo");
   await openRehearsal(hugo.page, "Oct 29");
@@ -254,7 +262,7 @@ test("an admin adds an agenda item and drags it between the songs", async ({ bro
 
   await page.getByTestId(`reh-item-row-${item} and tune`).getByTestId("reh-item-remove").click();
   await expect.poll(texts).toEqual(["Kerosene", "Gold Hour"]);
-  await expect(page.getByTestId("save-status")).toHaveText("Saved");
+  await expect(page.getByTestId("save-status")).toHaveText(/^Saved/);
   await close();
 });
 
@@ -289,9 +297,9 @@ test("a rehearsal song opens the song page, whose Back returns to the rehearsal"
   await page.getByTestId("reh-song-row-Glass Coast").getByTestId("reh-song-open").click();
   await expect(page.getByTestId("song-page")).toBeVisible();
   await expect(page).toHaveURL(/\/songs\/[^/?]+\?rehearsal=/);
-  await expect(page.getByTestId("back")).toHaveText(/^← Rehearsal · \w+, Oct 18$/);
+  await expect(backCrumb(page)).toHaveText(/^Rehearsal · \w+, Oct 18$/);
   await page.reload();
-  await page.getByTestId("back").click();
+  await backCrumb(page).click();
   await expect(page.getByTestId("rehearsal-page")).toBeVisible();
   expect(page.url()).toBe(rehUrl);
   await close();
@@ -365,4 +373,34 @@ test("an admin sets a bandmate's home and cars on People; the gas form asks whic
     await expect(sheet.getByTestId("person-sheet-home")).toHaveValue("");
     await close();
   }
+});
+
+test("Add rehearsal drops ?new=1 from the address; Import from setlist offers templates and show setlists, grouped, and a show's songs come in", async ({ browser }) => {
+  const { page, close } = await as(browser, "rudy");
+  await page.goto(A("/rehearsals/new"));
+  await expect(page).toHaveURL(/\/rehearsals\/[^/?]+\?new=1/);
+  await page.getByTestId("reh-save").click();
+  await expect(page.getByTestId("draft-badge")).toHaveCount(0);
+  await expect(page).not.toHaveURL(/new=1/);
+
+  await page.getByTestId("reh-import-setlist").click();
+  const dlg = page.getByTestId("imp-dialog");
+  await expect(dlg.getByTestId("imp-setlist")).toBeVisible();
+  const groups = await dlg.getByTestId("imp-setlist").locator("optgroup").evaluateAll((els) => els.map((e) => (e as HTMLOptGroupElement).label));
+  expect(groups).toContain("Show setlists"); // the seed's show setlists; templates come first when the band has any
+  if (groups.includes("Templates")) expect(groups.indexOf("Templates")).toBeLessThan(groups.indexOf("Show setlists"));
+  const show = dlg.getByTestId("imp-setlist").locator("optgroup option").filter({ hasText: "Deep End" });
+  await dlg.getByTestId("imp-setlist").selectOption({ label: await show.first().innerText() });
+  await expect(dlg.getByTestId("imp-song").first()).toBeVisible();
+  const n = await dlg.getByTestId("imp-song").count();
+  expect(n).toBeGreaterThan(0);
+  // Close is at the top right of the title row
+  const title = await dlg.getByRole("heading").boundingBox();
+  const close_ = await dlg.getByTestId("imp-close").boundingBox();
+  expect(close_!.y).toBeLessThan(title!.y + title!.height);
+  await dlg.getByTestId("imp-confirm").click();
+  await expect(dlg).toBeHidden();
+  await expect(page.getByTestId("reh-songs-card")).toContainText("Imported from the Deep End");
+  await expect(page.getByTestId("reh-songs-card")).toContainText(`${n} song`);
+  await close();
 });

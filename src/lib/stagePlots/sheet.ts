@@ -1,5 +1,6 @@
 import { isPlaced } from "./plot";
 import type { PlotShape } from "@/schema/stagePlots";
+import { date } from "../format";
 
 /** What the sheet, the PDF and the engineer page list: one place turns a plot into rows. Pure, so the browser and the server agree. */
 export type SheetPlot = PlotShape & { name?: string; version?: number };
@@ -25,4 +26,4 @@ export const mixRows = (plot: SheetPlot, names: Record<string, string> = {}): Mi
   }));
 
 /** "Oct 25, 2026" in UTC, so server and browser print the same day. */
-export const sheetDate = (d: Date = new Date()) => d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+export const sheetDate = (d: Date = new Date()) => date(d, { year: true, zone: "UTC" });

@@ -2,14 +2,15 @@
 import { useMemo } from "react";
 import { useSearchParams } from "next/navigation";
 import { useArtistRouter } from "@/lib/artist";
-import { ErrorBox, PageTitle, useCommand } from "@/components/ui";
+import { EmptyState, ErrorBox, PageHeader, StatusBadge, useCommand, NativeSelect } from "@/components/ui";
 import { EXPENSE_LABEL, INCOME_LABEL, METHOD_LABEL, formatCents } from "@/lib/money";
 import { MEALS_PCT, defaultTaxYear, mileageRate, moneyYears, necThreshold, taxReport, unassignedIncome, type TaxEntry, type TaxLineTotal } from "@/lib/taxes";
 import { useMoneyData } from "./useMoneyData";
 import { useAdmins } from "./MoneyNav";
 import { PrintIcon } from "@/components/print/PrintDialog";
+import { date } from "@/lib/format";
 
-const shortDate = (s: string) => new Date(s + "T00:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" });
+const shortDate = (d: string) => date(d);
 const amt = (c: number) => (c ? formatCents(c) : "—");
 
 /**
@@ -44,18 +45,18 @@ export function TaxReport({ uid }: { uid: string }) {
   const setYear = (y: string) => go({ year: Number(y) });
 
   return (
-    <div className="grid gap-5" data-testid="tax-report">
-      <PageTitle title={`${name}'s taxes`} sub="What went through their account, sorted the way Schedule C asks for it"
-        actions={<div className="flex flex-nowrap items-center gap-2">
+    <div className="grid gap-6" data-testid="tax-report">
+      <PageHeader title={`${name}'s taxes`} meta="What went through their account, sorted the way Schedule C asks for it" parents={[{ label: "Money", href: "/money" }]}
+        menu={{ element: <div className="flex flex-wrap items-center gap-2">
           <Switch label="Use standard rate" on={useStandardRate} onClick={() => go({ std: !useStandardRate })} testid="tax-standard-rate" />
           <Switch label="Include cash" on={includeCash} onClick={() => go({ cash: !includeCash })} testid="tax-include-cash" />
-          <select className="select w-auto" value={year} onChange={(e) => setYear(e.target.value)} data-testid="tax-year" aria-label="Tax year">
+          <NativeSelect className="w-auto" value={year} onChange={(e) => setYear(e.target.value)} data-testid="tax-year" aria-label="Tax year">
             {[...new Set([...years, year])].sort((a, b) => b - a).map((y) => <option key={y} value={y}>{y}</option>)}
-          </select>
+          </NativeSelect>
           <button type="button" className="icon-btn" onClick={() => window.print()} data-testid="tax-print" aria-label="Print" title="Print"><PrintIcon /></button>
-        </div>} />
+        </div> }} />
       <ErrorBox error={error} />
-      {d.users.rows && !isAdmin && <div className="empty" data-testid="tax-not-admin">{name} isn&apos;t an admin, so nothing goes through their account.</div>}
+      {d.users.rows && !isAdmin && <EmptyState compact testid="tax-not-admin" title={`${name} isn't an admin, so nothing goes through their account.`} />}
 
       {loose.length > 0 && (
         <div className="card tax-notice" data-testid="tax-unassigned">
@@ -65,11 +66,11 @@ export function TaxReport({ uid }: { uid: string }) {
             <div key={x.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2" data-testid={`tax-unassigned-${x.id}`}>
               <span className="min-w-0"><b>{x.from}</b> <span className="s">· {INCOME_LABEL[x.category] ?? x.category} · {shortDate(x.receivedAt!)}{x.method ? ` · ${METHOD_LABEL[x.method] ?? x.method}` : ""}</span></span>
               <span className="flex items-center gap-2">
-                <b className="font-mono">{formatCents(x.amount)}</b>
-                <select className="select w-auto" value="" disabled={busy} onChange={(e) => e.target.value && void call("income.assign", { id: x.id, receivedBy: e.target.value })} data-testid={`tax-assign-${x.id}`} aria-label={`Who received ${x.from}`}>
+                <b className="tabular-nums">{formatCents(x.amount)}</b>
+                <NativeSelect className="w-auto" value="" disabled={busy} onChange={(e) => e.target.value && void call("income.assign", { id: x.id, receivedBy: e.target.value })} data-testid={`tax-assign-${x.id}`} aria-label={`Who received ${x.from}`}>
                   <option value="">Who got it?</option>
                   {admins.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-                </select>
+                </NativeSelect>
               </span>
             </div>
           ))}
@@ -83,7 +84,7 @@ export function TaxReport({ uid }: { uid: string }) {
           {need1099.map((p) => (
             <div key={p.key} className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2" data-testid={`tax-1099-warning-${p.key}`}>
               <span className="min-w-0"><b>{p.name}</b> <span className="s">· {p.count === 1 ? "1 payment" : `${p.count} payments`}</span></span>
-              <b className="font-mono">{formatCents(p.total)}</b>
+              <b className="tabular-nums">{formatCents(p.total)}</b>
             </div>
           ))}
         </div>
@@ -110,14 +111,14 @@ export function TaxReport({ uid }: { uid: string }) {
         <Line n="" label={includeCash ? "Received any other way (check, Venmo, card…)" : "Received by check, Venmo, card…"} value={r.income.nonCash} testid="tax-noncash" sub
           detail={r.income.byMethod.length > 0 && (
             <div className="tax-detail">
-              {r.income.byMethod.map((m) => <div key={m.method} className="tax-dl"><span>{m.method === "unknown" ? "Method not recorded" : METHOD_LABEL[m.method] ?? m.method}</span><span className="font-mono">{formatCents(m.amount)}</span></div>)}
+              {r.income.byMethod.map((m) => <div key={m.method} className="tax-dl"><span>{m.method === "unknown" ? "Method not recorded" : METHOD_LABEL[m.method] ?? m.method}</span><span className="tabular-nums">{formatCents(m.amount)}</span></div>)}
               {r.income.byMethod.some((m) => ["venmo", "square", "card"].includes(m.method)) && <p className="s">Venmo, Square and card payments may also be reported to the IRS on a 1099-K. Count them once.</p>}
             </div>
           )} />
         <Line n="1" label="Gross receipts or sales" value={r.income.gross} testid="tax-line-1" strong entries={r.income.entries} />
         <Line n="7" label="Gross income" value={r.income.gross} testid="tax-line-7" strong
           detail={r.income.byCategory.length > 0 && (
-            <div className="tax-detail">{r.income.byCategory.map((c) => <div key={c.category} className="tax-dl"><span>{INCOME_LABEL[c.category] ?? c.category}</span><span className="font-mono">{formatCents(c.amount)}</span></div>)}</div>
+            <div className="tax-detail">{r.income.byCategory.map((c) => <div key={c.category} className="tax-dl"><span>{INCOME_LABEL[c.category] ?? c.category}</span><span className="tabular-nums">{formatCents(c.amount)}</span></div>)}</div>
           )} />
 
         <h3 className="tax-part"><span>Part II</span> Expenses</h3>
@@ -141,7 +142,7 @@ export function TaxReport({ uid }: { uid: string }) {
         {r.payees.map((p) => (
           <div key={p.key} className="tax-row" data-testid={`tax-payee-${p.key}`}>
             <span className="tax-n" />
-            <span className="tax-label">{p.name} <span className="s">· {p.count === 1 ? "1 payment" : `${p.count} payments`}</span>{p.over && <span className="chip a ml-2" data-testid={`tax-payee-${p.key}-1099`}>1099-NEC</span>}</span>
+            <span className="tax-label">{p.name} <span className="s">· {p.count === 1 ? "1 payment" : `${p.count} payments`}</span>{p.over && <span className="ml-2"><StatusBadge status="deadline" label="1099-NEC" testid={`tax-payee-${p.key}-1099`} /></span>}</span>
             <span className="tax-amt">{formatCents(p.total)}</span>
           </div>
         ))}
@@ -158,9 +159,9 @@ export function TaxReport({ uid }: { uid: string }) {
 function Switch({ label, on, onClick, testid }: { label: string; on: boolean; onClick: () => void; testid: string }) {
   return (
     <button type="button" role="switch" aria-checked={on} onClick={onClick} data-testid={testid}
-      className="flex min-h-11 cursor-pointer items-center gap-2 whitespace-nowrap border-0 bg-transparent px-1 font-semibold" style={{ font: "inherit", color: "var(--ink)" }}>
+      className="flex min-h-control cursor-pointer items-center gap-2 whitespace-nowrap border-0 bg-transparent px-1 font-semibold" style={{ font: "inherit", color: "var(--ink)" }}>
       {label}
-      <span aria-hidden className="inline-flex items-center rounded-full p-[3px]" style={{ width: 44, height: 26, background: on ? "var(--accent)" : "var(--input-border)", justifyContent: on ? "flex-end" : "flex-start" }}>
+      <span aria-hidden className="inline-flex items-center rounded-full p-1" style={{ width: 44, height: 26, background: on ? "var(--accent)" : "var(--input-border)", justifyContent: on ? "flex-end" : "flex-start" }}>
         <span className="block rounded-full" style={{ width: 20, height: 20, background: "#fff" }} />
       </span>
     </button>
@@ -194,7 +195,7 @@ function Line({ n, label, value, raw, testid, strong, total, sub, entries, detai
           {entries.map((e) => (
             <div key={`${e.kind}-${e.id}`} className="tax-dl" data-testid={`${testid}-${e.kind}-${e.id}`}>
               <span><span className="s">{shortDate(e.date)}</span> {e.what}<span className="s">{e.kind === "expense" ? ` · ${EXPENSE_LABEL[e.category] ?? e.category}` : e.kind === "income" ? ` · ${INCOME_LABEL[e.category] ?? e.category}` : ""}{e.method ? ` · ${METHOD_LABEL[e.method] ?? e.method}` : ""}</span></span>
-              <span className="font-mono">{formatCents(e.amount)}</span>
+              <span className="tabular-nums">{formatCents(e.amount)}</span>
             </div>
           ))}
         </div>

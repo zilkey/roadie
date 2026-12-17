@@ -37,7 +37,7 @@ test("an edit that never reached the server survives a closed tab: it comes back
   const cleared = b.page.waitForResponse(isDraftCall("drafts.clear"));
   await b.page.goto(A(`/songs/${id}`));
   await expect(b.page.getByTestId("field-notes")).toHaveText("Capo 2 on the bridge");
-  await expect(b.page.getByTestId("save-status")).toHaveText("Saved");
+  await expect(b.page.getByTestId("save-status")).toHaveText(/^Saved/);
   await cleared; // every patch saved: the draft is gone
   await b.page.reload();
   await expect(b.page.getByTestId("field-notes")).toHaveText("Capo 2 on the bridge");

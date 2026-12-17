@@ -96,19 +96,19 @@ test("My money is one table: a pinned total, sorting, no reimbursement row, and 
   // The total is the sum of what is still owed back.
   const owedRows = rows.filter({ has: p.locator('[data-testid^="my-money-status-"]', { hasText: "Owed to you" }) });
   await expect(p.getByTestId("my-money-total-count")).toContainText(`${await owedRows.count()} expense`);
-  const owedSum = (await owedRows.locator("td.font-mono").allInnerTexts()).reduce((n: number, t: string) => n + money(t), 0);
+  const owedSum = (await owedRows.locator("td.num").allInnerTexts()).reduce((n: number, t: string) => n + money(t), 0);
   expect(money(await p.getByTestId("my-money-total-amount").innerText())).toBe(owedSum);
 
   // Sorting by Amount reorders the rows; the total stays first.
   await table.getByTestId("my-money-sort-amount").click();
   await expect(table.locator("th[aria-sort]")).toContainText("Amount");
-  const amounts = async () => (await rows.locator("td.font-mono").allInnerTexts()).map(money);
+  const amounts = async () => (await rows.locator("td.num").allInnerTexts()).map(money);
   const desc = await amounts();
   expect(desc).toEqual([...desc].sort((a, b) => b - a));
   await table.getByTestId("my-money-sort-amount").click();
   const asc = await amounts();
   expect(asc).toEqual([...asc].sort((a, b) => a - b));
-  await expect(table.locator("tbody tr").first()).toHaveAttribute("data-testid", "my-money-total");
+  await expect(p.getByTestId("my-money-total")).toBeVisible(); // the total sits above the table, not in it
 
   // An unpaid expense opens the editor; a changed What autosaves. A paid-back one doesn't open it.
   await rows.filter({ hasText: PAID }).click();

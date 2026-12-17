@@ -1,8 +1,9 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { ErrorBox, PageTitle, useCommand } from "@/components/ui";
+import { ConfirmDialog, EmptyState, ErrorBox, PageHeader, StatusBadge, TableLoading, useCommand } from "@/components/ui";
 import { usePlatformAdmin } from "@/lib/sharedEdit";
 import { useArtist } from "@/lib/artist";
+import { date } from "@/lib/format";
 
 interface Req { uid: string; name: string; email: string; artistName: string | null; note: string | null; requestedAt: string | null }
 interface Editor { uid: string; name: string; email: string; approvedAt: string | null }
@@ -16,9 +17,9 @@ interface PlatformArtistRow {
 interface ArtistList { limits: Record<string, number>; newArtistsToday: number; newArtistsPerDay: number; artists: PlatformArtistRow[] }
 
 const METER_LABEL: Record<string, string> = { roadieMessages: "Roadie", webLookups: "web", transcriptions: "voice", imageReads: "images", maps: "maps", publicMaps: "fan-page maps", siteStaging: "chat staging", siteLive: "chat live", sitePhotos: "site photos" };
-const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }) : "");
+const when = (iso: string | null) => (iso ? date(iso, { year: true, time: true }) : "");
 
-const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "");
+const day = (iso: string | null) => (iso ? date(iso, { year: true }) : "");
 
 /**
  * Admin › Platform: Roadie's own settings, for its platform admins only (platform/admins). Who may change the shared directory
@@ -37,15 +38,16 @@ function PlatformBody() {
   const load = useCallback(async () => { const r = await call<Lists>("sharedEditors.list", {}); if (r) setLists(r); }, []);
   useEffect(() => { void load(); }, [load]);
   const act = async (name: string, uid: string) => { if (await call(name, { uid })) await load(); };
+  const [revoking, setRevoking] = useState<Editor | null>(null);
 
   return (
-    <div className="grid gap-5" data-testid="platform-page">
-      <PageTitle title="Platform" sub="Roadie's own settings. Only platform admins see this page." />
+    <div className="grid gap-6" data-testid="platform-page">
+      <PageHeader title="Platform" meta="Roadie's own settings. Only platform admins see this page." />
       <ErrorBox error={error} />
       <section className="card" data-testid="platform-requests" aria-labelledby="platform-requests-title">
-        <h2 id="platform-requests-title" className="text-lg font-bold">Asked to edit shared records</h2>
+        <h2 id="platform-requests-title" className="text-lg font-extrabold">Asked to edit shared records</h2>
         <p className="s">Approved editors can change the venues, acts, promoters and festivals every band shares.</p>
-        {!lists ? <span className="s">Loading…</span> : lists.requests.length === 0 ? <div className="empty">No one is waiting.</div> : (
+        {!lists ? <TableLoading rows={2} /> : lists.requests.length === 0 ? <EmptyState compact title="No one is waiting." testid="platform-requests-empty" /> : (
           <div className="grid">
             {lists.requests.map((r) => (
               <div key={r.uid} className="d-row" data-testid={`platform-request-${r.uid}`}>
@@ -64,19 +66,22 @@ function PlatformBody() {
         )}
       </section>
       <section className="card" data-testid="platform-editors" aria-labelledby="platform-editors-title">
-        <h2 id="platform-editors-title" className="text-lg font-bold">Approved editors{lists ? ` (${lists.editors.length})` : ""}</h2>
-        {!lists ? <span className="s">Loading…</span> : lists.editors.length === 0 ? <div className="empty">No one yet.</div> : (
+        <h2 id="platform-editors-title" className="text-lg font-extrabold">Approved editors{lists ? ` (${lists.editors.length})` : ""}</h2>
+        {!lists ? <TableLoading rows={2} /> : lists.editors.length === 0 ? <EmptyState compact title="No one yet." testid="platform-editors-empty" /> : (
           <div className="grid">
             {lists.editors.map((e) => (
               <div key={e.uid} className="d-row" data-testid={`platform-editor-${e.uid}`}>
                 <div className="grid min-w-0 gap-0.5"><b>{e.name}</b><span className="s">{[e.email, e.approvedAt && `approved ${day(e.approvedAt)}`].filter(Boolean).join(" · ")}</span></div>
                 <button type="button" className="btn ghost sm" disabled={busy} data-testid={`platform-revoke-${e.uid}`}
-                  onClick={() => { if (confirm(`Take away ${e.name}'s approval to edit shared records?`)) void act("sharedEditors.revoke", e.uid); }}>Revoke</button>
+                  onClick={() => setRevoking(e)}>Revoke</button>
               </div>
             ))}
           </div>
         )}
       </section>
+      <ConfirmDialog open={!!revoking} testid="platform-revoke-confirm" danger confirmLabel="Revoke" busy={busy} title={`Revoke ${revoking?.name ?? ""}?`}
+        body="They can no longer change the venues, acts, promoters and festivals every band shares." onCancel={() => setRevoking(null)}
+        onConfirm={() => { const e = revoking; setRevoking(null); if (e) void act("sharedEditors.revoke", e.uid); }} />
       <NewArtists />
     </div>
   );
@@ -88,16 +93,16 @@ function NewArtists() {
   const [list, setList] = useState<ArtistList | null>(null);
   const load = useCallback(async () => { const r = await call<ArtistList>("platform.artists", {}); if (r) setList(r); }, []);
   useEffect(() => { void load(); }, [load]);
+  const [suspending, setSuspending] = useState<PlatformArtistRow | null>(null);
   const suspend = async (a: PlatformArtistRow, suspended: boolean) => {
-    if (suspended && !confirm(`Suspend ${a.name}? Its members lose it, and its fan page and Roadie stop working, until you unsuspend it.`)) return;
     if (await call("platform.suspend", { artistId: a.id, suspended })) await load();
   };
   return (
     <section className="card" data-testid="platform-artists" aria-labelledby="platform-artists-title">
-      <h2 id="platform-artists-title" className="text-lg font-bold">New artists{list ? ` (${list.artists.length})` : ""}</h2>
+      <h2 id="platform-artists-title" className="text-lg font-extrabold">New artists{list ? ` (${list.artists.length})` : ""}</h2>
       {list && <p className="s">{list.newArtistsToday} of {list.newArtistsPerDay} new artists today (UTC). Usage is today in each artist&apos;s own time zone.</p>}
       <ErrorBox error={error} />
-      {!list ? <span className="s">Loading…</span> : list.artists.length === 0 ? <div className="empty">No artists yet.</div> : (
+      {!list ? <TableLoading rows={3} /> : list.artists.length === 0 ? <EmptyState compact title="No artists yet." testid="platform-artists-empty" /> : (
         <div className="grid">
           {list.artists.map((a) => {
             const used = Object.entries(a.usage).filter(([, n]) => n > 0);
@@ -106,8 +111,8 @@ function NewArtists() {
                 <div className="grid min-w-0 gap-0.5">
                   <b>
                     {a.name}
-                    {a.exempt && <span className="pill ml-2" data-testid={`platform-artist-exempt-${a.id}`}>Exempt</span>}
-                    {a.suspendedAt && <span className="pill ml-2" data-testid={`platform-artist-suspended-${a.id}`}>Suspended {day(a.suspendedAt)}</span>}
+                    {a.exempt && <span className="ml-2"><StatusBadge status="exempt" tone="neutral" testid={`platform-artist-exempt-${a.id}`} /></span>}
+                    {a.suspendedAt && <span className="ml-2"><StatusBadge status="suspended" tone="bad" testid={`platform-artist-suspended-${a.id}`} label={`Suspended ${day(a.suspendedAt)}`} /></span>}
                   </b>
                   <span className="s">{[when(a.createdAt), a.creator && (a.creator.name ? `by ${a.creator.name}${a.creator.email ? ` (${a.creator.email})` : ""}` : `by ${a.creator.email || a.creator.uid}`), a.timeZone].filter(Boolean).join(" · ")}</span>
                   <span className="s" data-testid={`platform-artist-usage-${a.id}`}>
@@ -116,12 +121,15 @@ function NewArtists() {
                 </div>
                 {a.suspendedAt
                   ? <button type="button" className="btn ghost sm" disabled={busy} data-testid={`platform-unsuspend-${a.id}`} onClick={() => void suspend(a, false)}>Unsuspend</button>
-                  : <button type="button" className="btn ghost sm" disabled={busy || a.id === here} title={a.id === here ? "You're working in this artist" : undefined} data-testid={`platform-suspend-${a.id}`} onClick={() => void suspend(a, true)}>Suspend</button>}
+                  : <button type="button" className="btn ghost sm" disabled={busy || a.id === here} title={a.id === here ? "You're working in this artist" : undefined} data-testid={`platform-suspend-${a.id}`} onClick={() => setSuspending(a)}>Suspend</button>}
               </div>
             );
           })}
         </div>
       )}
+      <ConfirmDialog open={!!suspending} testid="platform-suspend-confirm" danger confirmLabel="Suspend" busy={busy} title={`Suspend ${suspending?.name ?? ""}?`}
+        body="Its members lose it, and its fan page and Roadie stop working, until you unsuspend it." onCancel={() => setSuspending(null)}
+        onConfirm={() => { const a = suspending; setSuspending(null); if (a) void suspend(a, true); }} />
     </section>
   );
 }

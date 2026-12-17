@@ -2,15 +2,14 @@
 import { useState } from "react";
 import { useParams } from "next/navigation";
 import Link, { useArtist, useZone } from "@/lib/artist";
-import { BackLink } from "@/components/BackLink";
 import { AdminOnly } from "@/components/Guard";
 import { InlineValue } from "@/components/InlineValue";
-import { ErrorBox, PageTitle, useCommand } from "@/components/ui";
+import { ButtonLink, ErrorBox, PageHeader, StatusBadge, useCommand, useUndo, NativeSelect, TextInput } from "@/components/ui";
 import { FileIcon } from "@/components/music/common";
 import { DrivePicker, type Pick } from "@/components/music/DrivePicker";
 import { Upload } from "@/components/music/Upload";
 import { AudioPanel, PlayToggle } from "@/components/music/AudioPlayer";
-import { ReleaseMissing, releaseHref, trackHref, useRelease, type ReleaseData, type FileRow, type TrackRow } from "@/components/releases/common";
+import { ReleaseMissing, TRACK_TONE, releaseHref, trackHref, useRelease, type ReleaseData, type FileRow, type TrackRow } from "@/components/releases/common";
 import { useCollection } from "@/lib/firestore-hooks";
 import { TRACK_FILE_KINDS, TRACK_STATUS_LABEL, fmtVersion, trackReached } from "@/lib/releases";
 import { MoneyInCard, MoneyOutCard } from "@/components/money/MoneyCards";
@@ -59,25 +58,23 @@ function TrackView({ d, track }: { d: ReleaseData; track: TrackRow }) {
 
   return (
     <div className="sg-page" data-testid="track-page">
-      <PageTitle
-        back={
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-            <BackLink mode="parent" href={`/releases/${release.id}`} label={release.title} />
-            <span className="flex gap-3 text-sm font-semibold">
-              {prev && <Link href={trackHref(release.id, prev.id)} data-testid="track-prev">‹ Track {prev.position}</Link>}
-              {next && <Link href={trackHref(release.id, next.id)} data-testid="track-next">Track {next.position} ›</Link>}
-            </span>
-          </div>
-        }
+      <PageHeader label={track.title} parents={[{ label: release.title, href: `/releases/${release.id}` }]}
         title={<>
-          <span className="lbl block" data-testid="track-pos">Track {track.position} of {d.tracks.length}{track.side ? ` · Side ${track.side}` : ""}</span>
           {admin
             ? <InlineValue testid="field-title" label="Title" kind="text" value={track.title} canEdit error={error}
                 validate={(v) => (v.trim() ? null : "A track needs a title")} onSave={(v) => update({ title: v.trim() })} />
             : track.title}
         </>}
-        sub={sub || undefined}
-        actions={<Link href={`/songs/${track.songId}`} className="btn outline" data-testid="open-song">Open song</Link>} />
+        status={<StatusBadge status={track.status} tone={TRACK_TONE[track.status]} label={TRACK_STATUS_LABEL[track.status]} testid="track-status-badge" />}
+        meta={<>
+          <span data-testid="track-pos">Track {track.position} of {d.tracks.length}{track.side ? ` · Side ${track.side}` : ""}</span>{sub && " · "}
+          {sub}
+          {(prev || next) && <span className="ml-3 inline-flex gap-3 font-semibold">
+            {prev && <Link href={trackHref(release.id, prev.id)} data-testid="track-prev">‹ Track {prev.position}</Link>}
+            {next && <Link href={trackHref(release.id, next.id)} data-testid="track-next">Track {next.position} ›</Link>}
+          </span>}
+        </>}
+        primary={<ButtonLink variant="secondary" href={`/songs/${track.songId}`} testid="open-song">Open song</ButtonLink>} />
       <ErrorBox error={error} />
 
       <section className="card" aria-label="Track status" data-testid="track-status">
@@ -87,15 +84,13 @@ function TrackView({ d, track }: { d: ReleaseData; track: TrackRow }) {
             const reached = trackReached(track.status, step);
             const label = step === "mixed" && track.status === "mixing" ? TRACK_STATUS_LABEL.mixing
               : step === "mixed" && approvedMix ? `Mixed · ${fmtVersion(approvedMix.version) || approvedMix.title} approved` : TRACK_STATUS_LABEL[step];
-            const text = <>{label}{reached && " ✓"}</>;
-            const cls = `pill${reached ? " ok" : ""}`;
-            const style = current ? { outline: "2px solid var(--accent)", outlineOffset: 1 } : undefined;
+            const badge = <StatusBadge status={step} label={<>{label}{reached && " ✓"}</>} tone={reached ? "good" : current ? "active" : "neutral"} />;
             return (
-              <li key={step} aria-current={current ? "step" : undefined}>
+              <li key={step} aria-current={current ? "step" : undefined} className={current ? "rounded-full outline outline-2 outline-offset-2 outline-[var(--accent)]" : undefined}>
                 {admin
-                  ? <button type="button" className={`${cls} cursor-pointer border-0`} style={style} disabled={busy || step === track.status}
-                      onClick={() => void update({ status: step })} data-testid={`track-step-${step}`}>{text}</button>
-                  : <span className={cls} style={style} data-testid={`track-step-${step}`}>{text}</span>}
+                  ? <button type="button" className="badge-btn disabled:cursor-default" disabled={busy || step === track.status}
+                      onClick={() => void update({ status: step })} data-testid={`track-step-${step}`} data-reached={reached}>{badge}</button>
+                  : <span data-testid={`track-step-${step}`} data-reached={reached}>{badge}</span>}
               </li>
             );
           })}
@@ -112,7 +107,7 @@ function TrackView({ d, track }: { d: ReleaseData; track: TrackRow }) {
         {mixes.map((f) => <VersionRow key={f.id} file={f} what="Mix" admin={admin} notes />)}
       </section>
 
-      <div className="grid gap-5 sm:grid-cols-2">
+      <div className="grid gap-6 tablet:grid-cols-2">
         <section className="sg-files content-start" data-testid="masters" aria-labelledby="masters-h">
           <CardHead id="masters-h" title="Master" />
           {admin && (
@@ -132,8 +127,8 @@ function TrackView({ d, track }: { d: ReleaseData; track: TrackRow }) {
 
       <Credits d={d} track={track} />
 
-      <div className="grid gap-5 sm:grid-cols-2">
-        <section className="grid content-start gap-2.5" aria-labelledby="release-h">
+      <div className="grid gap-6 tablet:grid-cols-2">
+        <section className="grid content-start gap-3" aria-labelledby="release-h">
           <h2 id="release-h" className="sg-lbl">Release details</h2>
           <dl className="card sg-dl" data-testid="release-details">
             <div><dt className="lbl">ISRC</dt><dd>
@@ -141,10 +136,10 @@ function TrackView({ d, track }: { d: ReleaseData; track: TrackRow }) {
                 onSave={(v) => update({ isrc: v.trim() || null })} />
             </dd></div>
             <div><dt className="lbl">Explicit</dt><dd>{admin
-              ? <select className="select" aria-label="Explicit" value={track.explicit ? "yes" : "no"} data-testid="field-explicit"
+              ? <NativeSelect aria-label="Explicit" value={track.explicit ? "yes" : "no"} data-testid="field-explicit"
                   onChange={(e) => void update({ explicit: e.target.value === "yes" })}>
                   <option value="no">No</option><option value="yes">Yes</option>
-                </select>
+                </NativeSelect>
               : <span data-testid="field-explicit">{track.explicit ? "Yes" : "No"}</span>}</dd></div>
             <div><dt className="lbl">Writers</dt><dd data-testid="field-writers">{joinNames(writerNames(songWriters(song?.writers), d.musicians)) || "—"}</dd></div>
             <div><dt className="lbl">Lyrics</dt><dd data-testid="field-lyrics">
@@ -162,7 +157,7 @@ function TrackView({ d, track }: { d: ReleaseData; track: TrackRow }) {
 
 function CardHead({ id, title, note, children }: { id: string; title: string; note?: string; children?: React.ReactNode }) {
   return (
-    <div className="sg-sech px-5 pb-2.5 pt-3.5">
+    <div className="sg-sech px-6 pb-3 pt-4">
       <span className="grid gap-0.5">
         <h2 id={id} className="text-base font-extrabold">{title}</h2>
         {note && <span className="s">{note}</span>}
@@ -185,11 +180,11 @@ function AddFiles({ releaseId, trackId, name, kind, label, exclude, upload }: {
     if (r) { setAdding(false); setPicks([]); }
   }
   return (
-    <div className="grid gap-2 px-5 pb-3">
+    <div className="grid gap-2 px-6 pb-3">
       <div className="flex flex-wrap items-start gap-2">
-        <button type="button" className="btn acc" onClick={() => setAdding(!adding)} aria-expanded={adding} data-testid={`add-${name}-from-drive`}>{adding ? "Cancel" : label}</button>
+        <button type="button" className="btn ghost" onClick={() => setAdding(!adding)} aria-expanded={adding} data-testid={`add-${name}-from-drive`}>{adding ? "Cancel" : label}</button>
         {upload && (
-          <Upload url={`/api/releases/${encodeURIComponent(releaseId)}/files`} fields={{ trackId, kind }} label="Upload" accept={upload.accept} testid={upload.testid}
+          <Upload url={`/api/releases/${encodeURIComponent(releaseId)}/files`} fields={{ trackId, kind }} label="Upload" secondary accept={upload.accept} testid={upload.testid}
             disabled={!artistDoc?.driveFolderId} tooBig="Put it in Drive yourself and add it from Drive."
             needsFolder={<>Choose the band folder on <Link href="/admin/google" className="underline">Settings &gt; Google</Link> to upload.</>} />
         )}
@@ -210,6 +205,7 @@ function AddFiles({ releaseId, trackId, name, kind, label, exclude, upload }: {
 /** A mix or master: play it, open it, approve it; a mix also carries the band's notes. */
 function VersionRow({ file, what, admin, notes }: { file: FileRow; what: string; admin: boolean; notes?: boolean }) {
   const { call, error, busy } = useCommand();
+  const undo = useUndo();
   const zone = useZone();
   const [open, setOpen] = useState(false);
   const [body, setBody] = useState("");
@@ -225,16 +221,16 @@ function VersionRow({ file, what, admin, notes }: { file: FileRow; what: string;
       <div className="sg-rowh">
         <FileIcon mime={file.mimeType} kind={file.kind} provider={file.driveFileId ? undefined : file.provider ?? providerFor(file.url)} />
         <span className="sg-rowt">
-          <a href={file.url} target="_blank" rel="noreferrer" className="truncate font-bold" data-testid="file-label">{label}</a>
+          <a href={file.url} target="_blank" rel="noreferrer" className="truncate font-semibold" data-testid="file-label">{label}</a>
           <span className="s">{[when, file.ownerEmail ? `from ${localPart(file.ownerEmail)}` : null].filter(Boolean).join(" · ")}</span>
         </span>
         <span className="sg-rowa items-center">
           {audio && <PlayToggle file={file} open={open} onOpen={setOpen} />}
           {file.approved
             ? <span className="chip g" data-testid={`approved-${file.id}`}>Approved</span>
-            : admin && <button type="button" className="btn outline sm" disabled={busy} onClick={() => call("releases.files.approve", { id: file.id, approved: true })} data-testid={`approve-${file.id}`}>Approve</button>}
-          {admin && <button type="button" className="btn danger sm" disabled={busy} data-testid="file-remove"
-            onClick={() => confirm(`Remove ${file.title} from this track? ${file.driveFileId ? "The Drive file stays put." : "The link itself is untouched."}`) && call("files.remove", { id: file.id })}>Remove</button>}
+            : admin && <button type="button" className="btn ghost sm" disabled={busy} onClick={() => call("releases.files.approve", { id: file.id, approved: true })} data-testid={`approve-${file.id}`}>Approve</button>}
+          {admin && <button type="button" className="btn quiet sm" disabled={busy || undo.busy} data-testid="file-remove"
+            onClick={() => void undo.run("files.remove", { id: file.id }, { done: `Removed ${file.title}${file.driveFileId ? ". The Drive file stays put" : ""}` })}>Remove</button>}
         </span>
       </div>
       {open && audio && <AudioPanel file={file} />}
@@ -245,7 +241,7 @@ function VersionRow({ file, what, admin, notes }: { file: FileRow; what: string;
       )}
       {notes && admin && (
         <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void note(); }}>
-          <input className="input" placeholder="Add a note…" aria-label={`Add a note to ${label}`} value={body} onChange={(e) => setBody(e.target.value)} data-testid={`note-input-${file.id}`} />
+          <TextInput placeholder="Add a note…" aria-label={`Add a note to ${label}`} value={body} onChange={(e) => setBody(e.target.value)} data-testid={`note-input-${file.id}`} />
           <button type="submit" className="btn ghost" disabled={busy || !body.trim()} data-testid={`note-submit-${file.id}`}>Add</button>
         </form>
       )}
@@ -256,15 +252,16 @@ function VersionRow({ file, what, admin, notes }: { file: FileRow; what: string;
 
 /** A stems / session / other file: a link with its kind. */
 function LinkRow({ file, admin }: { file: FileRow; admin: boolean }) {
-  const { call, error, busy } = useCommand();
+  const { error, busy } = useCommand();
+  const undo = useUndo();
   return (
     <div className="sg-row" data-testid={`file-${file.id}`}>
       <div className="sg-rowh">
         <a href={file.url} target="_blank" rel="noreferrer" className="min-w-0 flex-1 font-semibold" data-testid="file-label">{file.title} <span className="s">· {file.kind}</span></a>
-        {admin && <button type="button" className="btn danger sm" disabled={busy} data-testid="file-remove"
-          onClick={() => confirm(`Remove ${file.title} from this track?`) && call("files.remove", { id: file.id })}>Remove</button>}
+        {admin && <button type="button" className="btn quiet sm" disabled={busy || undo.busy} data-testid="file-remove"
+          onClick={() => void undo.run("files.remove", { id: file.id }, { done: `Removed ${file.title}` })}>Remove</button>}
       </div>
-      <ErrorBox error={error} />
+      <ErrorBox error={error ?? undo.error} />
     </div>
   );
 }
@@ -292,7 +289,7 @@ function Credits({ d, track }: { d: ReleaseData; track: TrackRow }) {
           <tbody>
             {credits.map((c, i) => (
               <tr key={`${c.who}-${i}`} className="border-t border-line first:border-t-0" data-testid={`credit-${i}`}>
-                <th scope="row" className="py-2 pr-4 text-left font-bold">{c.who}</th>
+                <th scope="row" className="py-2 pr-4 text-left font-semibold">{c.who}</th>
                 <td className="py-2">{c.role}</td>
                 {d.admin && <td className="py-2 text-right"><button type="button" className="btn ghost sm" disabled={busy} aria-label={`Remove ${c.who}`}
                   onClick={() => void save(credits.filter((_, j) => j !== i))} data-testid={`credit-remove-${i}`}>Remove</button></td>}
@@ -303,9 +300,9 @@ function Credits({ d, track }: { d: ReleaseData; track: TrackRow }) {
       )}
       {d.admin && (
         <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); void add(); }}>
-          <input className="input !w-auto min-w-0 flex-1" placeholder="Who" aria-label="Who" list={`credit-people-${track.id}`} value={who} onChange={(e) => setWho(e.target.value)} data-testid="credit-who" />
+          <TextInput className="!w-auto min-w-0 flex-1" placeholder="Who" aria-label="Who" list={`credit-people-${track.id}`} value={who} onChange={(e) => setWho(e.target.value)} data-testid="credit-who" />
           <datalist id={`credit-people-${track.id}`}>{names.map((n) => <option key={n} value={n} />)}</datalist>
-          <input className="input !w-auto min-w-0 flex-[2]" placeholder="Role, e.g. Electric guitar" aria-label="Role" value={role} onChange={(e) => setRole(e.target.value)} data-testid="credit-role" />
+          <TextInput className="!w-auto min-w-0 flex-[2]" placeholder="Role, e.g. Electric guitar" aria-label="Role" value={role} onChange={(e) => setRole(e.target.value)} data-testid="credit-role" />
           <button type="submit" className="btn acc" disabled={busy || !who.trim() || !role.trim()} data-testid="credit-add">Add</button>
         </form>
       )}
@@ -318,7 +315,7 @@ function Credits({ d, track }: { d: ReleaseData; track: TrackRow }) {
 function TrackCosts({ releaseId, projectId, trackId }: { releaseId: string; projectId: string; trackId: string }) {
   const context = { kind: "track" as const, releaseId, projectId, releaseTrackId: trackId };
   return (
-    <section className="grid content-start gap-2.5" aria-labelledby="costs-h" data-testid="track-costs">
+    <section className="grid content-start gap-3" aria-labelledby="costs-h" data-testid="track-costs">
       <h2 id="costs-h" className="sg-lbl">Money on this track</h2>
       <MoneyInCard context={context} />
       <MoneyOutCard context={context} />

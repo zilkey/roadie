@@ -8,9 +8,9 @@ const label = (items: { key: string; label: string }[], key: string) => items.fi
 
 test("admin gets Calendar then all sixteen sections in the default order, with Money (Fans, Email list and Website when the artist has them on)", () => {
   const nav = navFor("admin", [...DEFAULT_SECTION_ORDER], { fans: true, sites: true });
-  assert.deepEqual(keys(nav), ["calendar", ...SECTION_IDS]);
+  assert.deepEqual(keys(nav), ["calendar", ...SECTION_IDS.filter((s) => s !== "contacts")]);
   assert.equal(SECTION_IDS.length, 16);
-  assert.deepEqual(keys(navFor("admin", [...DEFAULT_SECTION_ORDER])), ["calendar", ...SECTION_IDS.filter((s) => s !== "fans" && s !== "emailList" && s !== "website")]);
+  assert.deepEqual(keys(navFor("admin", [...DEFAULT_SECTION_ORDER])), ["calendar", ...SECTION_IDS.filter((s) => s !== "contacts" && s !== "fans" && s !== "emailList" && s !== "website")]);
   assert.equal(label(nav, "money"), "Money");
 });
 
@@ -22,7 +22,7 @@ test("members don't get booking, contacts, email templates, releases, posts or T
 });
 
 test("the Fans item is the Fan Page; a stored Merch section (it lived for a day) becomes it", () => {
-  assert.equal(label(navFor("admin", [...DEFAULT_SECTION_ORDER], { fans: true }), "fans"), "Fan Page");
+  assert.equal(label(navFor("admin", [...DEFAULT_SECTION_ORDER], { fans: true }), "fans"), "Fan page");
   const order = normalizeOrder(["merch", "money", "fans"]);
   assert.deepEqual(order.slice(0, 2), ["fans", "money"]);
   assert.equal(order.length, SECTION_IDS.length);
@@ -36,7 +36,7 @@ test("members see Fans (counts only) when it is on", () => {
 test("a custom order is respected; sections it leaves out are appended", () => {
   const order = normalizeOrder(["money", "songs"]);
   assert.deepEqual(order, ["money", "songs", "shows", "booking", "emailList", "contacts", "templates", "tours", "releases", "setlists", "rehearsals", "stagePlots", "fans", "posts", "todos", "website"]);
-  assert.deepEqual(keys(navFor("admin", order, { fans: true, sites: true })), ["calendar", ...order]);
+  assert.deepEqual(keys(navFor("admin", order, { fans: true, sites: true })), ["calendar", ...order.filter((s) => s !== "contacts")]);
   assert.deepEqual(keys(navFor("member", order)), ["calendar", "money", "songs", "shows", "tours", "setlists", "rehearsals", "stagePlots"]);
 });
 

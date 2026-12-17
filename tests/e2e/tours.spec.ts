@@ -1,3 +1,5 @@
+import { backCrumb } from "./crumbs";
+import { setInline } from "./create";
 import fs from "node:fs";
 import { test, expect, type APIRequestContext, type Browser } from "@playwright/test";
 import { APP, AUTH, FIRESTORE, A, ARTIST_SLUG } from "./env";
@@ -48,40 +50,61 @@ test.afterAll(async () => {
   await api.dispose();
 });
 
+test("a new tour's details fill in by Tabbing: from the dates on to Leaving from, which opens for typing", async ({ browser }) => {
+  const { page, close } = await as(browser, "rudy");
+  await page.goto(A("/tours/new"));
+  await expect(page.getByTestId("draft-badge")).toBeVisible();
+  await page.getByTestId("tour-start").click();
+  await page.getByTestId("tour-start-input").fill(START);
+  await page.keyboard.press("Tab");
+  await expect(page.getByTestId("tour-end-input")).toBeFocused();
+  await page.getByTestId("tour-end-input").fill(END);
+  await page.keyboard.press("Tab");
+  await expect(page.getByTestId("tour-leaving-search")).toBeFocused();
+  // leave without a tour: drop the draft
+  await page.getByTestId("tour-leaving-search").press("Escape");
+  await close();
+});
+
 test.describe.serial("tours", () => {
   /** The seeded Creamery Arts Center pitch offers SEED.creamery1 and creamery2; the Duo act's project is Duo. */
-  test("admin creates a tour from a draft: nothing is made until Create Tour, and the pitch in range comes along", async ({ browser }) => {
+  test("admin creates a tour: New makes a draft page, nothing counts until Add tour, and the pitch in range comes along", async ({ browser }) => {
     const { page, close } = await as(browser, "rudy");
     await page.goto(A("/tours"));
     await page.getByTestId("new-tour").click();
-    await expect(page).toHaveURL(/\/tours\/new$/);
-
-    await page.getByTestId("tour-name-input").fill("Mountain West");
-    await page.getByTestId("tour-start").fill(START);
-    await page.getByTestId("tour-end").fill(END);
-    await page.getByTestId("tour-act").selectOption({ label: "Duo" });
-    await expect(page.getByTestId("tour-project").locator("option:checked")).toHaveText("Duo");
-    await expect(page.getByTestId("tour-who-Rudy")).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByTestId("tour-who-Hugo")).toHaveAttribute("aria-pressed", "false");
+    await expect(page).toHaveURL(/\/tours\/(?!new)[^/?]+\?new=1/);
+    await expect(page.getByTestId("draft-badge")).toBeVisible();
+    await expect(page.getByTestId("create-tour")).toBeDisabled(); // a draft needs a real name
+    await page.getByTestId("tour-title-input").fill("Mountain West");
+    await page.getByTestId("tour-title-input").press("Enter");
+    await setInline(page, "tour-start", START);
+    await setInline(page, "tour-end", END);
+    await setInline(page, "tour-act", "Duo", "select");
+    await expect(page.getByTestId("tour-project")).toHaveText("Duo");
+    await expect(page.getByTestId("tour-coming-Rudy")).toBeChecked();
+    // Only the act's people are going; the rest of the band waits under "Others in the band" with an Add.
+    await expect(page.getByTestId("tour-coming-Hugo")).toHaveCount(0);
+    await expect(page.getByTestId("tour-others").getByTestId("tour-add-Hugo")).toBeVisible();
     await expect(page.getByTestId("tour-pitch-Creamery Arts Center")).toContainText(fmtPitchDate(CREAMERY));
-    await expect(page.getByTestId("draft-status")).toHaveText("Draft saved");
+    const draftUrl = page.url();
 
-    // A draft, not a tour: leaving and coming back finds the values, and the list is still empty.
+    // A draft, not a tour: it is not in the list, and it waits under Drafts.
     await page.goto(A("/tours"));
     await expect(page.getByTestId("tours-list").locator('[data-testid^="tour-row-"]').filter({ hasText: "Mountain West" })).toHaveCount(0);
-    await page.goto(A("/tours/new"));
-    await expect(page.getByTestId("tour-name-input")).toHaveValue("Mountain West");
-    await expect(page.getByTestId("draft-restored")).toBeVisible();
+    await page.getByTestId("tours-drafts-toggle").click();
+    await expect(page.getByTestId("tours-drafts")).toContainText("Mountain West");
+    await page.goto(draftUrl);
+    await expect(page.getByTestId("tour-pitch-Creamery Arts Center")).toBeVisible();
 
     await page.getByTestId("create-tour").click();
-    await expect(page).toHaveURL(/\/tours\/(?!new)[^/?]+$/);
+    await expect(page.getByTestId("draft-badge")).toHaveCount(0);
     tourUrl = new URL(page.url()).pathname;
     await expect(page.getByTestId("tour-title")).toContainText("Mountain West");
     await expect(page.getByTestId("tour-status-pill")).toHaveText("Planning");
     await expect(page.getByTestId("tour-meta")).toHaveText(`${fmtTourDates(START, END)} · Duo`);
     await expect(page.getByTestId("tour-tab-plan")).toHaveAttribute("aria-selected", "true");
 
-    await page.getByTestId("back").click();
+    await backCrumb(page).click();
     const row = page.getByTestId("tours-list").locator('[data-testid^="tour-row-"]').filter({ hasText: "Mountain West" });
     await expect(row).toContainText("Duo · 2 people");
     await expect(row.getByTestId("tour-pitches")).toHaveText("1");
@@ -89,7 +112,7 @@ test.describe.serial("tours", () => {
     await close();
   });
 
-  test("admin edits a detail in place on the Info tab, then undoes it", async ({ browser }) => {
+  test("admin edits a detail in place on the Info tab: it saves quietly (no toast) and sticks", async ({ browser }) => {
     const { page, close } = await as(browser, "rudy");
     await page.goto(`${tourUrl}?tab=info`);
     await expect(page.getByTestId("tour-end")).toHaveText(fmtLongYear(END));
@@ -99,7 +122,13 @@ test.describe.serial("tours", () => {
     await expect(page.getByTestId("tour-end")).toHaveText(fmtLongYear(END_EDITED));
     await expect(page.getByTestId("tour-meta")).toHaveText(`${fmtTourDates(START, END_EDITED)} · Duo`);
 
-    await page.getByTestId("toast").filter({ hasText: "endDate" }).getByTestId("undo-button").click();
+    // Autosave is a quiet Saved, never a toast; the next test needs the original dates back
+    await expect(page.getByTestId("toast")).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByTestId("tour-end")).toHaveText(fmtLongYear(END_EDITED));
+    await page.getByTestId("tour-end").click();
+    await page.getByTestId("tour-end-input").fill(END);
+    await page.getByTestId("tour-end-input").press("Enter");
     await expect(page.getByTestId("tour-end")).toHaveText(fmtLongYear(END));
     await expect(page.getByTestId("tour-meta")).toHaveText(`${fmtTourDates(START, END)} · Duo`);
     await close();
@@ -131,8 +160,20 @@ test.describe.serial("tours", () => {
   test("plan: + between two entries adds there, and the order holds after a reload", async ({ browser }) => {
     const { page, close } = await as(browser, "rudy");
     await page.goto(tourUrl);
+    // The plan starts on the tour's first day (days outside its dates, if any, come last under their own label).
+    await expect(page.getByTestId("plan-days").locator(".tp-day").first()).toHaveAttribute("data-testid", `plan-day-${START}`);
     const day = page.getByTestId(`plan-day-${D_STAY}`);
     await expect(page.getByTestId(`plan-day-${CREAMERY}`).locator('[data-kind="option"]')).toContainText("Creamery Arts Center");
+
+    // + Day after sits right after the last tour day, and above the "Outside the tour dates" section when there is one.
+    const afterLast = await page.getByTestId("plan-days").evaluate((el, end) => {
+      const kids = Array.from(el.children);
+      const ids = kids.map((k) => k.getAttribute("data-testid") ?? (k.querySelector("[data-testid=plan-day-after]") ? "plan-day-after" : k.className));
+      return { i: ids.indexOf("plan-day-after"), d: ids.indexOf(`plan-day-${end}`), outside: ids.indexOf("plan-outside-label") };
+    }, END);
+    expect(afterLast.d).toBeGreaterThanOrEqual(0);
+    expect(afterLast.i).toBe(afterLast.d + 1);
+    if (afterLast.outside >= 0) expect(afterLast.i).toBeLessThan(afterLast.outside);
 
     // An empty day: + Add → Note….
     await day.getByTestId(`plan-plus-${D_STAY}-0-actions`).click();
@@ -263,8 +304,8 @@ test.describe.serial("tours", () => {
     const { page, close } = await as(browser, "rudy");
     await page.goto(tourUrl);
     const day = page.getByTestId(`plan-day-${CREAMERY}`);
-    await page.getByTestId("tray-search").fill("Marisol");
-    const item = page.getByTestId("tray-items").locator("li").filter({ hasText: "Marisol' Other Side" });
+    await page.getByTestId("tray-search").fill("Washington");
+    const item = page.getByTestId("tray-items").locator("li").filter({ hasText: "Washington's" });
     await expect(item).toBeVisible();
     await day.scrollIntoViewIfNeeded();
     await settledBox(day.locator(".tp-dlist"));
@@ -279,7 +320,7 @@ test.describe.serial("tours", () => {
     await expect(dialog.getByTestId(`book-date-${SEED.creamery2}`)).not.toBeChecked();
     const other = dialog.locator('fieldset[data-testid^="book-other-"]');
     await expect(other).toHaveCount(1);
-    await expect(other).toContainText("Marisol' Other Side");
+    await expect(other).toContainText("Washington's");
     await expect(other.locator('input[data-testid$="-drop"]')).toBeChecked();
     await expect(dialog.getByTestId("book-stay")).toBeChecked();
     await dialog.getByTestId("book-submit").click();
@@ -293,7 +334,7 @@ test.describe.serial("tours", () => {
     await expect(booked.locator('[data-kind="option"]')).toHaveCount(0);
     await expect(booked.locator('[data-kind="stay"]')).toHaveCount(1);
     await expect(page.getByTestId(`plan-day-${SEED.creamery2}`).locator('[data-kind="option"]')).toHaveCount(0);
-    await expect(page.getByTestId("plan-bucket")).toContainText("Marisol' Other Side");
+    await expect(page.getByTestId("plan-bucket")).toContainText("Washington's");
     await close();
   });
 
@@ -387,7 +428,7 @@ test.describe.serial("tours", () => {
   });
 
   // The Sheet tab (#52), on the plan the tests above built: D_STAY has Load the van, Gas up and Motel 6 for 2 nights, the Creamery day the
-  // booked Creamery Arts Center, D_SWALLOW a Swallow Hill option, and Marisol waits in No date yet.
+  // booked Creamery Arts Center, D_SWALLOW a Swallow Hill option, and Washington's waits in No date yet.
   // (A member's sheet has no options, bucket or Copy: tests/unit/tours-sheet.test.ts and tests/emulator/tours-sheet.test.ts.)
   test("sheet: admin reads a row per day with options, downloads the CSV, then copies to Google Sheets and updates it", async ({ browser }) => {
     const { page, close } = await as(browser, "rudy");
@@ -401,7 +442,7 @@ test.describe.serial("tours", () => {
     const mar14 = page.getByTestId(`sheet-row-${D_SWALLOW}`);
     await expect(mar14.getByTestId("sheet-open-day")).toBeVisible();
     await expect(mar14.getByTestId("sheet-option")).toContainText("Swallow Hill Music");
-    await expect(page.getByTestId("sheet-bucket")).toContainText("Marisol' Other Side");
+    await expect(page.getByTestId("sheet-bucket")).toContainText("Washington's");
 
     await mar10.getByTestId("sheet-entry").filter({ hasText: "Load the van" }).click();
     await expect(page.getByTestId("entry-modal")).toBeVisible();
@@ -421,8 +462,8 @@ test.describe.serial("tours", () => {
     await expect(page.getByTestId("sheet-open")).toHaveAttribute("href", /\/files\/fake-new-\d+$/);
     const href = await page.getByTestId("sheet-open").getAttribute("href");
     await expect(page.getByTestId("sheet-copy")).toHaveText("Update sheet");
-    page.once("dialog", (d) => d.accept());
     await page.getByTestId("sheet-copy").click();
+    await page.getByTestId("sheet-update-confirm-ok").click();
     await expect(page.getByText("Updated the Google Sheet")).toBeVisible();
     await expect(page.getByTestId("sheet-open")).toHaveAttribute("href", href!);
     await close();

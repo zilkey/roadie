@@ -22,7 +22,8 @@ import { useSearchParams } from "next/navigation";
 import { useListMemory } from "@/lib/listMemory";
 import Link, { useArtist } from "@/lib/artist";
 import { useCollection } from "@/lib/firestore-hooks";
-import { ErrorBox, useCommand } from "@/components/ui";
+import { DataTable, EmptyState, ErrorBox, ListToolbar, ListView, SearchBox, StatusBadge, TableLoading, useCommand, type DataColumn, type ListColumn, type ListGroup, NativeSelect } from "@/components/ui";
+import { useSharedGate } from "@/lib/sharedEdit";
 import { hrefFor } from "@/components/booking/common";
 import { CheckFilter } from "@/components/booking/CheckFilter";
 import { LinkIcons } from "@/components/booking/LinkIcons";
@@ -31,6 +32,7 @@ import { useOurGenres } from "@/components/booking/useOurGenres";
 import { ACT_FILTERS, actListed, type ActFilter, type ActStats, type ActTakeFilter } from "@/lib/acts";
 import { fmtEventDay, genreOptions } from "@/lib/venueEvents";
 import { ACT_RELATIONSHIPS, RELATIONSHIP_LABEL, type ActDoc, type ActNote, type ActRelationship } from "@/schema";
+import { Icon } from "@/components/ui/icons";
 
 export type ActRow = ActDoc & { id: string };
 type Row = ActRow;
@@ -47,7 +49,7 @@ export const NoteIcon = ({ size = 18 }: { size?: number }) => (
   </svg>
 );
 export const XIcon = ({ size = 18 }: { size?: number }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><path d="M6 6l12 12M18 6L6 18" /></svg>
+  <Icon name="close" size={18} />
 );
 /** The act's picture, or the music-note tile. */
 export function ActThumb({ src, size = 40 }: { src?: string; size?: number }) {
@@ -55,8 +57,8 @@ export function ActThumb({ src, size = 40 }: { src?: string; size?: number }) {
   const box = { width: size, height: size };
   // Remote hosts are arbitrary (Look up finds them on the web), so a plain img, not next/image with an allowlist.
   // eslint-disable-next-line @next/next/no-img-element
-  if (src && !failed) return <img src={src} alt="" style={box} className="shrink-0 rounded-lg object-cover" referrerPolicy="no-referrer" onError={() => setFailed(true)} />;
-  return <span style={box} className="inline-flex shrink-0 items-center justify-center rounded-lg bg-[var(--soft)] text-[var(--muted)]"><NoteIcon size={Math.round(size * 0.45)} /></span>;
+  if (src && !failed) return <img src={src} alt="" style={box} className="shrink-0 rounded-control object-cover" referrerPolicy="no-referrer" onError={() => setFailed(true)} />;
+  return <span style={box} className="inline-flex shrink-0 items-center justify-center rounded-control bg-[var(--divider)] text-[var(--muted)]"><NoteIcon size={Math.round(size * 0.45)} /></span>;
 }
 
 /** Acts per page. e2e sets a small one (NEXT_PUBLIC_ACTS_PAGE) so its few fixture acts span pages. */
@@ -124,84 +126,92 @@ type Choices = ReturnType<typeof useActChoices>;
  * The acts table: Watch / Not a fit, the act, our take (a dropdown), where they've been seen and their next show; the full table
  * adds Sounds like and We know. compact is the booking search's Acts section.
  */
-export function ActsTable({ rows, found, takes, choices, compact = false, testid }: { rows: Row[]; found: Map<string, FoundRow> | null; takes: Takes; choices: Choices; compact?: boolean; testid?: string }) {
-  return (
-    <div className="book-tw">
-      <table className={`book-table wn acts${compact ? " compact" : ""}`} data-testid={testid}>
-        <thead><tr>
-          <th className="flag"><span className="sr-only">Watch or not a fit</span></th>
-          <th className="name">Act</th>
-          <th className="take">Our take</th>
-          <th className="seen">Seen at</th>
-          <th className="next">Next show</th>
-          {!compact && <th className="sl acts-sl">Sounds like</th>}
-          {!compact && <th className="wk" title="Someone in the band knows them: the rooms they play show it on their Network tab">We know</th>}
-        </tr></thead>
-        <tbody>
-          {rows.map((a) => {
-            const f = found?.get(a.id), take = takes.get(a.id), on = !!take?.shortlist, nf = take?.relationship === "notFit";
-            const gs = a.genres ?? [], rel = take?.relationship as ActRelationship | undefined;
-            const rooms = f?.rooms ?? [];
-            return (
-              <tr key={a.id} data-testid={`act-row-${a.id}`}>
-                <td className="flag">
-                  <span className="inline-flex">
-                    <button type="button" className="flag-ic star-ic" aria-pressed={on} data-on={on ? "1" : "0"} aria-label={`Watch ${a.name}`} title={on ? "Watching (click to stop)" : "Watch"} disabled={choices.busy}
-                      onClick={() => void choices.choose(a, "shortlist")} data-testid={`act-star-${a.id}`}><StarIcon on={on} /></button>
-                    <button type="button" className="flag-ic dismiss-ic" aria-pressed={nf} data-on={nf ? "1" : "0"} aria-label={`${a.name} is not a fit`} title={nf ? "Not a fit (click to clear)" : "Not a fit: hide it"} disabled={choices.busy}
-                      onClick={() => void choices.choose(a, "notFit")} data-testid={`act-dismiss-${a.id}`}><XIcon size={16} /></button>
-                  </span>
-                </td>
-                <td className="name">
-                  <div className="flex items-center gap-3">
-                    <ActThumb src={a.imageUrl} />
-                    <span className="min-w-0">
-                      <Link href={hrefFor("act", a.id)} className="nm" data-testid={`act-link-${a.id}`}>{a.name}</Link>
-                      {(!!f?.openedAt.length || f?.tour) && (
-                        <span className="mt-1 flex flex-wrap gap-1.5">
-                          {!!f?.openedAt.length && <span className="chip a" data-testid="act-opened">Opened at our rooms</span>}
-                          {f?.tour && <span className="chip y" data-testid="act-tour">On tour</span>}
-                        </span>
-                      )}
-                      {a.links && Object.values(a.links).some(Boolean) && <span className="mt-1 -ml-2 flex"><LinkIcons links={a.links} name={a.name} testid={`act-links-${a.id}`} /></span>}
-                    </span>
-                  </div>
-                </td>
-                <td className="take">
-                  <select className="select take-sel" value={rel ?? ""} disabled={choices.busy} aria-label={`Our take on ${a.name}`} data-on={rel ? "1" : "0"}
-                    onChange={(e) => void choices.setTake(a, (e.target.value || null) as ActRelationship | null)} data-testid={`act-take-${a.id}`}>
-                    <option value="">—</option>
-                    {ACT_RELATIONSHIPS.map((r) => <option key={r} value={r}>{RELATIONSHIP_LABEL[r]}</option>)}
-                  </select>
-                </td>
-                <td className="seen" data-testid={`act-seen-${a.id}`}>
-                  {rooms.length ? <>{rooms.length} room{rooms.length === 1 ? "" : "s"}
-                    <span className="sub">{rooms.slice(0, ROOMS_SHOWN).map((r, i) => <span key={r.venueId}>{i > 0 && " · "}<Link href={hrefFor("venue", r.venueId)} className="hover:underline">{r.name}</Link> ({roleWord(r.roles)})</span>)}{rooms.length > ROOMS_SHOWN ? ` · +${rooms.length - ROOMS_SHOWN}` : ""}</span></>
-                    : <span className="dash">—</span>}
-                </td>
-                <td className="nw next" data-testid={`act-next-${a.id}`}>{f?.next ? <>
-                  {f.next.ticketUrl ? <a href={f.next.ticketUrl} target="_blank" rel="noreferrer" className="underline" title="Tickets and details" data-testid={`act-next-link-${a.id}`}>{fmtEventDay(f.next.date)} ↗</a> : fmtEventDay(f.next.date)}
-                  <span className="sub"><Link href={hrefFor("venue", f.next.venueId)} className="hover:underline" data-testid={`act-next-venue-${a.id}`}>{f.next.name}</Link></span>
-                </> : <span className="dash">—</span>}</td>
-                {!compact && (
-                  <td className="sl acts-sl" data-testid={`act-genres-${a.id}`}>
-                    {gs.length > 0 && (
-                      <span className="mb-1 flex flex-wrap gap-1">
-                        {gs.slice(0, GENRES_SHOWN).map((g) => <span key={g} className="chip">{g}</span>)}
-                        {gs.length > GENRES_SHOWN && <span className="chip" title={gs.slice(GENRES_SHOWN).join(", ")}>+{gs.length - GENRES_SHOWN}</span>}
-                      </span>
-                    )}
-                    {a.description ? <span className="s line-clamp-2" title={a.description}>{a.description}</span> : !gs.length && <span className="s">{a.lookedUpAt ? "Nothing found" : "Not looked up"}</span>}
-                  </td>
-                )}
-                {!compact && <td className="wk"><WeKnowCheck kind="act" id={a.id} name={a.name} on={!!take?.weKnow} /></td>}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
-  );
+export function ActsTable({ rows, found, takes, choices, compact = false, testid, toolbar, count }: { rows: Row[]; found: Map<string, FoundRow> | null; takes: Takes; choices: Choices; compact?: boolean; testid?: string; /** The filters, in the toolbar above the grid. */ toolbar?: React.ReactNode; count?: React.ReactNode }) {
+  const canShared = useSharedGate();
+  const columns: ListColumn<Row>[] = [
+    { key: "flag", header: "", label: "Watch or not a fit", className: "flag", hideInCard: true, fixed: true, width: 90, cell: (a) => {
+      const take = takes.get(a.id), on = !!take?.shortlist, nf = take?.relationship === "notFit";
+      return (
+        <span className="inline-flex">
+          <button type="button" className="flag-ic star-ic" aria-pressed={on} data-on={on ? "1" : "0"} aria-label={`Watch ${a.name}`} title={on ? "Watching (click to stop)" : "Watch"} disabled={choices.busy}
+            onClick={() => void choices.choose(a, "shortlist")} data-testid={`act-star-${a.id}`}><StarIcon on={on} /></button>
+          <button type="button" className="flag-ic dismiss-ic" aria-pressed={nf} data-on={nf ? "1" : "0"} aria-label={`${a.name} is not a fit`} title={nf ? "Not a fit (click to clear)" : "Not a fit: hide it"} disabled={choices.busy}
+            onClick={() => void choices.choose(a, "notFit")} data-testid={`act-dismiss-${a.id}`}><XIcon size={16} /></button>
+        </span>
+      );
+    } },
+    { key: "act", header: "Act", priority: "title", className: "name", text: (a) => a.name, width: 260,
+      gridCell: (a) => <><Link href={hrefFor("act", a.id)} className="nm" data-testid={`act-link-${a.id}`}>{a.name}</Link>{found?.get(a.id)?.openedAt.length ? <span className="sub">Opened at our rooms</span> : null}</>,
+      // The act's name is a shared fact: only approved editors change it here, as on the act's page.
+      edit: { kind: "text", clearable: false, can: (a) => canShared(a), note: (a) => ({ label: "Ask to edit on the act's page", href: hrefFor("act", a.id) }), value: (a) => a.name, save: (a, v) => (v.trim() && v.trim() !== a.name ? { cmd: "acts.update", input: { id: a.id, patch: { name: v.trim() } } } : null) },
+      cell: (a) => {
+      const f = found?.get(a.id);
+      return (
+        <div className="flex items-center gap-3">
+          <ActThumb src={a.imageUrl} />
+          <span className="min-w-0">
+            <Link href={hrefFor("act", a.id)} className="nm" data-testid={`act-link-${a.id}`}>{a.name}</Link>
+            {(!!f?.openedAt.length || f?.tour) && (
+              <span className="mt-1 flex flex-wrap gap-2">
+                {!!f?.openedAt.length && <StatusBadge status="opened" tone="active" label="Opened at our rooms" testid="act-opened" />}
+                {f?.tour && <StatusBadge status="onTour" tone="maybe" label="On tour" testid="act-tour" />}
+              </span>
+            )}
+            {a.links && Object.values(a.links).some(Boolean) && <span className="mt-1 -ml-2 flex"><LinkIcons links={a.links} name={a.name} testid={`act-links-${a.id}`} /></span>}
+          </span>
+        </div>
+      );
+    } },
+    { key: "take", header: "Our take", priority: 1, className: "take", width: 150, text: (a) => { const r = takes.get(a.id)?.relationship as ActRelationship | undefined; return r ? RELATIONSHIP_LABEL[r] : ""; },
+      // This band's own take: anyone in the band sets it.
+      edit: { kind: "pick", options: [["", "—"], ...ACT_RELATIONSHIPS.map((r) => [r, RELATIONSHIP_LABEL[r]] as const)], value: (a) => (takes.get(a.id)?.relationship as string | undefined) ?? "",
+        save: (a, v) => ((takes.get(a.id)?.relationship ?? "") === v ? null : { cmd: "acts.update", input: { id: a.id, patch: { relationship: v || null, ...(v === "notFit" ? { shortlist: false } : {}) } } }) },
+      cell: (a) => {
+      const rel = takes.get(a.id)?.relationship as ActRelationship | undefined;
+      return (
+        <NativeSelect className="take-sel" value={rel ?? ""} disabled={choices.busy} aria-label={`Our take on ${a.name}`} data-on={rel ? "1" : "0"}
+          onChange={(e) => void choices.setTake(a, (e.target.value || null) as ActRelationship | null)} data-testid={`act-take-${a.id}`}>
+          <option value="">—</option>
+          {ACT_RELATIONSHIPS.map((r) => <option key={r} value={r}>{RELATIONSHIP_LABEL[r]}</option>)}
+        </NativeSelect>
+      );
+    } },
+    { key: "seen", header: "Seen at", priority: "detail", className: "seen", width: 260, text: (a) => (found?.get(a.id)?.rooms ?? []).map((r) => r.name).join(" · "), cellTestid: (a) => `act-seen-${a.id}`, cell: (a) => {
+      const rooms = found?.get(a.id)?.rooms ?? [];
+      return rooms.length ? <>{rooms.length} room{rooms.length === 1 ? "" : "s"}
+        <span className="sub">{rooms.slice(0, ROOMS_SHOWN).map((r, i) => <span key={r.venueId}>{i > 0 && " · "}<Link href={hrefFor("venue", r.venueId)} className="hover:underline">{r.name}</Link> ({roleWord(r.roles)})</span>)}{rooms.length > ROOMS_SHOWN ? ` · +${rooms.length - ROOMS_SHOWN}` : ""}</span></>
+        : <span className="dash">—</span>;
+    } },
+    { key: "next", header: "Next show", priority: 2, className: "nw next", width: 200, text: (a) => { const f = found?.get(a.id)?.next; return f ? `${fmtEventDay(f.date)} ${f.name}` : ""; }, cellTestid: (a) => `act-next-${a.id}`, cell: (a) => {
+      const f = found?.get(a.id);
+      return f?.next ? <>
+        {f.next.ticketUrl ? <a href={f.next.ticketUrl} target="_blank" rel="noreferrer" className="underline" title="Tickets and details" data-testid={`act-next-link-${a.id}`}>{fmtEventDay(f.next.date)} ↗</a> : fmtEventDay(f.next.date)}
+        <span className="sub"><Link href={hrefFor("venue", f.next.venueId)} className="hover:underline" data-testid={`act-next-venue-${a.id}`}>{f.next.name}</Link></span>
+      </> : <span className="dash">—</span>;
+    } },
+    ...(compact ? [] : [
+      { key: "sounds", header: "Sounds like", priority: "detail", className: "sl acts-sl", width: 300, text: (a: Row) => [...(a.genres ?? []), a.description ?? ""].filter(Boolean).join(", "), cellTestid: (a: Row) => `act-genres-${a.id}`, cell: (a: Row) => {
+        const gs = a.genres ?? [];
+        return <>
+          {gs.length > 0 && (
+            <span className="mb-1 flex flex-wrap gap-1">
+              {gs.slice(0, GENRES_SHOWN).map((g) => <span key={g} className="chip">{g}</span>)}
+              {gs.length > GENRES_SHOWN && <span className="chip" title={gs.slice(GENRES_SHOWN).join(", ")}>+{gs.length - GENRES_SHOWN}</span>}
+            </span>
+          )}
+          {a.description ? <span className="s line-clamp-2" title={a.description}>{a.description}</span> : !gs.length && <span className="s">{a.lookedUpAt ? "Nothing found" : "Not looked up"}</span>}
+        </>;
+      } },
+      { key: "wk", header: <span title="Someone in the band knows them: the rooms they play show it on their Network tab">We know</span>, label: "We know", priority: "detail", className: "wk", width: 100, text: (a: Row) => (takes.get(a.id)?.weKnow ? "Yes" : ""),
+        cell: (a: Row) => <WeKnowCheck kind="act" id={a.id} name={a.name} on={!!takes.get(a.id)?.weKnow} /> },
+    ] satisfies ListColumn<Row>[]),
+  ];
+  const groups: ListGroup<Row>[] = [
+    { key: "take", label: "Our take", of: (a) => { const r = takes.get(a.id)?.relationship as ActRelationship | undefined; return { key: r ?? "none", label: r ? RELATIONSHIP_LABEL[r] : "No take yet", sort: r ? String(ACT_RELATIONSHIPS.indexOf(r)) : "9" }; } },
+    { key: "genre", label: "First genre", of: (a) => { const g = a.genres?.[0]; return { key: g ?? "none", label: g ?? "No genre", sort: g ?? "\uffff" }; } },
+  ];
+  if (compact) return <DataTable label="Acts" testid={testid} className="wn acts compact" rows={rows} columns={columns} rowKey={(a) => a.id} rowTestid={(a) => `act-row-${a.id}`} />;
+  return <ListView<Row> pageKey="booking-acts" noun="acts" groups={groups} toolbar={toolbar} count={count} label="Acts" testid={testid} className="wn acts" rows={rows} columns={columns} rowKey={(a) => a.id} rowTestid={(a) => `act-row-${a.id}`} />;
 }
 
 export function ActsTab() {
@@ -267,31 +277,32 @@ export function ActsTab() {
     setLookupStatus(`Looked up ${r.lookedUp}${bits.length ? `: ${bits.join(", ")}` : ""}.${r.left ? ` ${r.left} left: run it again.` : ""}`);
   };
 
-  return (
-    <div className="grid min-w-0 gap-3" data-testid="acts-tab">
-      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter acts">
-        <select className="select !w-auto" value={filter} onChange={(e) => setFilter(e.target.value as ActFilter)} aria-label="Which acts" data-testid="acts-filter">
+  const filters = (
+    <>
+        <SearchBox value={q} onChange={setQ} placeholder="Find an act…" label="Find an act" testid="acts-q" />
+        <NativeSelect className="!w-auto" value={filter} onChange={(e) => setFilter(e.target.value as ActFilter)} aria-label="Which acts" data-testid="acts-filter">
           {ACT_FILTERS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
-        </select>
-        <select className="select !w-auto" value={take} onChange={(e) => setTake(e.target.value as ActTakeFilter)} aria-label="Our take" data-testid="acts-take-filter">
+        </NativeSelect>
+        <NativeSelect className="!w-auto" value={take} onChange={(e) => setTake(e.target.value as ActTakeFilter)} aria-label="Our take" data-testid="acts-take-filter">
           {TAKE_FILTERS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
-        </select>
+        </NativeSelect>
         <CheckFilter label="Genre" all="Any genre" noun="genres" value={genres} onChange={setGenres} testid="acts-genre"
           groups={[{ label: genreChoices.ours.length ? "Our genres" : undefined, options: genreChoices.ours.map((g) => ({ key: g, label: g })) }, { label: genreChoices.ours.length ? "Other genres" : undefined, options: genreChoices.rest.map((g) => ({ key: g, label: g })) }]} />
         <label className="sr-only" htmlFor="acts-city">City</label>
-        <select id="acts-city" className="select !w-auto" value={city} onChange={(e) => setCity(e.target.value)} data-testid="acts-city">
+        <NativeSelect id="acts-city" className="!w-auto" value={city} onChange={(e) => setCity(e.target.value)} data-testid="acts-city">
           <option value="">Any city</option>
           {(city && !cities.includes(city) ? [city, ...cities] : cities).map((c) => <option key={c} value={c}>{c}</option>)}
-        </select>
-        <span className="flex-auto" />
+        </NativeSelect>
         {toLookUp && (
-          <button type="button" className="btn soft sm" disabled={shortlistLookup.busy} onClick={() => void lookUpShortlist()} data-testid="acts-lookup-shortlist">
+          <button type="button" className="btn ghost sm" disabled={shortlistLookup.busy} onClick={() => void lookUpShortlist()} data-testid="acts-lookup-shortlist">
             {shortlistLookup.busy ? "Looking up…" : "Look up watched acts"}
           </button>
         )}
-        <label className="sr-only" htmlFor="acts-q">Find an act</label>
-        <input id="acts-q" className="input !min-h-9 !w-[220px]" type="search" placeholder="Find an act…" value={q} onChange={(e) => setQ(e.target.value)} data-testid="acts-q" />
-      </div>
+    </>
+  );
+
+  return (
+    <div className="grid min-w-0 gap-3" data-testid="acts-tab">
       <ErrorBox error={error ?? choices.error ?? shortlistLookup.error} />
       {dismissed && (
         <div className="s flex flex-wrap items-center gap-2" role="status" data-testid="acts-dismissed">
@@ -300,11 +311,14 @@ export function ActsTab() {
         </div>
       )}
       {lookupStatus && <span className="s" data-testid="acts-lookup-status">{lookupStatus}</span>}
-      {loading && <span className="s">Loading…</span>}
+      {(loading || rows.length === 0) && <ListToolbar left={filters} />}
+      {loading && <TableLoading />}
       {!loading && rows.length === 0 && (
-        <div className="empty" data-testid="acts-empty"><span>{filter === "shortlist" && !take && !q && !city ? "You aren't watching any acts yet. Tap an act's star to watch it." : filter === "known" && !take && !q && !city && !genres.length ? "No acts marked yet. Tick We know on an act you know." : "Nothing matches."}</span></div>
+        filter === "shortlist" && !take && !q && !city ? <EmptyState testid="acts-empty" title="You aren't watching any acts yet." body="Tap an act's star to watch it." />
+          : filter === "known" && !take && !q && !city && !genres.length ? <EmptyState testid="acts-empty" title="No acts marked yet." body="Tick We know on an act you know." />
+          : <EmptyState compact testid="acts-empty" title="Nothing matches." />
       )}
-      {!loading && rows.length > 0 && <ActsTable rows={page} found={found} takes={takes} choices={choices} />}
+      {!loading && rows.length > 0 && <ActsTable rows={page} found={found} takes={takes} choices={choices} toolbar={filters} count={`${rows.length} ${rows.length === 1 ? "act" : "acts"}`} />}
       {!loading && left > 0 && (
         <button type="button" className="btn ghost justify-self-center" onClick={() => setShown((n) => n + ACTS_PAGE)} data-testid="acts-more">
           Load more ({left} left)

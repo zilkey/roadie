@@ -84,7 +84,7 @@ test("the pages' tour dates, filter and needs-attention line", () => {
 });
 
 test("the Plan tab's stat pills, drive line and route towns", () => {
-  assert.equal(driveText(430, 463.2), "7 h 10 min · 463 mi");
+  assert.equal(driveText(430, 463.2), "7 hours · 463 mi");
   assert.equal(driveText(undefined, 64), "64 mi");
   assert.equal(driveText(), "");
   const entries = [
@@ -99,7 +99,7 @@ test("the Plan tab's stat pills, drive line and route towns", () => {
     { kind: "noStay", date: "2027-03-11", message: "" }, { kind: "noStay", date: "2027-03-10", message: "" },
     { kind: "openDate", date: "2027-03-11", message: "" }, { kind: "longDrive", date: "2027-03-10", entryId: "d2", message: "" },
   ]);
-  assert.deepEqual({ shows: st.shows, options: st.options, openDates: st.openDates, driving: st.driving }, { shows: 1, options: 1, openDates: 1, driving: "1,060 mi · 17 h driving" });
+  assert.deepEqual({ shows: st.shows, options: st.options, openDates: st.openDates, driving: st.driving }, { shows: 1, options: 1, openDates: 1, driving: "1,060 mi · 17 hours driving" });
   assert.deepEqual(st.attention, [
     { kind: "noStay", text: "2 nights with no stay", date: "2027-03-10" },
     { kind: "longDrive", text: "1 long drive", date: "2027-03-10" },

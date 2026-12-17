@@ -4,6 +4,7 @@ import type { PrintOptions } from "@/schema/print";
 import { readSavedPrintOptions } from "@/lib/print";
 import { pruneDismissed } from "@/lib/dayOf";
 import { dateInZone } from "@/lib/timezone";
+import { mergePrefs, readListViews, type ListViewPrefs } from "@/lib/listView";
 import { firestore } from "./admin";
 
 const ref = (uid: string) => firestore().collection("userPrefs").doc(uid);
@@ -149,4 +150,16 @@ export async function campaignView(uid: string, artistId: string): Promise<Campa
 
 export async function setCampaignView(uid: string, artistId: string, view: CampaignView): Promise<void> {
   await ref(uid).set({ uid, campaignView: { [artistId]: view } }, { merge: true });
+}
+
+/** How the caller's list pages look in this artist (Grid view on every list): per page, grid or list, columns and grouping. */
+export async function listViews(uid: string, artistId: string): Promise<Record<string, ListViewPrefs>> {
+  return readListViews((await ref(uid).get()).data(), artistId);
+}
+
+/** Lays `patch` over one page's saved choice (a field left out stays). Personal: no history, no undo. */
+export async function setListView(uid: string, artistId: string, page: string, patch: ListViewPrefs): Promise<ListViewPrefs> {
+  const next = mergePrefs((await listViews(uid, artistId))[page], patch);
+  await ref(uid).set({ uid, listViews: { [artistId]: { [page]: next } } }, { merge: true });
+  return next;
 }

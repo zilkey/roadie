@@ -1,9 +1,10 @@
 "use client";
+import { OnboardingPage } from "@/components/welcome/Onboarding";
 import NextLink from "next/link";
 import { useState } from "react";
 import { AdminOnly } from "@/components/Guard";
 import { FieldError, TextField } from "@/components/people/shared";
-import { ErrorBox } from "@/components/ui";
+import { ErrorBox, NativeSelect } from "@/components/ui";
 import { useArtist } from "@/lib/artist";
 import { CommandError, newMutationId, runCommand } from "@/lib/commands";
 import { artistPath } from "@/lib/routes";
@@ -69,33 +70,31 @@ function Invite() {
   }
 
   return (
-    <form onSubmit={submit} noValidate className="mx-auto grid max-w-xl gap-4" data-testid="welcome-people">
-      <div className="grid gap-1">
-        <h1 className="page-title" data-testid="page-title">Invite your band</h1>
-        <p className="s">They sign in with Google using this email. Nothing is emailed.</p>
-      </div>
+    <OnboardingPage step="people" testid="welcome-people" label="Invite people" title="Invite your band" sub="They sign in with Google using this email. Nothing is emailed.">
+    <form onSubmit={submit} noValidate className="grid gap-4">
       <ErrorBox error={error} />
       {rows.map((r, i) => (
         <div key={r.key} className="card grid gap-3" data-testid={`invite-row-${i}`}>
           <TextField id={`inv-name-${r.key}`} label="Name" value={r.name} onChange={(v) => patch(r.key, { name: v }, ["name"])} error={r.errors.name} field="name" testid={`invite-name-${i}`} />
           <div className="grid gap-1">
             <label className="lbl" htmlFor={`inv-role-${r.key}`}>Access level</label>
-            <select id={`inv-role-${r.key}`} className="select" value={r.role} onChange={(e) => patch(r.key, { role: e.target.value as Row["role"] }, ["role"])} data-testid={`invite-role-${i}`}>
+            <NativeSelect id={`inv-role-${r.key}`}  value={r.role} onChange={(e) => patch(r.key, { role: e.target.value as Row["role"] }, ["role"])} data-testid={`invite-role-${i}`}>
               <option value="member">Standard</option>
               <option value="admin">Admin</option>
-            </select>
+            </NativeSelect>
             <FieldError id={`inv-role-${r.key}`} field="role" error={r.errors.role} />
           </div>
           <TextField id={`inv-email-${r.key}`} label="Google email" type="email" value={r.email} onChange={(v) => patch(r.key, { email: v }, ["email"])} error={r.errors.email} field="email" testid={`invite-email-${i}`} />
           <TextField id={`inv-instr-${r.key}`} label="Instruments" value={r.instruments} onChange={(v) => patch(r.key, { instruments: v }, ["instruments"])} error={r.errors.instruments} field="instruments" testid={`invite-instruments-${i}`} hint="Separate with commas. Leave blank for someone who isn't in the band lineup." />
         </div>
       ))}
-      <button type="button" className="btn text" onClick={() => setRows((rs) => [...rs, blank()])} data-testid="invite-more">+ Add another</button>
+      <button type="button" className="btn quiet" onClick={() => setRows((rs) => [...rs, blank()])} data-testid="invite-more">+ Add another</button>
       <div className="flex flex-wrap items-center gap-3">
         <button className="btn acc" disabled={busy || count === 0} data-testid="invite-add">{count === 1 ? "Add 1 person" : `Add ${count} people`}</button>
         {added > 0 && <NextLink href={links} className="btn" data-testid="invite-continue">Continue</NextLink>}
-        <NextLink href={ready} className="btn text" data-testid="invite-skip">Skip for now</NextLink>
+        <NextLink href={ready} className="btn quiet" data-testid="invite-skip">Skip for now</NextLink>
       </div>
     </form>
+    </OnboardingPage>
   );
 }

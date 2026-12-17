@@ -1,6 +1,7 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { doc, onSnapshot } from "firebase/firestore";
+import { Segmented } from "@/components/ui";
 import { useAuth } from "@/lib/auth";
 import { clientDb } from "@/lib/firebase-client";
 import { runCommand } from "@/lib/commands";
@@ -60,14 +61,10 @@ const CHOICES: [Theme, string][] = [["auto", "Auto"], ["light", "Light"], ["dark
 export function ThemeChoice({ testid = "theme" }: { testid?: string }) {
   const { theme, set } = useTheme();
   return (
-    <div className="flex items-center gap-2 px-3 py-1.5" role="group" aria-label="Theme" data-testid={testid} onClick={(e) => e.stopPropagation()}>
+    <div className="flex items-center gap-2 px-3 py-2" data-testid={testid} onClick={(e) => e.stopPropagation()}>
       <span className="flex-1 text-sm font-semibold">Theme</span>
-      <span className="seg">
-        {CHOICES.map(([t, label]) => (
-          <button key={t} type="button" role="menuitemradio" aria-checked={theme === t} className={theme === t ? "on" : undefined}
-            onClick={() => set(t)} data-testid={`${testid}-${t}`}>{label}</button>
-        ))}
-      </span>
+      <Segmented label="Theme" value={theme} onChange={set} testid={`${testid}-choice`}
+        options={CHOICES.map(([t, label]) => ({ value: t, label, testid: `${testid}-${t}` }))} />
     </div>
   );
 }

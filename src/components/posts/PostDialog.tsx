@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link, { useZone } from "@/lib/artist";
-import { Dialog, ErrorBox, useCommand } from "@/components/ui";
+import { Dialog, ErrorBox, useCommand, TextInput } from "@/components/ui";
 import { runCommand } from "@/lib/commands";
 import { celebratePost } from "@/components/Celebrate";
 import { dateInZone, dateTimeInZone, fmtInstant } from "@/lib/timezone";
@@ -102,9 +102,9 @@ export function PostDialog({ open, onClose, post, before }: {
           {later && (
             <div className="flex flex-wrap items-end gap-2">
               <label className="grid gap-1"><span className="s">Date</span>
-                <input type="date" className="input" value={when.date} min={dateInZone(zone)} onChange={(e) => setWhen({ ...when, date: e.target.value })} data-testid="post-schedule-date" /></label>
+                <TextInput type="date"  value={when.date} min={dateInZone(zone)} onChange={(e) => setWhen({ ...when, date: e.target.value })} data-testid="post-schedule-date" /></label>
               <label className="grid gap-1"><span className="s">Time</span>
-                <input type="time" className="input" value={when.time} onChange={(e) => setWhen({ ...when, time: e.target.value })} data-testid="post-schedule-time" /></label>
+                <TextInput type="time"  value={when.time} onChange={(e) => setWhen({ ...when, time: e.target.value })} data-testid="post-schedule-time" /></label>
             </div>
           )}
           {problems.map((why) => <p key={why} className="err m-0" data-testid="post-video-problem">{why}</p>)}

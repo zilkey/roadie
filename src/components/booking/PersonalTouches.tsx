@@ -32,7 +32,7 @@ export function PersonalTouches({ venueId, venueName, pitchId, onInsert }: { ven
   }, [shows, events, notes, actNotes, b.venueNotes, venueId, venueName]);
   if (!touches.length) return null;
   return (
-    <div className="grid gap-1.5" data-testid="personal-touches">
+    <div className="grid gap-2" data-testid="personal-touches">
       <span className="lbl">Personal touches</span>
       <ul className="grid gap-1">
         {touches.map((t) => (

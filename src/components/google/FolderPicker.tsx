@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { ErrorBox, useCommand } from "@/components/ui";
+import { ErrorBox, useCommand, TextInput } from "@/components/ui";
 
 export type PickedFolder = { id: string; name: string; url?: string };
 type Hit = { id: string; name: string; url?: string; ownerEmail?: string };
@@ -33,21 +33,21 @@ export function FolderPicker({ value, onChange, disabled, testid = "folder" }: {
     return (
       <div className="flex flex-wrap items-center gap-2" data-testid={`${testid}-picked`}>
         <a href={value.url ?? `https://drive.google.com/drive/folders/${value.id}`} target="_blank" rel="noreferrer"><b>{value.name}</b> ↗</a>
-        <button type="button" className="btn text sm" disabled={disabled} onClick={() => setOpen(true)} data-testid={`${testid}-change`}>Change</button>
-        <button type="button" className="btn text sm" disabled={disabled} onClick={() => onChange(null)} data-testid={`${testid}-clear`}>Clear</button>
+        <button type="button" className="btn quiet sm" disabled={disabled} onClick={() => setOpen(true)} data-testid={`${testid}-change`}>Change</button>
+        <button type="button" className="btn quiet sm" disabled={disabled} onClick={() => onChange(null)} data-testid={`${testid}-clear`}>Clear</button>
       </div>
     );
   }
   return (
     <div className="grid gap-2" data-testid={`${testid}-form`}>
       <div className="flex gap-2">
-        <input className="input" value={q} placeholder="Folder name, or paste a Drive folder link" disabled={disabled} onChange={(e) => { setQ(e.target.value); setFound(null); setError(null); }} onKeyDown={onKey} data-testid={`${testid}-q`} />
+        <TextInput value={q} placeholder="Folder name, or paste a Drive folder link" disabled={disabled} onChange={(e) => { setQ(e.target.value); setFound(null); setError(null); }} onKeyDown={onKey} data-testid={`${testid}-q`} />
         <button type="button" className="btn ghost" disabled={disabled || busy || !q.trim()} onClick={find} data-testid={`${testid}-search`}>{isLink ? "Use link" : "Search"}</button>
-        {value && <button type="button" className="btn text" onClick={() => { setOpen(false); setQ(""); setFound(null); setError(null); }} data-testid={`${testid}-cancel`}>Cancel</button>}
+        {value && <button type="button" className="btn quiet" onClick={() => { setOpen(false); setQ(""); setFound(null); setError(null); }} data-testid={`${testid}-cancel`}>Cancel</button>}
       </div>
       {found && found.length === 0 && <span className="s" data-testid={`${testid}-empty`}>No folders with that name in the band&apos;s Drive.</span>}
       {(found ?? []).map((x) => (
-        <div key={x.id} className="flex items-center gap-2 rounded-lg border border-line p-2" data-testid={`${testid}-hit-${x.name}`}>
+        <div key={x.id} className="flex items-center gap-2 rounded-control border border-line p-2" data-testid={`${testid}-hit-${x.name}`}>
           <span className="grid min-w-0 flex-1"><b className="truncate text-sm">{x.name}</b><span className="s">{x.ownerEmail}</span></span>
           <a className="btn ghost sm" href={x.url} target="_blank" rel="noreferrer">Open</a>
           <button type="button" className="btn acc sm" disabled={busy} onClick={() => pick({ id: x.id, name: x.name, url: x.url })} data-testid={`${testid}-choose`}>Choose</button>

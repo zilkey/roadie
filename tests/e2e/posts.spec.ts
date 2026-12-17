@@ -44,8 +44,8 @@ async function clearDrafts(page: Page) {
     if ((await left.count()) === 0) return;
     await left.first().getByTestId("post-title").click();
     await expect(page).toHaveURL(/\/posts\/(?!photos)[^/?]+$/);
-    page.once("dialog", (d) => void d.accept());
     await page.getByTestId("editor-delete").click();
+    await page.getByTestId("editor-delete-confirm-ok").click();
     await expect(page).toHaveURL(/\/posts$/);
   }
 }
@@ -60,7 +60,7 @@ test("Posts starts in More for a new admin; switching it on sticks; members don'
   await page.getByTestId("more-toggle").click();
   await page.getByTestId("more-posts").click();
   await expect(page).toHaveURL(/\/posts$/);
-  await expect(page.getByTestId("page-title")).toHaveText("Social Media");
+  await expect(page.getByTestId("page-title")).toHaveText("Social media");
   await expect(await menuSwitch(page, "posts")).toHaveAttribute("aria-checked", "false");
   await page.getByTestId("menu-done").click();
 
@@ -94,8 +94,8 @@ test("the Instagram & Facebook card: Working, Sign in again (here and on Posts)"
   const card0 = page.getByTestId("meta-card");
   await expect(card0.getByTestId("meta-none").or(card0.getByTestId("meta-connected"))).toBeVisible();
   if (await card0.getByTestId("meta-connected").isVisible()) {
-    page.once("dialog", (d) => void d.accept());
     await card0.getByTestId("meta-disconnect").click();
+    await page.getByTestId("meta-disconnect-confirm-ok").click();
     await expect(card0.getByTestId("meta-none")).toBeVisible();
   }
   await scenario(request, { scenario: "one", revoked: false });
@@ -130,7 +130,7 @@ test("Photos: Upload is off until Set up; the inbox by day, the late-night photo
   await signInAs(page, "rudy");
   await page.goto(A("/posts"));
   await page.getByTestId("posts-tab-photos").click();
-  await expect(page).toHaveURL(/\/posts\/photos$/);
+  await expect(page).toHaveURL(/\/posts\?tab=photos$/);
   // No Socials folder yet: Photos says where to choose it. (A retry meets the folder and Set up the first attempt did: those
   // "not yet" checks are skipped then, since the state they look at is gone.)
   const err = page.getByTestId("error");
@@ -146,7 +146,7 @@ test("Photos: Upload is off until Set up; the inbox by day, the late-night photo
     await folder.getByTestId("posts-folder-search").click();
     await folder.getByTestId("posts-folder-hit-Socials").getByTestId("posts-folder-choose").click();
     await expect(folder.getByTestId("posts-folder-note")).toContainText("Socials folder saved");
-    await page.goto(A("/posts/photos"));
+    await page.goto(A("/posts?tab=photos"));
   }
 
   // Chosen but not set up: the photos show, Upload is off.
@@ -203,7 +203,7 @@ test("Photos: Upload is off until Set up; the inbox by day, the late-night photo
     await folder.getByTestId("socials-setup-button").click();
     await expect(folder.getByTestId("socials-posts-row")).toHaveText("Working");
   }
-  await page.goto(A("/posts/photos"));
+  await page.goto(A("/posts?tab=photos"));
   await expect(page.getByTestId("photos-upload-input")).toBeEnabled();
   const crowd = `Deep End crowd ${Date.now().toString(36)}.jpg`; // stamped: a retry uploads a new one
   await page.getByTestId("photos-upload-input").setInputFiles({ name: "notes.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF") });
@@ -221,7 +221,7 @@ test("Drafts: pick 5, Make the draft (they leave the inbox), reorder, the captio
   // Socials was chosen and set up by the Photos test above.
   await signInAs(page, "rudy");
   await clearDrafts(page);
-  await page.goto(A("/posts/photos"));
+  await page.goto(A("/posts?tab=photos"));
   const picks = ["fake-social-loose-2", "fake-social-late", "fake-social-rotated", "fake-social-heic-1", "fake-social-loose-1"];
   for (const p of picks) await page.getByTestId(`photo-${p}`).click();
   await expect(page.getByTestId("photos-picked")).toHaveText("5 picked");
@@ -266,18 +266,19 @@ test("Drafts: pick 5, Make the draft (they leave the inbox), reorder, the captio
 
   // Back on Photos the picked ones have left the inbox; the draft is listed on Posts.
   await page.getByTestId("editor-done").click();
-  await expect(page.getByTestId(`post-${id}`)).toContainText("5 photos · Draft");
-  await page.goto(A("/posts/photos"));
+  await expect(page.getByTestId(`post-${id}`)).toContainText("5 photos");
+  await expect(page.getByTestId(`post-${id}`).getByTestId("post-status")).toHaveText("Draft");
+  await page.goto(A("/posts?tab=photos"));
   await expect(page.getByTestId("photo-grid")).toBeVisible();
   for (const p of picks) await expect(page.getByTestId(`photo-${p}`)).toHaveCount(0);
 
   // Delete draft: every photo is back in the inbox.
   await page.goto(A(`/posts/${id}`));
-  page.once("dialog", (d) => d.accept());
   await page.getByTestId("editor-delete").click();
+  await page.getByTestId("editor-delete-confirm-ok").click();
   await expect(page).toHaveURL(/\/posts$/);
   await expect(page.getByTestId("posts-drafts-none")).toBeVisible();
-  await page.goto(A("/posts/photos"));
+  await page.goto(A("/posts?tab=photos"));
   for (const p of picks) await expect(page.getByTestId(`photo-${p}`)).toBeVisible();
 });
 
@@ -286,7 +287,7 @@ test("Post now: off while Instagram needs a sign-in; then the carousel goes out 
   await scenario(request, { revoked: false }); // a retry may meet the revoked token the first attempt set
   await signInAs(page, "rudy");
   await clearDrafts(page);
-  await page.goto(A("/posts/photos"));
+  await page.goto(A("/posts?tab=photos"));
   const picks = ["fake-social-loose-1", "fake-social-late", "fake-social-rotated", "fake-social-heic-1", "fake-social-loose-2"];
   for (const p of picks) await page.getByTestId(`photo-${p}`).click();
   await page.getByTestId("photos-add").click();
@@ -322,8 +323,7 @@ test("Post now: off while Instagram needs a sign-in; then the carousel goes out 
   const today = [before, denverDay()].find((d) => shown.includes(`Posts/${d} - Thanks, Denver`));
   expect(today, `folder text: ${shown}`).toBeTruthy();
   await expect(post.getByTestId("post-done-permalink")).toHaveAttribute("href", /instagram\.com\/p\/FAKE/);
-  await expect(page.getByTestId("celebration-title")).toHaveText("Posted!");
-  await expect(page.getByTestId("celebration-text")).toHaveText("Thanks, Denver is on Instagram");
+  await expect(page.getByTestId("toast-text").filter({ hasText: "Posted!" })).toHaveText("Posted! Thanks, Denver is on Instagram");
 
   // Meta got the photos in the editor's order; the fake Drive has the folder under its posted name.
   const media = ((await (await request.get(`${META}/__media`)).json()) as { media: { caption: string; children?: { imageUrl: string }[] }[] }).media;
@@ -358,7 +358,7 @@ test("A video alone posts as a Reel; a video too long for a carousel is flagged 
   const crowd = await addVideo(request, "Crowd.mp4", 10_000);
   await signInAs(page, "rudy");
   await clearDrafts(page);
-  await page.goto(A("/posts/photos"));
+  await page.goto(A("/posts?tab=photos"));
   await expect(page.getByTestId(`photo-video-${encore}`)).toHaveText("▶ 0:15");
 
   // Too long to go in a carousel: said in the editor, and Post is off.
@@ -374,7 +374,7 @@ test("A video alone posts as a Reel; a video too long for a carousel is flagged 
   await expect(page.getByTestId("editor-post")).toBeDisabled();
 
   // One video: a Reel.
-  await page.goto(A("/posts/photos"));
+  await page.goto(A("/posts?tab=photos"));
   await page.getByTestId(`photo-${encore}`).click();
   await page.getByTestId("photos-add").click();
   dlg = page.getByTestId("add-to-draft");
@@ -409,7 +409,7 @@ test("Later: a Reel scheduled for tomorrow at 6pm shows its time in the editor a
   const v = await addVideo(request, "Tomorrow.mp4", 12_000);
   await signInAs(page, "rudy");
   await clearDrafts(page);
-  await page.goto(A("/posts/photos"));
+  await page.goto(A("/posts?tab=photos"));
   await page.getByTestId(`photo-${v}`).click();
   await page.getByTestId("photos-add").click();
   const dlg = page.getByTestId("add-to-draft");

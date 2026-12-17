@@ -1,26 +1,30 @@
 "use client";
-import { Crumbs, campaignCrumb, campaignsCrumb, sectionCrumb } from "@/components/booking/BookingNav";
+import { campaignCrumb, campaignsCrumb, parentsOf, sectionCrumb } from "@/components/booking/BookingNav";
 import { PitchBody } from "@/components/booking/PitchBody";
 import Link, { useArtist, useArtistRouter as useRouter } from "@/lib/artist";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
-import { Dialog, ErrorBox, useCommand } from "@/components/ui";
+import { Button, Dialog, ErrorBox, SearchBox, StatusBadge, useCommand, useUndo, NativeSelect } from "@/components/ui";
 import { Menu } from "@/components/Menu";
 import { CardGroup, DetailCard, DetailPage, KV, PitchedPill, VENUE_SHARED_WARN, useSingleEdit } from "@/components/booking/DetailCards";
 import { PitchSummaryCard, usePlaceThreads } from "@/components/booking/PitchSummaryCard";
+import { ContactsGrid } from "@/components/booking/ContactsGrid";
 import { AddContactDialog } from "@/components/booking/AddContactDialog";
 import { InlineValue, PlusButton } from "@/components/InlineValue";
 import { useCollection, useDoc } from "@/lib/firestore-hooks";
 import {
-  BackLink, ContactsPanel, EntityForm, Flagged, StatusChip, StatusPill, Tabs, hrefFor, roomForm, useBooking, useNotFound, type VenueRow,
+  EntityForm, Flagged, PitchStatus, hrefFor, roomForm, useBooking, useNotFound, type VenueRow,
 } from "@/components/booking/common";
-import { fmtDate, isActive } from "@/lib/booking";
+import { TabBar as Tabs } from "@/components/ui";
+import { canBookIt, fmtDate, isActive } from "@/lib/booking";
 import { fmtPhone, privateOf } from "@/lib/venues";
 import { useVenueTypes, venueTypeLabel } from "@/lib/venueTypes";
 import { VenueEventsTab } from "@/components/booking/VenueEventsTab";
 import { VenueNetworkTab } from "@/components/booking/WhoWeKnow";
 import type { Show, Venue } from "@/schema";
 import { useCanEditShared, usePlatformAdmin } from "@/lib/sharedEdit";
+import { dateYear, monthLabel } from "@/lib/format";
+import { Icon } from "@/components/ui/icons";
 
 type Tab = "pitch" | "details" | "events" | "network";
 const ADMIN_TABS: Tab[] = ["pitch", "network"];
@@ -56,6 +60,7 @@ function VenueView({ venueId: id, pitchId, defaultTab }: { venueId: string; pitc
   const types = useVenueTypes();
   const shows = useCollection<Show>("shows", { where: [["venue.id", "==", id], ["artistId", "==", artistId]] });
   const { call, error } = useCommand();
+  const undo = useUndo();
   const edit = useSingleEdit<"about" | "contacts">();
   const [merging, setMerging] = useState(false);
   const [addingContact, setAddingContact] = useState(false);
@@ -79,7 +84,11 @@ function VenueView({ venueId: id, pitchId, defaultTab }: { venueId: string; pitc
   const past = pitches.filter((p) => p.artistId === artistId && p.id !== pitch?.id).sort((a, c) => (c.createdAt?.toMillis() ?? 0) - (a.createdAt?.toMillis() ?? 0));
   const campaign = pitch?.campaignId ? b.campaigns.find((c) => c.id === pitch.campaignId) : undefined;
   const ourShows = [...(shows.rows ?? [])].sort((a, c) => c.date.localeCompare(a.date));
-  const archiveVenue = async () => { if (confirm(`Archive ${v.name} for your band? It leaves your lists; other bands keep it.`) && (await call("venues.remove", { id }))) router.replace("/booking"); };
+  // With no open pitch, the latest one that became a show: the Pitch tab leads with that show (and a way to start a new pitch).
+  const bookedPitch = pitch ? undefined : past.find((p) => p.status === "booked" && p.showIds.length > 0);
+  const showOf = (p: { showIds: string[] }) => ourShows.find((s) => p.showIds.includes(s.id));
+  // Archiving leaves your lists (other bands keep the room); the toast's Undo brings it back.
+  const archiveVenue = async () => { if (await undo.run("venues.remove", { id }, { done: `${v.name} archived. It left your lists; other bands keep it` })) router.replace("/booking"); };
 
   const street = [v.address.street, v.address.city, [v.address.state, v.address.zip].filter(Boolean).join(" ")].filter(Boolean).join(", ");
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(street)}`;
@@ -88,45 +97,54 @@ function VenueView({ venueId: id, pitchId, defaultTab }: { venueId: string; pitc
   const canLink = b.promoters.some((p) => !promoters.some((x) => x.id === p.id));
   // A note saves itself; blank clears it.
   const saveNote = async (key: "loadInNotes" | "notes", next: string) => !!(await call("venues.update", { id, patch: { [key]: next || null } }));
-  const contacts = <ContactsPanel kind="venues" parentId={id} contactIds={mine.contactIds} contacts={b.contacts} roles={mine} pitchId={b.pitches.find((p) => p.target.kind === "venue" && p.target.id === id && isActive(p.status))?.id} />;
+  const contacts = <ContactsGrid kind="venues" parentId={id} contactIds={mine.contactIds} contacts={b.contacts} roles={mine} pitchId={b.pitches.find((p) => p.target.kind === "venue" && p.target.id === id && isActive(p.status))?.id} />;
 
   return (
     <DetailPage testid="venue-page" recordId={id}
-      back={<Crumbs items={[...(admin && pitch ? [campaignsCrumb, campaignCrumb(campaign, isActive(pitch.status))] : [sectionCrumb("venue")]), { label: v.name }]} back={<BackLink mode="back" href={admin ? "/booking/venues" : "/shows"} label={admin ? "All venues" : "Shows"} />} />}
+      parents={parentsOf(admin && pitch ? [campaignsCrumb, campaignCrumb(campaign, isActive(pitch.status))] : admin ? [sectionCrumb("venue")] : [{ label: "Shows", href: "/shows" }])}
       title={v.name}
-      pill={admin && pitch ? <StatusPill status={pitch.status} /> : admin && pitched ? <PitchedPill /> : undefined}
+      status={admin && pitch ? <PitchStatus status={pitch.status} /> : admin && bookedPitch ? <PitchStatus status="booked" /> : admin && pitched ? <PitchedPill /> : undefined}
       meta={[typeLabel, v.address.city].filter(Boolean).join(" · ")}
-      more={admin ? (
-        <div className="flex items-center gap-2">
-          {pitch && tab === "pitch" && pitch.status !== "declined" && pitch.status !== "dropped" && <button type="button" className="btn acc" onClick={() => setBooking(true)} data-testid="booked-it">Booked it</button>}
-          {(!archived || pitch) && <Menu label="More actions" testid="venue" trigger={<span className="px-1 text-lg font-bold leading-none" aria-hidden>⋮</span>} items={[
-            ...(pitch && isActive(pitch.status) ? [{ key: "remove", testid: "pitch-menu-remove", label: "Remove from Pitch List", danger: true,
-              onSelect: async () => { if (confirm("Take this off the Pitch List?") && (await call("pitches.remove", { id: pitch.id }))) router.replace(campaignCrumb(campaign).href!); } }] : []),
-            // Abandon moved up from the bottom of the Pitch tab (Jeff, 2026-11-12); same confirm.
-            ...(pitch && pitch.status !== "dropped" ? [{ key: "abandon", testid: "pitch-abandon", label: "Abandon pitch", danger: true,
-              onSelect: () => { if (confirm("Abandon this pitch? It moves to Past pitches.")) void call("pitches.move", { id: pitch.id, status: "dropped" }); } }] : []),
-            ...(!archived ? [
-              // Merging rewrites every band's shows, pitches and notes: Roadie's platform admins only.
-              ...(platformAdmin ? [{ key: "merge", label: "Merge into another venue…", onSelect: () => setMerging(true) }] : []),
-              { key: "archive", label: "Archive venue", danger: true, onSelect: archiveVenue },
-            ] : []),
-          ]} />}
-        </div>
-      ) : undefined}>
+      primary={admin && pitch && tab === "pitch" && canBookIt(pitch) ? <Button variant="primary" onClick={() => setBooking(true)} testid="booked-it">Booked it</Button> : undefined}
+      menu={admin && (!archived || pitch) ? { element: <Menu label="More actions" testid="venue" items={[
+        ...(pitch && pitch.status === "booked" && !canBookIt(pitch) ? [{ key: "again", testid: "book-another", label: "Book another date", onSelect: () => setBooking(true) }] : []),
+        ...(pitch && isActive(pitch.status) ? [{ key: "remove", testid: "pitch-menu-remove", label: "Remove from Pitch List", danger: true,
+          onSelect: async () => { if (await undo.run("pitches.remove", { id: pitch.id }, { done: "Taken off the Pitch List" })) router.replace(campaignCrumb(campaign).href!); } }] : []),
+        // Abandon moved up from the bottom of the Pitch tab (Jeff, 2026-11-12).
+        ...(pitch && pitch.status !== "dropped" ? [{ key: "abandon", testid: "pitch-abandon", label: "Abandon pitch", danger: true,
+          onSelect: () => { void undo.run("pitches.move", { id: pitch.id, status: "dropped" }, { done: "Pitch abandoned. It moved to Past pitches" }); } }] : []),
+        ...(!archived ? [
+          // Merging rewrites every band's shows, pitches and notes: Roadie's platform admins only.
+          ...(platformAdmin ? [{ key: "merge", label: "Merge into another venue…", onSelect: () => setMerging(true) }] : []),
+          { key: "archive", label: "Archive venue", danger: true, onSelect: archiveVenue },
+        ] : []),
+      ]} /> } : undefined}>
       <Tabs<Tab> testid="venue-tab" value={tab} onChange={(t) => router.replace(`${pathname}${t === defaultTab ? "" : `?tab=${t}`}`)}
         options={[...(admin ? [["pitch", "Pitch"] as [Tab, string]] : []), ["details", "Venue details"], ["events", "Venue events"], ...(admin ? [["network", "Network"] as [Tab, string]] : [])]} />
-      <ErrorBox error={error} />
+      <ErrorBox error={error ?? undo.error} />
       {tab === "pitch" && (pitch ? <PitchBody key={pitch.id} id={pitch.id} embedded booking={booking} setBooking={setBooking} /> : (
-        <section className="card" data-testid="venue-no-pitch">
-          <div className="card-head"><h2>No pitch here yet</h2></div>
-          <span className="s">Start one to track lineup, dates, emails and the conversation with {v.name}.</span>
-          <Flagged kind="venue" id={id} pitches={b.pitches} label="Start a pitch">{(button, form) => <div className="grid justify-items-start gap-2">{button}{form}</div>}</Flagged>
+        <section className="card" data-testid={bookedPitch ? "venue-booked" : "venue-no-pitch"}>
+          <div className="card-head"><h2>{bookedPitch ? "Booked" : "No pitch here yet"}</h2></div>
+          {bookedPitch ? (
+            <div className="grid gap-2" data-testid="venue-booked-shows">
+              {bookedPitch.showIds.map((sid) => ourShows.find((x) => x.id === sid)).filter((x): x is NonNullable<typeof x> => !!x).map((x) => (
+                <Link key={x.id} href={`/shows/${x.id}`} className="card" data-testid={`venue-booked-show-${x.id}`}><b>{dateYear(x.date)}</b><span className="s">{x.status}</span></Link>
+              ))}
+              <span className="s">The pitch became a show and is closed. <Link href={`/booking/pitches/${bookedPitch.id}`} className="underline" data-testid="venue-booked-pitch">See the pitch</Link></span>
+            </div>
+          ) : <span className="s">Start one to track lineup, dates, emails and the conversation with {v.name}.</span>}
+          <Flagged kind="venue" id={id} pitches={b.pitches} label={bookedPitch ? "Start a new pitch" : "Start a pitch"}>{(button, form) => <div className="grid justify-items-start gap-2">{button}{form}</div>}</Flagged>
         </section>
       ))}
       {tab === "pitch" && past.length > 0 && (
         <section className="card" data-testid="venue-past-pitches">
           <div className="card-head"><h2>{pitch ? "Other pitches here" : "Past pitches here"}</h2></div>
-          {past.map((p) => <Link key={p.id} href={`/booking/pitches/${p.id}`} className="flex flex-wrap items-center gap-2" data-testid={`venue-past-pitch-${p.id}`}><StatusChip status={p.status} /><span className="s">{p.createdAt ? new Date(p.createdAt.toMillis()).toLocaleDateString("en-US", { month: "short", year: "numeric" }) : ""}</span></Link>)}
+          {past.map((p) => {
+            const show = p.status === "booked" ? showOf(p) : undefined;
+            // A pitch that became a show leads to the show; the pitch itself is one click further.
+            return <Link key={p.id} href={show ? `/shows/${show.id}` : `/booking/pitches/${p.id}`} className="flex flex-wrap items-center gap-2" data-testid={`venue-past-pitch-${p.id}`}>
+              <PitchStatus status={p.status} /><span className="s">{show ? dateYear(show.date) : p.createdAt ? monthLabel(new Date(p.createdAt.toMillis()).toISOString()) : ""}</span></Link>;
+          })}
         </section>
       )}
       {tab === "events" && <VenueEventsTab venue={v} admin={admin} canEditShared={canEditRoom} />}
@@ -140,7 +158,7 @@ function VenueView({ venueId: id, pitchId, defaultTab }: { venueId: string; pitc
         </div>
       )}
       <CardGroup kind="shared">
-        <DetailCard title="About the room" editKey="about" edit={edit} locked={!canEditRoom} warn={VENUE_SHARED_WARN} testid="room-card" editTestid="room-edit" doneTestid="room-save"
+        <DetailCard wide title="About the room" editKey="about" edit={edit} locked={!canEditRoom} warn={VENUE_SHARED_WARN} testid="room-card" editTestid="room-edit" doneTestid="room-save"
           editChildren={
             <div data-testid="room-form">
               <EntityForm testid="room" fields={roomFields} initial={roomForm.initial(v)} build={roomForm.build}
@@ -148,7 +166,7 @@ function VenueView({ venueId: id, pitchId, defaultTab }: { venueId: string; pitc
             </div>
           }>
           <KV rows={[
-            ["Address", street ? <>{street} · <a className="underline" href={mapsUrl} target="_blank" rel="noreferrer">Open in Google Maps ↗</a></> : "", "room-address"],
+            ["Address", street ? <>{street} · <a className="underline" href={mapsUrl} target="_blank" rel="noreferrer">Directions ↗</a></> : "", "room-address"],
             ["Type", typeLabel, "room-type"],
             ["Capacity", v.capacity ?? "", "room-capacity"],
             ["Website", v.website ? <a className="underline" href={href(v.website)} target="_blank" rel="noreferrer">{v.website}</a> : "", "room-website"],
@@ -159,12 +177,12 @@ function VenueView({ venueId: id, pitchId, defaultTab }: { venueId: string; pitc
       </CardGroup>
       {admin && (
         <CardGroup kind="private">
-          <DetailCard private title="Contacts" testid="contacts-card" headerExtra={<PlusButton label="Add a contact" testid="contact-add" onClick={() => setAddingContact(true)} />}>{contacts}</DetailCard>
+          <DetailCard wide private title="Contacts" testid="contacts-card" headerExtra={<PlusButton label="Add a contact" testid="contact-add" onClick={() => setAddingContact(true)} />}>{contacts}</DetailCard>
           <AddContactDialog kind="venues" parentId={id} parentName={v.name} open={addingContact} onClose={() => setAddingContact(false)} onWantOpen={() => setAddingContact(true)} />
           <DetailCard private title="Our notes" testid="notes-private">
             <KV rows={[
               ["Booked by", (
-                <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1">
+                <div className="flex min-h-control flex-wrap items-center gap-x-3 gap-y-1">
                   {promoters.length === 0 && <span className="d-muted">Books directly</span>}
                   {promoters.map((p) => (
                     <span key={p.id} className="group inline-flex items-center">
@@ -190,7 +208,7 @@ function VenueView({ venueId: id, pitchId, defaultTab }: { venueId: string; pitc
             {ourShows.length === 0 ? <div className="empty" data-testid="no-shows">None yet. Shows appear here once you book one.</div> : (
               <div className="grid gap-2" data-testid="venue-shows">
                 {ourShows.map((s) => (
-                  <Link key={s.id} href={`/shows/${s.id}`} data-testid={`venue-show-${s.id}`} className="flex flex-wrap items-baseline gap-x-3"><b>{fmtDate(s.date)} {s.date.slice(0, 4)}</b><span className="s">{s.status}{s.editionName ? ` · ${s.editionName}` : ""}</span></Link>
+                  <Link key={s.id} href={`/shows/${s.id}`} data-testid={`venue-show-${s.id}`} className="flex flex-wrap items-center gap-x-3"><b>{dateYear(s.date)}</b><StatusBadge status={s.status} size="sm" />{s.editionName && <span className="s">{s.editionName}</span>}</Link>
                 ))}
               </div>
             )}
@@ -221,7 +239,7 @@ function MergePanel({ v, venues, open, onClose, onDone }: { v: Venue & { id: str
       <Dialog open={open} onClose={close} title={into ? "Merge these two venues?" : `Merge ${v.name} into…`} testid="merge-dialog">
         {!into ? (
           <>
-            <input className="input" placeholder="Search venues by name or city" value={q} onChange={(e) => setQ(e.target.value)} data-testid="merge-search" autoFocus />
+            <SearchBox placeholder="Search venues by name or city" value={q} onChange={setQ} testid="merge-search" autoFocus />
             <div className="grid gap-1" data-testid="merge-results">
               {q.trim() && hits.length === 0 && <span className="s">No venue matches.</span>}
               {hits.map((x) => (
@@ -251,15 +269,15 @@ function PromoterPicker({ venueId, current, all, call, onClose }: { venueId: str
   const options = all.filter((p) => !linked.has(p.id));
   if (!options.length) return null;
   return (
-    <select className="select !w-auto" value="" autoFocus aria-label="Link a promoter" data-testid="promoter-link" onBlur={onClose}
+    <NativeSelect className="!w-auto" value="" autoFocus aria-label="Link a promoter" data-testid="promoter-link" onBlur={onClose}
       onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); onClose(); } }}
       onChange={(e) => { if (!e.target.value) return; void call("venues.update", { id: venueId, patch: { promoterIds: [...linked, e.target.value] } }); onClose(); }}>
       <option value="">Booked by a promoter…</option>
       {options.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-    </select>
+    </NativeSelect>
   );
 }
 
 const XIcon = () => (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M18 6L6 18M6 6l12 12" /></svg>
+  <Icon name="close" size={16} />
 );

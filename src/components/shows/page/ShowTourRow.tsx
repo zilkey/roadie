@@ -25,11 +25,11 @@ export function ShowTourRow({ show, admin, info, onPick }: { show: ShowRow; admi
   const text = tour ? `${tour.name}${day ? ` · day ${day.n} of ${day.of}` : ""}` : show.tourId ? "Tour" : "";
   const options = tours.filter((t) => t.status !== "done" || t.id === show.tourId).sort((a, b) => (a.startDate ?? "9").localeCompare(b.startDate ?? "9") || a.name.localeCompare(b.name));
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1" data-testid="where-tour-row">
+    <div className="grid grid-cols-[7.5rem_minmax(0,1fr)] items-center gap-x-3" data-testid="where-tour-row">
       <span className="lbl">Tour</span>
-      <InlineValue testid="where-tour" label="Tour" kind="select" value={show.tourId ?? ""} display={text} emptyLabel="No tour" canEdit={admin}
+      <span className="flex flex-wrap items-center gap-x-3 gap-y-1"><InlineValue testid="where-tour" label="Tour" kind="select" value={show.tourId ?? ""} display={text} emptyLabel="No tour" canEdit={admin}
         options={[["", "No tour"], ...options.map((t) => [t.id, t.name] as const)]} onSave={onPick} />
-      {show.tourId && <Link href={`/tours/${show.tourId}`} className="s font-semibold underline" data-testid="where-tour-open">Open tour ›</Link>}
+      {show.tourId && <Link href={`/tours/${show.tourId}`} className="s font-semibold underline" data-testid="where-tour-open">Open tour ›</Link>}</span>
     </div>
   );
 }

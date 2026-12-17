@@ -14,7 +14,7 @@ import { regionForCity } from "@/lib/regions";
 import { getAi, modelMode, withModelRetry } from "./ai";
 import { venueTypes, type Option } from "./card";
 import { searchAll } from "./context";
-import { makeCtx, type Session } from "./run";
+import { makeCtx, runAs, type Session } from "./run";
 import { allowUrls, isAggregator, MAX_PAGE_CHARS, socialOf, web, type WebSource, type WebTurn } from "./web";
 
 /** Drafts per message: each one is a web search and up to two page reads of its own. */
@@ -115,6 +115,15 @@ const handleOf = (v?: string) => {
 };
 const siteUrl = (v?: string) => { if (!v) return undefined; const u = /^https?:\/\//i.test(v) ? v : `https://${v}`; try { const x = new URL(u); return x.protocol === "https:" ? x.href : undefined; } catch { return undefined; } };
 
+/** The host of a web address, as people compare them: no scheme, no "www.", lower case. */
+const hostOf = (u: string) => { try { return new URL(/^https?:\/\//i.test(u) ? u : `https://${u}`).hostname.replace(/^www\./i, "").toLowerCase(); } catch { return undefined; } };
+/** True when a site found on the web is a different place than the one stored (lostlakelounge.com vs lost-lake.com). Same site written another way (http, www, a path, a slash) is not different; nothing stored or nothing found is not either. */
+export function websiteDiffers(stored: string | undefined | null, found: string | undefined | null): boolean {
+  if (!stored || !found) return false;
+  const a = hostOf(stored), b = hostOf(found);
+  return !!a && !!b && a !== b;
+}
+
 export interface Draft {
   /** Ready for venues.create: the shared fields found, nothing invented. `type` is left out when nothing on the list fits. */
   draft: Record<string, unknown>;
@@ -126,6 +135,8 @@ export interface Draft {
   emails: string[];
   /** Venues already in the band's data with this name. */
   existing: { id: string; name: string }[];
+  /** The venue already in the data has a different website than the one found: both, for a card that changes it. */
+  websiteChange?: { id: string; stored: string; found: string };
   sources: WebSource[];
   summary?: string;
   /** What to do next, for the model. */
@@ -182,13 +193,22 @@ export async function draftVenue(s: Session, raw: unknown, w: WebTurn): Promise<
     ...(website ? { website } : {}), ...(instagram ? { instagram } : {}),
     ...(sources.length ? { sources: sources.slice(0, 3).map((src) => ({ url: src.url, checkedAt })) } : {}),
   };
+  // The room is already in the data: does the web say its site is somewhere else than what's stored?
+  let websiteChange: Draft["websiteChange"];
+  if (existing.length && website) {
+    try {
+      const rec = (await runAs(makeCtx(s), "records.get", { kind: "venues", id: existing[0].id })).result as { website?: string } | null;
+      if (websiteDiffers(rec?.website, website)) websiteChange = { id: existing[0].id, stored: rec!.website!, found: website };
+    } catch { /* can't read it: no suggestion */ }
+  }
   const missing = (["street", "city", "capacity", "website", "instagram"] as const).filter((k) => (k === "street" ? !facts.street : k === "city" ? !city : !draft[k]));
   const emails = [...new Set([...facts.emails, ...pages.flatMap((pg) => pg.emails)])].slice(0, 5);
   const next = existing.length
-    ? `A venue by this name is already in the band's data (${existing.map((e) => `${e.name} ${e.id}`).join("; ")}). Don't add it again: say so, and offer to update it (venues.update) or open it.`
+    ? `A venue by this name is already in the band's data (${existing.map((e) => `${e.name} ${e.id}`).join("; ")}). Don't add it again: say so, and offer to update it (venues.update) or open it.` +
+      (websiteChange ? ` The record's website is ${websiteChange.stored} but the web says ${websiteChange.found}: offer that change by calling venues.update with id ${websiteChange.id} and patch {website: "${websiteChange.found}"}; the card shows the old and new site, and they tap Yes or Cancel.` : "")
     : !city
       ? `No city turned up. Ask the person which city it's in (one short question), then call venues.draft again with it. Don't call venues.create yet.`
       : `Call venues.create with \`draft\` exactly as it is${type ? "" : `, adding \`type\`: nothing on the band's list clearly fits, so send your best guess from typeOptions (the card lets the person pick another, or add a new one)`}. Never call venueTypes.add yourself while adding a venue. ` +
-        `Don't ask about the missing fields first: they're optional, and the card says what's blank.${emails.length ? " The emails are booking contacts you may offer to add (contacts.create) after the venue; don't add them unasked." : ""}`;
-  return { draft, missing: missing.filter((k) => k !== "city"), ...(type ? {} : { typeOptions: types }), emails, existing, sources: sources.slice(0, 5), ...(facts.summary ? { summary: facts.summary } : {}), next };
+        `Don't ask about the missing fields first: they're optional, and the card says what's blank.${emails.length ? " The emails are booking contacts you may offer to add (contacts.create) after the venue; don't add them unasked. If they say yes later, use exactly these addresses (they are kept in this conversation); never look the venue up again just to find them." : ""}`;
+  return { draft, missing: missing.filter((k) => k !== "city"), ...(type ? {} : { typeOptions: types }), emails, existing, ...(websiteChange ? { websiteChange } : {}), sources: sources.slice(0, 5), ...(facts.summary ? { summary: facts.summary } : {}), next };
 }

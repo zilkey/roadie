@@ -6,6 +6,8 @@ import { defineFake, esc, HttpError, runIfMain, type FakeReq, type Route } from 
  * {path, status} makes matching calls fail until {} clears it; `POST /__forms` {forms} replaces the forms.
  * `POST /__revoke` {key} makes Kit refuse that key; `POST /__state` {email, state} sets a subscriber's state.
  * `POST /__subscribers` {subscribers: [{email, first_name?, state?, fields?}]} adds people as Kit's own importer would.
+ * `POST /__reactivate` {mode} sets what adding a cancelled subscriber to a form does (Kit's docs don't say): "inactive" (default: the form's confirmation email goes out),
+ * "active" (a single opt-in form), or "never" (stays cancelled).
  * `POST /__event` {type, email, created?} delivers a signed event to every registered webhook, as Kit would.
  */
 interface Sub { id: number; email_address: string; first_name: string | null; state: string; forms: number[]; created_at: string; fields: Record<string, string | null> }
@@ -16,6 +18,7 @@ interface State {
   fail: { path: string; status: number } | null; next: number;
   /** Keys Kit no longer accepts (`POST /__revoke` {key}). */
   revoked: string[];
+  reactivate?: "inactive" | "active" | "never";
 }
 
 const keyOf = (label: string) => label.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
@@ -91,6 +94,7 @@ const routes: Route<State>[] = [
     if (!sub) throw new HttpError(404, "Not found");
     if (!form) throw new HttpError(422, "Form is archived or deleted");
     if (!sub.forms.includes(form.id)) sub.forms.push(form.id);
+    if (sub.state === "cancelled" && (s.reactivate ?? "inactive") !== "never") sub.state = s.reactivate ?? "inactive";
     return { status: 201, json: { subscriber: sub } };
   })],
   ["GET", "/v4/webhook_endpoints", v4((_r, s) => ({ webhook_endpoints: s.webhooks.map(({ secret: _secret, ...w }) => w) }))],
@@ -112,6 +116,7 @@ const routes: Route<State>[] = [
     for (const x of body.subscribers) s.subscribers.push({ id: s.next++, email_address: x.email, first_name: x.first_name ?? null, state: x.state ?? "active", forms: [], created_at: new Date().toISOString(), fields: x.fields ?? {} });
     return {};
   }],
+  ["POST", "/__reactivate", ({ body }, s) => { s.reactivate = body.mode; return {}; }],
   ["POST", "/__forms", ({ body }, s) => { s.forms = body.forms; return {}; }],
   ["POST", "/__event", async ({ body }, s) => {
     const sub = s.subscribers.find((x) => x.email_address === String(body.email).toLowerCase());

@@ -76,9 +76,9 @@ test("a linked thread opens as a page, reads like mail, and replies inline", asy
   await card.getByTestId(`thread-${linked.id}`).click();
   await expect(page.getByTestId("thread-page")).toBeVisible();
   await expect(page.getByTestId("page-title")).toHaveText("Email Thread");
-  await expect(page.getByTestId("crumb-1")).toHaveText("Campaigns"); // came from the pitch: Booking › Campaigns › campaign › the pitch › Email
-  await expect(page.getByTestId("crumb-3")).toHaveText("Pine Hollow Lounge");
-  await expect(page.getByTestId("crumb-current")).toHaveText("Email");
+  await expect(page.getByTestId("breadcrumbs-1")).toHaveText("Ongoing"); // the way taken: Booking › Ongoing › the pitch › Email
+  await expect(page.getByTestId("breadcrumbs-2")).toHaveText("Pine Hollow Lounge");
+  await expect(page.getByTestId("breadcrumbs-current")).toHaveText("Email");
   await expect(page.getByTestId("thread-subject")).toHaveText(subject); // the subject, small, beside Open in Gmail
   await expect(page.getByTestId("thread-private")).toContainText("sent and received from rudy@example.com");
   await expect(page.getByTestId("open-in-gmail")).toHaveAttribute("href", new RegExp(`#all/${first.threadId}$`));
@@ -117,7 +117,7 @@ test("a linked thread opens as a page, reads like mail, and replies inline", asy
   expect(mine[0].body).toContain("Dec 11 works");
 
   // Back on the pitch: the row counts 3 messages, and the thread is no longer a new reply.
-  await page.getByTestId("crumb-3").click();
+  await page.getByTestId("breadcrumbs-2").click();
   await expect(page.getByTestId(`thread-count-${linked.id}`)).toHaveText("3");
   await expect(page.getByTestId(`thread-new-${linked.id}`)).toHaveCount(0);
 });
@@ -138,13 +138,14 @@ test("opened from the venue page, the crumbs go back to the venue; a bounce come
   await expect(page.getByTestId("pitch-activity-card")).toContainText(subject);
   await page.getByTestId("pitch-email-card").getByTestId(`thread-${id}`).click();
   await expect(page.getByTestId("thread-page")).toBeVisible();
-  await expect(page.getByTestId("crumb-1")).toHaveText("Venues");
-  await expect(page.getByTestId("crumb-2")).toHaveText("Pine Hollow Lounge");
-  await expect(page.getByTestId("crumb-current")).toHaveText("Email");
+  // The venue's page was opened by address (a hard load): the trail starts fresh there, Booking › the venue's page › Email
+  await expect(page.getByTestId("breadcrumbs-0")).toHaveText("Booking");
+  await expect(page.getByTestId("breadcrumbs-1")).toHaveText("Pine Hollow Lounge");
+  await expect(page.getByTestId("breadcrumbs-2")).toHaveCount(0);
+  await expect(page.getByTestId("breadcrumbs-current")).toHaveText("Email");
 
   // Take it off the pitch: gone from This email covers, and from the pitch's Email card and timeline, after a reload too.
   await expect(page.getByTestId(`covers-${pitchId}`)).toBeVisible();
-  page.once("dialog", (d) => d.accept());
   await page.getByTestId(`covers-remove-${pitchId}`).click();
   await expect(page.getByTestId(`covers-${pitchId}`)).toHaveCount(0);
   await page.reload();
@@ -181,7 +182,6 @@ test("the + on This email covers suggests the pitch whose contact is on the emai
   await expect(page.getByTestId(`covers-${heronId}`)).toContainText("Heron Theatre");
 
   // Leave Heron Theatre as it was for the other specs.
-  page.once("dialog", (d) => d.accept());
   await page.getByTestId(`covers-remove-${heronId}`).click();
   await expect(page.getByTestId(`covers-${heronId}`)).toHaveCount(0);
 });
@@ -199,7 +199,6 @@ test("unlinking a thread takes it off the place and returns to the pitch", async
   const linked = await cmd<{ id: string }>("email.link", { threadId: m.threadId, target: { kind: "venue", id: venueId }, pitchId });
   await page.goto(A(`/booking/email/${linked.id}`));
   await expect(page.getByTestId("msg-0")).toContainText("Hello");
-  page.once("dialog", (d) => d.accept());
   await page.getByTestId("thread-actions").click();
   await page.getByTestId("thread-menu-unlink").click();
   await expect(page).toHaveURL(new RegExp(`/booking/pitches/${pitchId}$`));

@@ -10,15 +10,17 @@ import { db, run, type Doc } from "../db";
 import type { Ctx } from "../ctx";
 import { AppError } from "../errors";
 import {
-  artistShows, canSeeFans, citiesFor, countableShow, deleteFan, loadFans, requireFan, requireFanAdmin, showLabel, upsertFan,
+  artistShows, canSeeFans, citiesFor, countableShow, loadAllFans, loadFans, requireFan, requireFanAdmin, showLabel, upsertFan,
 } from "../fans";
 import { geocodeCity, geocodeText } from "../geocode";
-import { getKit, kitFor } from "../kit/connection";
+import { cancelQueuedUnsubscribe, getKit, queueUnsubscribe } from "../kit/connection";
 import { needsKit, sendFanToKit } from "../kit/signup";
 import { putFanOnKitList } from "../kit/list";
+import { resubscribeInKit } from "../kit/resubscribe";
+import { UNSUBSCRIBE_WINDOW_MS } from "../kit/unsubscribe";
 import { dateInZone } from "@/lib/timezone";
 import { zoneOf } from "../zone";
-import { NO_CITY, cityLabel, fanCsv, haversineMiles, mergeCities, sameCity, type CityLike } from "@/lib/fans";
+import { NO_CITY, cityLabel, fanCsv, haversineMiles, mergeCities, sameCity, subscriptionOf, type CityLike } from "@/lib/fans";
 import { dateStr } from "@/schema";
 
 const ADMIN_ONLY = ["admin", "mcp"] as const;
@@ -34,7 +36,8 @@ const present = (f: Doc, kitOn = false) => ({
   showIds: (f.showIds ?? []) as string[], source: f.source as string, addedAt: iso(f.createdAt), lastSeenAt: iso(f.lastSeenAt),
   sentAt: iso(f.sentAt),
   kit: f.kit ? { state: (f.kit.state ?? null) as string | null, error: (f.kit.error ?? null) as string | null } : null,
-  kitWaiting: kitOn && needsKit(f),
+  kitWaiting: kitOn && needsKit(f) && subscriptionOf(f).status === "subscribed",
+  subscription: subscriptionOf(f),
 });
 
 const cityInput = { city: z.string().trim().min(1).max(80), state: z.string().trim().max(40).optional() };
@@ -66,7 +69,7 @@ export const fansAdd = defineCommand({
 export const fansUpdate = defineCommand({
   name: "fans.update", roles: [...ADMIN_ONLY],
   description:
-    "Change a fan (admins only): firstName (null clears it), cities (the whole list, each {city, state?}; new ones are geocoded) and showIds. The email can't change: remove the fan and add the new address.",
+    "Change a fan (admins only): firstName (null clears it), cities (the whole list, each {city, state?}; new ones are geocoded) and showIds. The email can't change: unsubscribe the fan and add the new address.",
   input: strict({
     id: z.string().min(1),
     patch: strict({
@@ -101,36 +104,76 @@ export const fansUpdate = defineCommand({
   },
 });
 
-export const fansRemove = defineCommand({
-  name: "fans.remove", roles: [...ADMIN_ONLY], input: idInput,
+/** Fans are never deleted: someone who asks to be taken off is unsubscribed, and stays here, marked, so an accident can be put right. */
+export const fansUnsubscribe = defineCommand({
+  name: "fans.unsubscribe", roles: [...ADMIN_ONLY], input: idInput,
   description:
-    "Delete a fan for good (admins only; hard delete, with their change history, e.g. when someone asks to be taken off). It can't be undone. " +
-    "With Kit connected they are also unsubscribed in Kit. Returns {id, removed, kit}: kit is \"unsubscribed\", \"not_in_kit\", \"not_connected\", or \"still_subscribed\" " +
-    "(Kit couldn't be reached: say plainly that Kit still has the address and they must be unsubscribed in Kit), with kitNote to pass on.",
+    "Unsubscribe a fan (admins only), e.g. when someone asks to be taken off the list. This never deletes anyone: the fan stays in Roadie, marked unsubscribed by the person who did it and when, " +
+    "and drops out of the list, counts, exports and nearby searches at once (fans.list status \"unsubscribed\" shows them). " +
+    "With Kit connected, Kit is told about a minute later, not right now, so a mistake can be taken back first: fans.resubscribe inside that minute never reaches Kit and emails nobody. " +
+    "After that, taking it back means Kit emails them a link to confirm (fans.resubscribe with confirmEmail). Returns {id, unsubscribed, kit}: kit is \"queued\" (Kit will be told in about a minute) or \"not_connected\". " +
+    "A fan Kit couldn't be told about is retried every minute; fans.list shows kit.error until it works.",
   async run(ctx, { id }) {
     await requireFanAdmin(ctx);
     const fan = await db.get(ctx, "fans", id);
-    if (!fan) throw new AppError("not_found", "Fan not found", 404);
-    const kit = await unsubscribeInKit(ctx, fan);
-    await deleteFan(ctx, id);
-    return { id, removed: true, ...kit };
+    if (!fan || fan.deletedAt) throw new AppError("not_found", "Fan not found", 404);
+    const sub = subscriptionOf(fan);
+    if (sub.status !== "subscribed") throw new AppError("invalid_input", `${fan.email} is already ${sub.status === "unsubscribed" ? "unsubscribed" : sub.status === "bounced" ? "bounced" : "marked as spam"}.`, 400);
+    const byName = ((await db.get(ctx, "users", ctx.uid))?.name as string | undefined)?.slice(0, 100);
+    const at = new Date().toISOString();
+    await run(ctx, async (w) => {
+      await requireFan(w, id);
+      await w.update("fans", id, { unsubscribed: { at, by: ctx.uid, ...(byName ? { byName } : {}) } });
+    });
+    if (!(await getKit(ctx.artistId))) return { id, unsubscribed: true, kit: "not_connected" as const };
+    await queueUnsubscribe(ctx.artistId, fan.email as string, new Date(Date.now() + UNSUBSCRIBE_WINDOW_MS));
+    return { id, unsubscribed: true, kit: "queued" as const };
   },
 });
 
-/** Removing a fan from Roadie must not leave Kit mailing them: unsubscribe there too, or say that Kit still has the address. */
-async function unsubscribeInKit(ctx: Ctx, fan: Doc): Promise<{ kit: "unsubscribed" | "not_in_kit" | "not_connected" | "still_subscribed"; kitNote?: string }> {
-  try {
-    const kit = await kitFor(ctx.artistId);
-    if (!kit) return { kit: "not_connected" };
-    const sub = await kit.client.findSubscriber(fan.email as string);
-    if (!sub) return { kit: "not_in_kit" };
-    if (sub.state !== "cancelled") await kit.client.unsubscribe(sub.id);
-    return { kit: "unsubscribed", kitNote: "Also unsubscribed in Kit. Kit keeps its own record of the address, marked unsubscribed." };
-  } catch (e) {
-    console.warn(JSON.stringify({ event: "kit.unsubscribeFailed", artistId: ctx.artistId, error: (e as Error).message.slice(0, 200) }));
-    return { kit: "still_subscribed", kitNote: `Removed from Roadie, but Kit couldn't be reached, so Kit still has ${fan.email} and may email them. Unsubscribe them in Kit.` };
-  }
-}
+export const fansResubscribe = defineCommand({
+  name: "fans.resubscribe", roles: [...ADMIN_ONLY],
+  input: strict({ id: z.string().min(1), confirmEmail: z.boolean().optional() }),
+  description:
+    "Put an unsubscribed fan back on the list (admins only). Right after fans.unsubscribe (about a minute, before Kit is told) this just undoes it and Kit never hears of it. " +
+    "Once Kit has them as unsubscribed, Kit has no call to set a state: they go back through the band's signup form and Kit emails them a link to confirm (or puts them straight back on a single opt-in form). " +
+    "That needs confirmEmail true, which means an admin agreed to that email being sent: ask first, never set it on your own, and say it emails a real person. " +
+    "Someone who unsubscribed themselves (fans.list subscription.by \"fan\") always needs it. Bounced addresses and people who marked an email as spam can't be resubscribed (explain why). " +
+    "Returns {id, resubscribed, kit, kitNote}: kit is \"not_told\" (undone before Kit heard), \"active\", \"confirm_sent\" (Kit emailed them a link: say so), \"not_connected\", or \"not_reactivated\" " +
+    "(resubscribed false: Kit didn't take them back and they are still unsubscribed; say they must be resubscribed in Kit).",
+  async run(ctx, { id, confirmEmail }) {
+    await requireFanAdmin(ctx);
+    const fan = await db.get(ctx, "fans", id);
+    if (!fan || fan.deletedAt) throw new AppError("not_found", "Fan not found", 404);
+    const sub = subscriptionOf(fan);
+    if (sub.status === "subscribed") throw new AppError("invalid_input", `${fan.email} is already subscribed.`, 400);
+    if (sub.status === "complained") throw new AppError("invalid_input", `${fan.email} marked one of your emails as spam, so they can't be resubscribed. Only they can sign up again.`, 400);
+    if (sub.status === "bounced") throw new AppError("invalid_input", `Emails to ${fan.email} bounced, so they can't be resubscribed. Check the address with them.`, 400);
+    // Still waiting out the Undo window: Kit was never told, so there is nothing to put back there.
+    if (await cancelQueuedUnsubscribe(ctx.artistId, fan.email as string)) {
+      await run(ctx, async (w) => { await requireFan(w, id); await w.update("fans", id, { unsubscribed: null }); });
+      return { id, resubscribed: true, kit: "not_told" as const };
+    }
+    const needs = (why: string) => new AppError("invalid_input", `${why} Resubscribing sends them an email from Kit with a link to confirm: send it with confirmEmail true once an admin agrees.`, 400);
+    if (sub.by === "fan" && !confirmEmail) throw needs(`${fan.email} unsubscribed themselves, so they have to opt in again.`);
+    const out = await resubscribeInKit(ctx, fan.email as string, fan.firstName as string | undefined, !!confirmEmail);
+    if (out.kit === "needs_confirm") throw needs(`Kit has ${fan.email} as unsubscribed.`);
+    if (out.kit === "not_reactivated")
+      return { id, resubscribed: false, kit: out.kit, kitNote: `Kit didn't put ${fan.email} back on the list. Resubscribe them in Kit, or they can sign up again.` };
+    if (out.kit === "not_connected" && sub.by === "fan")
+      throw new AppError("invalid_input", "Kit isn't connected, so there's no way to send them a confirm email. They can sign up again on your fan page.", 400);
+    const at = new Date().toISOString();
+    await run(ctx, async (w) => {
+      await requireFan(w, id);
+      const { by: _by, error: _error, ...kept } = ((fan.kit ?? {}) as Record<string, unknown>);
+      await w.update("fans", id, {
+        unsubscribed: null,
+        ...(out.kit === "not_connected" ? { kit: kept } : { kit: { state: out.state, id: out.kitId, at } }),
+      });
+    });
+    return { id, resubscribed: true, kit: out.kit, ...(out.kit === "confirm_sent" ? { kitNote: `Kit emailed ${fan.email} a link to confirm. They're back on the list when they click it.` } : {}) };
+  },
+});
 
 // ---------- reading ----------
 
@@ -138,15 +181,19 @@ export const fansList = defineCommand({
   name: "fans.list", roles: [...ADMIN_ONLY],
   description:
     "List the fans who signed up through Roadie (a band with Kit connected may have many more people in Kit: its whole list is on the Email list page) with their email, first name, cities, shows, source (list|paper), when they were added, sentAt (when they were sent to the band's email provider, else null) and kit (when the band has Kit connected: state active, inactive = hasn't confirmed, cancelled = unsubscribed, bounced or complained; error = why the signup didn't reach Kit or wasn't added) and kitWaiting (true = a website signup still to be sent to Kit) (admins only; everyone else uses fans.counts). " +
-    "Optional filters, ANDed: showId, city (\"Boise\" or \"Boise, ID\", any case), notSent. Newest first, up to limit (default 200); count is every match.",
+    "Each fan has subscription: {status: subscribed|unsubscribed|bounced|complained, by: roadie (a band member, named in byName) | fan (they unsubscribed themselves) | null, at}. " +
+    "By default only fans who get the band's emails are listed; status \"unsubscribed\" lists everyone who doesn't (unsubscribed, bounced, marked as spam) and \"all\" lists everyone. " +
+    "Optional filters, ANDed: showId, city (\"Boise\" or \"Boise, ID\", any case), notSent, status. Newest first, up to limit (default 200); count is every match.",
   input: strict({
     showId: z.string().min(1).optional(), city: z.string().trim().min(1).optional(), notSent: z.boolean().optional(),
+    status: z.enum(["subscribed", "unsubscribed", "all"]).default("subscribed"),
     limit: z.number().int().min(1).max(1000).default(200),
   }),
   async run(ctx, i) {
     await requireFanAdmin(ctx);
     const want = i.city ? (await citiesFor(ctx, undefined, { city: i.city }))[0] : undefined;
-    const rows = (await loadFans(ctx))
+    const rows = (await loadAllFans(ctx))
+      .filter((f) => i.status === "all" || (subscriptionOf(f).status === "subscribed") === (i.status === "subscribed"))
       .filter((f) => !i.showId || (f.showIds ?? []).includes(i.showId))
       .filter((f) => !want || ((f.cities ?? []) as CityLike[]).some((c) => sameCity(c, want)))
       .filter((f) => !i.notSent || !wasSent(f))
@@ -161,11 +208,12 @@ const tally = (m: Map<string, number>) => Object.fromEntries([...m].sort((a, b) 
 export const fansCounts = defineCommand({
   name: "fans.counts", roles: [...COUNTS],
   description:
-    "How many fans are on the list, with no addresses or names: total, byCity (\"City, ST\" -> fans; a fan counts once under each city they signed up from, \"No city\" for none), " +
+    "How many fans are on the list, with no addresses or names (unsubscribed, bounced and marked-as-spam fans are left out of every number but unsubscribed): total, byCity (\"City, ST\" -> fans; a fan counts once under each city they signed up from, \"No city\" for none), " +
     "byShow ([{showId, label, count}]), notSent (not yet sent to the email provider), and newSince (fans added on or after the optional since date, YYYY-MM-DD). Open to every role.",
   input: strict({ since: dateStr.optional() }),
   async run(ctx, i) {
-    const fans = await loadFans(ctx), zone = await zoneOf(ctx);
+    const all = await loadAllFans(ctx), zone = await zoneOf(ctx);
+    const fans = all.filter((f) => subscriptionOf(f).status === "subscribed");
     const byCity = new Map<string, number>(), byShow = new Map<string, number>();
     for (const f of fans) {
       const cs = (f.cities ?? []) as CityLike[];
@@ -175,6 +223,7 @@ export const fansCounts = defineCommand({
     const shows = new Map((await artistShows(ctx)).map((s) => [s.id, s]));
     return {
       total: fans.length,
+      unsubscribed: all.length - fans.length,
       byCity: tally(byCity),
       byShow: [...byShow].map(([showId, count]) => ({ showId, label: shows.has(showId) ? `${showLabel(shows.get(showId)!)} · ${shows.get(showId)!.date}` : "Deleted show", count }))
         .sort((a, b) => b.count - a.count),
@@ -302,4 +351,4 @@ export const fansRetryKit = defineCommand({
   },
 });
 
-export const fanCommands = [fansRetryKit, fansAdd, fansUpdate, fansRemove, fansList, fansCounts, fansNear, fansNewSince, fansForExport, fansMarkSent];
+export const fanCommands = [fansRetryKit, fansAdd, fansUpdate, fansUnsubscribe, fansResubscribe, fansList, fansCounts, fansNear, fansNewSince, fansForExport, fansMarkSent];

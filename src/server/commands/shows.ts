@@ -157,7 +157,8 @@ export const showsCreate = defineCommand({
  * The booking path: the show, its deal, the guarantee as income, and, with a pitchId, the pitch booked ("Booked it").
  * One writer, so tours.book can book an option in the same transaction as its tour changes. Returns the show id.
  */
-export async function createShow(w: Writer, ctx: Ctx, i: z.infer<typeof ShowCreateIn>): Promise<string> {
+export async function createShow(w: Writer, ctx: Ctx, i: z.infer<typeof ShowCreateIn>, opts: { draft?: boolean } = {}): Promise<string> {
+  const draft = !!opts.draft;
   const pitch = i.pitchId ? await w.get("pitches", i.pitchId) : null;
   if (i.pitchId && (!pitch || pitch.deletedAt)) throw new AppError("not_found", "Pitch not found", 404);
   const pt = pitch?.target as { kind: string; id: string; name: string } | undefined;
@@ -179,7 +180,7 @@ export async function createShow(w: Writer, ctx: Ctx, i: z.infer<typeof ShowCrea
   const editionId = i.editionId ?? i.deal.editionId ?? pitchEdition;
   const edition = editionId ? await requireEdition(w, editionId) : null;
   // A festival show can be booked before the festival says which stage or venue: venue TBD.
-  if (!venue && !i.place && !edition) throw new AppError("invalid_input", NO_PLACE, 400);
+  if (!venue && !i.place && !edition && !draft) throw new AppError("invalid_input", NO_PLACE, 400);
   const kind = i.kind ?? (hosts && !venue ? "house" : edition ? "festival" : venue ? "venue" : "other");
   // Most house concerts run on the band's own PA.
   const snd = i.sound ?? venue?.sound ?? { provider: kind === "house" ? "bandProvided" as const : "venueProvided" as const };
@@ -191,7 +192,7 @@ export async function createShow(w: Writer, ctx: Ctx, i: z.infer<typeof ShowCrea
     checklists: [],
     docs: [], ticketUrl: i.ticketUrl, dayOfContact: dayOf,
     statusHistory: [{ status: i.status, by: ctx.uid, at: w.now.toDate().toISOString() }],
-  });
+  }, { draft });
   const d = i.deal;
   const target = pitch?.target as { kind: string; id: string } | undefined;
   await w.create("showDeals", {
@@ -199,8 +200,9 @@ export async function createShow(w: Writer, ctx: Ctx, i: z.infer<typeof ShowCrea
     editionId: edition?.id ?? (target?.kind === "edition" ? target.id : undefined),
     contactIds: d.contactIds ?? (venue ? (await noteOf(w, venue, artist.id)).fields.contactIds : undefined) ?? hosts?.hostContactIds ?? [], deal: d.deal,
     doorSplitPct: d.doorSplitPct, ticketPrice: d.ticketPrice,
-  }, { id: r.id });
+  }, { id: r.id, draft });
   const projectId = (await w.get("shows", r.id))!.projectId as string | undefined;
+  if (draft) return r.id; // a draft links no pitch and makes no money: drafts.publish does (linkPitch)
   if (d.guarantee) {
     if (!projectId) throw new AppError("invalid_state", "There is no default project yet: create one with projects.create (isDefault) before booking with a guarantee", 409);
     const inc = await w.create("income", {
@@ -211,20 +213,24 @@ export async function createShow(w: Writer, ctx: Ctx, i: z.infer<typeof ShowCrea
   }
   if (venue && i.dayOfContact?.contactId) await tickDayOf(w, venue, artist.id, i.dayOfContact.contactId);
   if (i.copyPitchComments && !pitch) throw new AppError("invalid_input", "copyPitchComments needs a pitchId", 400);
-  if (pitch && i.pitchId) {
-    if (i.copyPitchComments) {
-      const found = await w.query(commentsOf(w, "pitches", i.pitchId));
-      for (const c of found.sort((a, b) => a.createdAt.toMillis() - b.createdAt.toMillis())) {
-        await w.create(commentsOf(w, "shows", r.id), { authorId: c.authorId, body: c.body }, { keep: { createdAt: c.createdAt, createdBy: c.createdBy } });
-      }
-    }
-    await w.update("pitches", i.pitchId, { showIds: [...(pitch.showIds as string[]), r.id], ...(pitch.status === "booked" ? {} : { status: "booked" }) });
-    if (pitch.status !== "booked") await w.create(pathOf("activity", { artistId: w.ctx.artistId, parent: { kind: "pitches", id: i.pitchId } }), { type: "status", fromStatus: pitch.status, toStatus: "booked", text: "Booked it" });
-    for (const av of await w.query("availability", (q) => q.where("pitchId", "==", i.pitchId))) {
-      if (!av.showId && av.date === i.date) await w.update("availability", av.id, { showId: r.id });
+  if (pitch && i.pitchId) await linkPitch(w, pitch, i.pitchId, r.id, i.date, i.copyPitchComments);
+  return r.id;
+}
+
+/** "Booked it": the pitch gets the show, becomes booked, and any availability ask for that date points at it. */
+export async function linkPitch(w: Writer, pitch: Doc, pitchId: string, showId: string, date: string, copyComments = false) {
+  if (copyComments) {
+    const found = await w.query(commentsOf(w, "pitches", pitchId));
+    for (const c of found.sort((a, b) => a.createdAt.toMillis() - b.createdAt.toMillis())) {
+      await w.create(commentsOf(w, "shows", showId), { authorId: c.authorId, body: c.body }, { keep: { createdAt: c.createdAt, createdBy: c.createdBy } });
     }
   }
-  return r.id;
+  // The pitch's next step ("Follow up with Sam") was about getting the booking: it's done.
+  await w.update("pitches", pitchId, { showIds: [...(pitch.showIds as string[]), showId], ...(pitch.status === "booked" ? {} : { status: "booked" }), ...(pitch.nextStep ? { nextStep: null } : {}) });
+  if (pitch.status !== "booked") await w.create(pathOf("activity", { artistId: w.ctx.artistId, parent: { kind: "pitches", id: pitchId } }), { type: "status", fromStatus: pitch.status, toStatus: "booked", text: "Booked it" });
+  for (const av of await w.query("availability", (q) => q.where("pitchId", "==", pitchId))) {
+    if (!av.showId && av.date === date) await w.update("availability", av.id, { showId });
+  }
 }
 
 /** The venue's first day-of contact (this band's notes) as a show's dayOfContact, if it has one that still exists. */
@@ -283,7 +289,7 @@ export const showsUpdate = defineCommand({
       const hasVenue = p.venue === undefined ? !!before.venue : !!p.venue;
       const hasPlace = p.place === undefined ? !!before.place : !!p.place;
       const hasEdition = p.editionId === undefined ? !!before.editionId : !!p.editionId;
-      if (!hasVenue && !hasPlace && !hasEdition) throw new AppError("invalid_input", NO_PLACE, 400);
+      if (!hasVenue && !hasPlace && !hasEdition && !before.draft) throw new AppError("invalid_input", NO_PLACE, 400);
       if (patch.billedAs !== undefined && patch.billedAs !== null) {
         const cfg = configOf(artist, patch.billedAs);
         if (!patch.personnel) p.personnel = cfg?.musicianIds;

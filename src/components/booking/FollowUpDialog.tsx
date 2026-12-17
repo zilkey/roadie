@@ -1,7 +1,7 @@
 "use client";
 import { useMemo, useRef, useState } from "react";
 import Link from "@/lib/artist";
-import { Dialog, ErrorBox, useCommand } from "@/components/ui";
+import { Dialog, ErrorBox, useCommand, TextArea, TextInput } from "@/components/ui";
 import { DialogClose } from "@/components/booking/AddContactDialog";
 import { useBooking, type PitchRow } from "@/components/booking/common";
 import { SignatureBlock, useSignature } from "@/components/email/SignatureBlock";
@@ -85,12 +85,12 @@ function Form({ pitch, threadId, onClose }: { pitch: PitchRow; threadId?: string
       <DialogClose onClose={onClose} testid="follow-up-close" />
       <span className="s -mt-2">{thread ? <>A reply in <b>{thread.subject || "(no subject)"}</b>.</> : "No email in Roadie for this pitch yet: this starts a new one."}</span>
       <label className="grid gap-1"><span className="lbl">To</span>
-        <input className="input" value={to ?? defaultTo.join(", ")} onChange={(e) => setTo(e.target.value)} placeholder="name@example.com" data-testid="follow-up-to" /></label>
+        <TextInput value={to ?? defaultTo.join(", ")} onChange={(e) => setTo(e.target.value)} placeholder="name@example.com" data-testid="follow-up-to" /></label>
       {bad && <span className="s" role="alert">&quot;{bad}&quot; doesn&apos;t look like an email address.</span>}
       <label className="grid gap-1"><span className="lbl">Subject</span>
-        <input className="input" value={subj} onChange={(e) => setSubject(e.target.value)} data-testid="follow-up-subject" /></label>
+        <TextInput value={subj} onChange={(e) => setSubject(e.target.value)} data-testid="follow-up-subject" /></label>
       <label className="grid gap-1"><span className="lbl">Message</span>
-        <textarea className="input min-h-[160px]" value={body} onChange={(e) => setBody(e.target.value)} placeholder="Just following up on my note about dates…" data-testid="follow-up-body" /></label>
+        <TextArea className="min-h-[160px]" value={body} onChange={(e) => setBody(e.target.value)} placeholder="Just following up on my note about dates…" data-testid="follow-up-body" /></label>
       <SignatureBlock signature={signature} />
       <ErrorBox error={error} />
       <div className="flex flex-wrap items-center justify-between gap-2">

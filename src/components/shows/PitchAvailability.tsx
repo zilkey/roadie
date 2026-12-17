@@ -1,7 +1,7 @@
 "use client";
 import { draftPath } from "@/schema/drafts";
 import { useEffect, useRef, useState } from "react";
-import { ErrorBox, PickChip, useCommand } from "@/components/ui";
+import { ErrorBox, PickChip, useCommand, TextArea, TextInput } from "@/components/ui";
 import { DraftNote } from "@/components/drafts/UnfinishedCard";
 import { useDraft } from "@/lib/drafts";
 import { newMutationId } from "@/lib/commands";
@@ -14,6 +14,7 @@ import { ANSWER_FOOT, ANSWER_WORD, DateAnswerCard } from "@/components/shows/Dat
 import { ChannelPicker, PILL, Sent, finishSignal, startSignal, useAnswerPage, useLastChannel, type AskResult, type Channel, type SentResult } from "@/components/shows/Availability";
 import type { Availability, Musician } from "@/schema";
 import { shareSheetHere } from "@/lib/signal";
+import { date } from "@/lib/format";
 
 const ms = (t?: unknown) => (t as { toMillis?(): number } | undefined)?.toMillis?.() ?? 0;
 const newestFirst = (a: Row<Availability>, b: Row<Availability>) => ms(b.sentAt ?? b.createdAt) - ms(a.sentAt ?? a.createdAt);
@@ -56,7 +57,7 @@ export function PitchDates({ pitchId, dates, onDatesChange, onBlur, personnel, p
   const best = Math.max(0, ...free);
   const everyDate = people.filter((p) => cols.length > 0 && cols.every((d) => answer(d, p.id))).length;
   const last = asks[0];
-  const lastAt = last ? new Date(ms(last.sentAt ?? last.createdAt)).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: zone }) : "";
+  const lastAt = last ? date(ms(last.sentAt ?? last.createdAt), { zone }) : "";
 
   const [draft, setDraft] = useState("");
   function add() {
@@ -68,7 +69,7 @@ export function PitchDates({ pitchId, dates, onDatesChange, onBlur, personnel, p
     <>
       <div className="grid gap-3" data-testid="whos-free">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-          <h3 className="text-[1.0625rem] font-semibold">Who&apos;s free</h3>
+          <h3 className="text-lg font-semibold">Who&apos;s free</h3>
           <span className="s" data-testid="whos-free-status">
             {last ? `Asked ${lastAt}${last.channel ? ` via ${last.channel === "signal" ? "Signal" : "email"}` : ""} · ${everyDate} of ${people.length} answered every date` : "Not asked yet"}
           </span>
@@ -91,8 +92,8 @@ export function PitchDates({ pitchId, dates, onDatesChange, onBlur, personnel, p
                   </th>
                 ))}
                 <th scope="col" className="add">
-                  <span className="flex items-center gap-1.5">
-                    <input className="input !w-auto" type="date" aria-label="New date" value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={add}
+                  <span className="flex items-center gap-2">
+                    <TextInput className="!w-auto" type="date" aria-label="New date" value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={add}
                       onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} data-testid="pitch-dates-date" />
                     <button type="button" className="round-btn" aria-label="Add date" disabled={!draft} onClick={add} data-testid="pitch-dates-add">
                       <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><path d="M8 3v10M3 8h10" /></svg>
@@ -147,8 +148,8 @@ function MyDates({ pitchId, dates }: { pitchId: string; dates: string[] }) {
   if (!musicianId || !dates.length) return null;
   return (
     <div className="grid gap-3" data-testid="my-dates">
-      <h3 className="text-[1.0625rem] font-semibold">Can you play?</h3>
-      <div className="grid gap-3 sm:grid-cols-2">
+      <h3 className="text-lg font-semibold">Can you play?</h3>
+      <div className="grid gap-3 tablet:grid-cols-2">
         {sortedDates(dates).map((d) => {
           const on = asks.filter((a) => a.date === d && !a.deletedAt);
           const r = on.map((a) => a.responses[musicianId]).find((x) => !!x);
@@ -211,22 +212,22 @@ function AskAboutDates({ pitchId, cols, defaultIds, place: placeName, town, musi
   return (
     <div className="grid gap-4" data-testid="ask-form">
       <div className="grid gap-1">
-        <h3 className="text-[1.0625rem] font-semibold">Ask who&apos;s free</h3>
+        <h3 className="text-lg font-semibold">Ask who&apos;s free</h3>
         <p className="s text-sm">One link to this pitch. Everyone answers each date there.</p>
       </div>
       {result && <Sent r={result} />}
       {draft.ready && (
-        <div className="grid items-start gap-x-5 gap-y-4 sm:grid-cols-[96px_minmax(0,1fr)]">
-          <span className="lbl sm:pt-2">Dates</span>
+        <div className="grid items-start gap-x-6 gap-y-4 tablet:grid-cols-[96px_minmax(0,1fr)]">
+          <span className="lbl tablet:pt-2">Dates</span>
           <div className="flex flex-wrap gap-2">
-            {!cols.length && <span className="s sm:pt-2" data-testid="ask-no-dates">Add a date in the table above first.</span>}
+            {!cols.length && <span className="s tablet:pt-2" data-testid="ask-no-dates">Add a date in the table above first.</span>}
             {cols.map((d) => {
               const isOn = on.includes(d);
               return <PickChip key={d} on={isOn} testid={`ask-date-${d}`} onToggle={() => set({ dates: isOn ? on.filter((x) => x !== d) : sortedDates([...on, d]), seen: cols })}>{fmtPitchDate(d)}</PickChip>;
             })}
           </div>
 
-          <span className="lbl sm:pt-2">People</span>
+          <span className="lbl tablet:pt-2">People</span>
           <div className="flex flex-wrap gap-2">
             {musicians.filter((m) => m.active || picked.includes(m.id)).sort((a, b) => a.name.localeCompare(b.name)).map((m) => {
               const isOn = picked.includes(m.id);
@@ -235,15 +236,15 @@ function AskAboutDates({ pitchId, cols, defaultIds, place: placeName, town, musi
           </div>
 
           {groupUrl && <>
-            <span className="lbl sm:pt-2">Send via</span>
-            <ChannelPicker value={channel} onChange={(v) => set({ channel: v })} name={`ask-channel-${askPath}`} testid="ask-channel" />
+            <span className="lbl tablet:pt-2">Send via</span>
+            <ChannelPicker value={channel} onChange={(v) => set({ channel: v })} testid="ask-channel" />
           </>}
 
-          <label className="lbl sm:pt-3" htmlFor="ask-message">Message</label>
-          <div className="overflow-hidden rounded-[10px] border" style={{ borderColor: "var(--input-border)" }}>
-            <textarea id="ask-message" className="block w-full resize-y border-0 bg-transparent px-3.5 py-3 text-[0.9375rem] leading-normal outline-none" rows={3}
+          <label className="lbl tablet:pt-3" htmlFor="ask-message">Message</label>
+          <div className="overflow-hidden rounded-control border" style={{ borderColor: "var(--input-border)" }}>
+            <TextArea bare id="ask-message" className="block w-full resize-y border-0 bg-transparent px-4 py-3 text-base leading-normal outline-none" rows={3}
               value={shown} onChange={(e) => set({ msg: e.target.value, msgOn: on })} data-testid="ask-message" />
-            <div className="flex items-center justify-between gap-2 border-t px-3.5 py-2" style={{ borderColor: "var(--line)" }}>
+            <div className="flex items-center justify-between gap-2 border-t px-4 py-2" style={{ borderColor: "var(--border)" }}>
               <span className="flex min-w-0 items-center gap-2 text-sm" style={{ color: "var(--accent-text)" }}>
                 <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden className="flex-none">
                   <path d="M6.5 9.5l3-3M7 4.5l1-1a2.8 2.8 0 014 4l-1 1M9 11.5l-1 1a2.8 2.8 0 01-4-4l1-1" />
@@ -288,7 +289,7 @@ export function MemberDates({ pitchId, empty }: { pitchId: string; empty: React.
   if (!byDate.length) return loading ? null : <>{empty}</>;
   return (
     <div className="grid gap-4" data-testid="member-dates">
-      <p className="s text-[0.9375rem]">{place(byDate[0].label)}. Tap an answer for each date.</p>
+      <p className="s text-base">{place(byDate[0].label)}. Tap an answer for each date.</p>
       <div className="grid gap-3">
         {byDate.map((a) => {
           const r = musicianId ? a.responses[musicianId] : undefined;

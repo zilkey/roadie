@@ -10,7 +10,7 @@ import { AskToEdit } from "./AskToEdit";
 import { useMemo, useState } from "react";
 import { useArtist, useZone } from "@/lib/artist";
 import { useCollection, useDoc, useDocs } from "@/lib/firestore-hooks";
-import { Dialog, ErrorBox, useCommand } from "@/components/ui";
+import { Dialog, ErrorBox, ListToolbar, useCommand, NativeSelect, TextArea, TextInput } from "@/components/ui";
 import { CardGroup, DetailCard } from "@/components/booking/DetailCards";
 import { BOOKS_OPENERS_LABEL, CALENDAR_LABEL, booksOpeners, byWhen, calendarHref, eventTime, fmtClock, fmtEventDay, fmtEventYear, genreOptions, isUpcoming, latestFirst, showListed, titleSaysMore, VENUE_SHOW_FILTER, whenFrom, type ShowFilter } from "@/lib/venueEvents";
 import { ShowFilterBar, useShowFilter } from "@/components/booking/ShowFilters";
@@ -66,17 +66,19 @@ export function VenueEventsTab({ venue, admin, canEditShared = true }: { venue: 
   const shown = upcoming.filter((e) => showListed(e, { ...f, hideNotFit: admin && f.hideNotFit, hideFlagged: admin && f.hideFlagged }, {
     from, take: takes.get(e.id)?.take, flagged: !!takes.get(e.id)?.pitchId && openPitches.has(takes.get(e.id)!.pitchId!), acts: actGenres }));
 
+  const filterBar = <ShowFilterBar f={f} onChange={change} genres={genreChoices} canTake={admin} testid="venue-events-filter" defaults={VENUE_SHOW_FILTER} />;
+
   return (
     <>
       <CardGroup kind="shared">
         <SourceCard venue={venue} cal={cal} health={health} admin={admin} canEdit={canEditShared} onSetup={() => setSetup(true)} />
         {(cal?.type !== "manual" || upcoming.length > 0 || admin) && (
-          <DetailCard headerExtra={admin ? <button type="button" className="btn ghost sm" onClick={() => setAdding(true)} data-testid="venue-events-new">+ New show</button> : undefined} title={`Upcoming shows${events.rows ? ` (${shown.length === upcoming.length ? upcoming.length : `${shown.length} of ${upcoming.length}`})` : ""}`} testid="venue-events-upcoming">
-            {!!upcoming.length && <div className="mb-3"><ShowFilterBar f={f} onChange={change} genres={genreChoices} canTake={admin} testid="venue-events-filter" defaults={VENUE_SHOW_FILTER} /></div>}
+          <DetailCard wide headerExtra={admin ? <button type="button" className="btn ghost sm" onClick={() => setAdding(true)} data-testid="venue-events-new">+ New show</button> : undefined} title={`Upcoming shows${events.rows ? ` (${shown.length === upcoming.length ? upcoming.length : `${shown.length} of ${upcoming.length}`})` : ""}`} testid="venue-events-upcoming">
+            {upcoming.length > 0 && shown.length === 0 && <div className="mb-3"><ListToolbar left={filterBar} /></div>}
             {!events.rows ? <div className="s">Loading…</div>
               : upcoming.length === 0 ? <div className="empty" data-testid="venue-events-empty">{cal?.type === "manual" ? "No shows added yet. When the venue posts one (on Instagram, say), add it with + New show." : cal ? "No upcoming shows on the venue's calendar." : "Shows appear here once the venue's calendar is set up."}</div>
               : shown.length === 0 ? <div className="empty" data-testid="venue-events-none">No upcoming shows here match these filters.</div>
-              : <div data-testid="venue-events-list"><CalendarShowsTable shows={shown} venues={new Map([[venue.id, venue]])} takes={takes} pitches={pitches.rows ?? []}
+              : <div data-testid="venue-events-list"><CalendarShowsTable toolbar={filterBar} shows={shown} venues={new Map([[venue.id, venue]])} takes={takes} pitches={pitches.rows ?? []}
                   today={today} actGenres={actGenres} actLinks={actLinks} actLineups={actLineups} showVenue={false} admin={admin} /></div>}
             {!!upcoming.length && <div className="mt-3"><OpenerNote /></div>}
           </DetailCard>
@@ -187,12 +189,12 @@ function NewShow({ venue, onClose }: { venue: Venue & { id: string }; onClose():
   return (
     <Dialog open onClose={onClose} title={`New show at ${venue.name}`} testid="venue-event-new">
       <p className="s">For a show the venue posts where Roadie can&apos;t read it, like Instagram. Every band on Roadie sees it.</p>
-      <div className="grid gap-2 sm:grid-cols-2">
-        <label className="grid gap-1"><span className="text-sm font-semibold">Date</span><input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} data-testid="venue-event-new-date" /></label>
-        <label className="grid gap-1"><span className="text-sm font-semibold">Start (optional)</span><input className="input" type="time" value={start} onChange={(e) => setStart(e.target.value)} data-testid="venue-event-new-start" /></label>
+      <div className="grid gap-2 tablet:grid-cols-2">
+        <label className="grid gap-1"><span className="text-sm font-semibold">Date</span><TextInput type="date" value={date} onChange={(e) => setDate(e.target.value)} data-testid="venue-event-new-date" /></label>
+        <label className="grid gap-1"><span className="text-sm font-semibold">Start (optional)</span><TextInput type="time" value={start} onChange={(e) => setStart(e.target.value)} data-testid="venue-event-new-start" /></label>
       </div>
-      <label className="grid gap-1"><span className="text-sm font-semibold">Who&apos;s playing</span><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Act, or Act with Support" data-testid="venue-event-new-title" /></label>
-      <label className="grid gap-1"><span className="text-sm font-semibold">Link (optional)</span><input className="input" value={link} onChange={(e) => setLink(e.target.value)} placeholder="The post or ticket page" data-testid="venue-event-new-link" /></label>
+      <label className="grid gap-1"><span className="text-sm font-semibold">Who&apos;s playing</span><TextInput value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Act, or Act with Support" data-testid="venue-event-new-title" /></label>
+      <label className="grid gap-1"><span className="text-sm font-semibold">Link (optional)</span><TextInput value={link} onChange={(e) => setLink(e.target.value)} placeholder="The post or ticket page" data-testid="venue-event-new-link" /></label>
       <ErrorBox error={error} />
       <div className="flex flex-wrap gap-2">
         <button type="button" className="btn acc" disabled={busy || !date || !title.trim()} onClick={add} data-testid="venue-event-new-add">Add</button>
@@ -269,37 +271,37 @@ function CalendarSetup({ venue, open, onClose }: { venue: Venue & { id: string }
     <Dialog open={open} onClose={onClose} title={`${venue.name}'s calendar`} testid="calendar-setup">
       <p className="s">Shared with every band on Roadie. Roadie reads this calendar when someone presses Refresh.</p>
       <label className="grid gap-1"><span className="text-sm font-semibold">How it&apos;s read</span>
-        <select className="select" value={type} onChange={(e) => { setType(e.target.value as CalendarType); setPreview(null); }} data-testid="calendar-type">
+        <NativeSelect value={type} onChange={(e) => { setType(e.target.value as CalendarType); setPreview(null); }} data-testid="calendar-type">
           {CALENDAR_TYPES.map((t) => <option key={t} value={t}>{CALENDAR_LABEL[t]}</option>)}
-        </select>
+        </NativeSelect>
       </label>
       <label className="grid gap-1"><span className="text-sm font-semibold">{FIELD_LABEL[URL_FIELD[type]!]}</span>
-        <input className="input" value={main} onChange={(e) => setMain(e.target.value)} data-testid="calendar-main" />
+        <TextInput value={main} onChange={(e) => setMain(e.target.value)} data-testid="calendar-main" />
       </label>
-      {type === "tribe" && <label className="grid gap-1"><span className="text-sm font-semibold">Category (optional)</span><input className="input" value={category} onChange={(e) => setCategory(e.target.value)} /></label>}
-      {type === "posters" && <label className="grid gap-1"><span className="text-sm font-semibold">Which images are posters (CSS, optional)</span><input className="input" value={images} onChange={(e) => setImages(e.target.value)} placeholder="img.poster" data-testid="calendar-images" /></label>}
+      {type === "tribe" && <label className="grid gap-1"><span className="text-sm font-semibold">Category (optional)</span><TextInput value={category} onChange={(e) => setCategory(e.target.value)} /></label>}
+      {type === "posters" && <label className="grid gap-1"><span className="text-sm font-semibold">Which images are posters (CSS, optional)</span><TextInput value={images} onChange={(e) => setImages(e.target.value)} placeholder="img.poster" data-testid="calendar-images" /></label>}
       {type === "selectors" && (
         <>
           <label className="grid gap-1"><span className="text-sm font-semibold">Shared template</span>
-            <select className="select" value={preset} onChange={(e) => setPreset(e.target.value)} data-testid="calendar-preset">
+            <NativeSelect value={preset} onChange={(e) => setPreset(e.target.value)} data-testid="calendar-preset">
               <option value="">None: this page&apos;s own selectors</option>
               {PRESETS.map((p) => <option key={p} value={p}>{p}</option>)}
-            </select>
+            </NativeSelect>
           </label>
           {!preset && (
             <div className="grid gap-1">
               <div className="flex items-center justify-between gap-2"><span className="text-sm font-semibold">Selectors</span>
                 <button type="button" className="btn ghost sm" disabled={busy || !main.trim()} onClick={suggest} data-testid="calendar-suggest">{busy ? "Asking Gemini…" : "Suggest with Gemini"}</button></div>
-              <textarea className="input font-mono text-xs" rows={7} value={selectors} onChange={(e) => setSelectors(e.target.value)} data-testid="calendar-selectors" />
+              <TextArea className="font-mono text-xs" rows={7} value={selectors} onChange={(e) => setSelectors(e.target.value)} data-testid="calendar-selectors" />
             </div>
           )}
         </>
       )}
       {type !== "manual" && (
-        <div className="grid gap-2 sm:grid-cols-3">
-          <label className="grid gap-1"><span className="text-sm font-semibold">Room name on the page</span><input className="input" value={venueName} onChange={(e) => setVenueName(e.target.value)} placeholder="Only for shared pages" /></label>
-          <label className="grid gap-1"><span className="text-sm font-semibold">Keep titles matching</span><input className="input" value={include} onChange={(e) => setInclude(e.target.value)} placeholder="music|live" /></label>
-          <label className="grid gap-1"><span className="text-sm font-semibold">Drop titles matching</span><input className="input" value={exclude} onChange={(e) => setExclude(e.target.value)} placeholder="trivia|yoga" /></label>
+        <div className="grid gap-2 tablet:grid-cols-3">
+          <label className="grid gap-1"><span className="text-sm font-semibold">Room name on the page</span><TextInput value={venueName} onChange={(e) => setVenueName(e.target.value)} placeholder="Only for shared pages" /></label>
+          <label className="grid gap-1"><span className="text-sm font-semibold">Keep titles matching</span><TextInput value={include} onChange={(e) => setInclude(e.target.value)} placeholder="music|live" /></label>
+          <label className="grid gap-1"><span className="text-sm font-semibold">Drop titles matching</span><TextInput value={exclude} onChange={(e) => setExclude(e.target.value)} placeholder="trivia|yoga" /></label>
         </div>
       )}
       <ErrorBox error={parseError ?? error} />
@@ -307,7 +309,7 @@ function CalendarSetup({ venue, open, onClose }: { venue: Venue & { id: string }
         <div className="grid gap-1" data-testid="calendar-preview">
           <span className="text-sm font-semibold">{preview.count} show{preview.count === 1 ? "" : "s"} found{preview.unparsed ? `, ${preview.unparsed} with dates Roadie couldn't read` : ""}{preview.dropped ? `, ${preview.dropped} left out (not music, or another room)` : ""}</span>
           {preview.notes && <span className="s">Gemini: {preview.notes}</span>}
-          <div className="max-h-64 overflow-auto rounded border border-[var(--divider)] text-sm">
+          <div className="max-h-64 overflow-auto rounded-control border border-[var(--divider)] text-sm">
             {preview.events.map((e) => <div key={e.sourceId} className="border-b border-[var(--divider)] px-2 py-1"><b>{fmtEventDay(e.date)}</b> {fmtClock(e.start)} · {e.acts.length ? e.acts.map((a) => `${a.name}${a.role === "support" ? " (support)" : ""}`).join(", ") : e.title}</div>)}
           </div>
         </div>

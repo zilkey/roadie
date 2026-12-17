@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import Link, { useZone } from "@/lib/artist";
 import { ErrorBox } from "@/components/ui";
 import { Menu } from "@/components/Menu";
@@ -11,13 +11,14 @@ import { CommandError, newMutationId, runCommand, runCommandFull } from "@/lib/c
 import { useCollection, type Row } from "@/lib/firestore-hooks";
 import { STATUS_LABEL, isActive, todayStr } from "@/lib/booking";
 import { addDays, fmtTime, showCity, showName } from "@/lib/shows";
-import { dayLabel, driveText, planStats, routeTowns, tourDays, type EntryLike, type TourWarning } from "@/lib/tours";
+import { dayLabel, driveText, planStats, isOutsideTour, routeTowns, splitTourDays, tourDays, type EntryLike, type TourWarning } from "@/lib/tours";
 import type { Show, TourEntry } from "@/schema";
 import { townOf, type TourRow } from "./common";
 import { BookDialog, type BookTarget } from "./BookDialog";
 import { EntryModal, type EntryKind, type EntryTarget } from "./EntryModal";
 import { GripIcon, TourTray, type Drag } from "./TourTray";
 import { AddSheet } from "./AddSheet";
+import { Icon } from "@/components/ui/icons";
 
 type Entry = Row<TourEntry>;
 type Slot = { after?: string; before?: string };
@@ -177,14 +178,24 @@ export function TourPlan({ tour, admin, extend }: { tour: TourRow; admin: boolea
     return undefined;
   }
 
-  const first = days[0]?.date, last = days[days.length - 1]?.date;
+  // Days outside the tour's own dates (an entry dated before or after it) go last, under their own label, so the plan starts on the tour's first day.
+  const isOutside = (date: string) => isOutsideTour(tour, date);
+  const { own: ownDays, outside: outsideDays } = splitTourDays(tour, days);
+  const first = ownDays[0]?.date, last = ownDays[ownDays.length - 1]?.date;
   const modalTarget: EntryTarget | null = !open ? null
     : "id" in open ? (() => { const e = entries.find((x) => x.id === open.id); return e ? { kind: e.kind as EntryKind, tourId: tour.id, entry: e } : null; })()
     : { kind: open.kind, tourId: tour.id, date: open.date, ...open.slot, ...(open.kind === "drive" ? { from: lastPlace(open.date, open.slot) } : {}) };
   const tourPitchIds = new Set(entries.filter((e) => e.pitchId).map((e) => e.pitchId));
 
+  // Right after the last tour day, above any days outside the tour dates.
+  const dayAfter = admin && last && (
+    <div className="border-t border-divider pt-3">
+      <button type="button" className="btn ghost sm" onClick={() => void extend({ endDate: addDays(last, 1), ...(tour.startDate ? {} : { startDate: first }) })} data-testid="plan-day-after">+ Day after</button>
+    </div>
+  );
+
   return (
-    <div className="grid gap-5" data-testid="tour-plan">
+    <div className="grid gap-6" data-testid="tour-plan">
       <div className="flex flex-wrap gap-2" data-testid="plan-stats">
         <span className="tp-stat" data-testid="plan-stat-shows">{stats.shows} {stats.shows === 1 ? "show" : "shows"} booked</span>
         {admin && <span className="tp-stat" data-testid="plan-stat-open">{stats.openDates} open {stats.openDates === 1 ? "date" : "dates"} · {stats.options} {stats.options === 1 ? "option" : "options"}</span>}
@@ -201,15 +212,15 @@ export function TourPlan({ tour, admin, extend }: { tour: TourRow; admin: boolea
             onDrag={(d) => (d ? setDrag(d) : endDrag())} onAdd={(d) => void add(d, null)} />
         )}
 
-        <div className="grid min-w-0 flex-[999_1_480px] content-start gap-5">
+        <div className="grid min-w-0 flex-[999_1_480px] content-start gap-6">
           {planning && (
             <section className="d-card" aria-labelledby="bucket-h" data-testid="plan-bucket" {...areaDrop(null)}>
               <div className="d-ch">
-                <h2 id="bucket-h" className="d-ct">No date yet <span className="font-medium text-muted">· {bucket.length}</span></h2>
+                <h2 id="bucket-h" className="d-ct">No date yet <span className="font-semibold text-muted">· {bucket.length}</span></h2>
                 <PlusButton label="Add a pitch with no date" onClick={() => setPick({ date: null })} testid="plan-bucket-add" />
               </div>
               {bucket.length === 0
-                ? <span className="text-[0.875rem] text-muted">Pitches with no date land here. Drag one onto a day to offer that date.</span>
+                ? <span className="text-sm text-muted">Pitches with no date land here. Drag one onto a day to offer that date.</span>
                 : <div className="grid gap-2">
                   {bucket.map((e) => {
                     const p = pitches.get(e.pitchId!);
@@ -218,7 +229,7 @@ export function TourPlan({ tour, admin, extend }: { tour: TourRow; admin: boolea
                       <div key={e.id} className="tp-ent opt" data-testid="plan-bucket-row" {...entryDrag(e)}>
                         <Link href={`/booking/pitches/${e.pitchId}`} className="tp-open">
                           <span className="tp-main"><span className="tp-nm">{p?.target.name ?? "Pitch"}</span><span className="tp-sub">{[city, p ? STATUS_LABEL[p.status] : ""].filter(Boolean).join(" · ")}</span></span>
-                          <span className="tp-chev" aria-hidden>›</span>
+                          <span className="tp-chev" aria-hidden><Icon name="chevronRight" size={14} /></span>
                         </Link>
                         <XButton label={`Take ${p?.target.name ?? "the pitch"} off the tour`} onClick={() => void remove(e)} />
                       </div>
@@ -230,7 +241,7 @@ export function TourPlan({ tour, admin, extend }: { tour: TourRow; admin: boolea
 
           <section className="d-card" aria-labelledby="days-h" data-testid="plan-days">
             <div className="d-ch">
-              <h2 id="days-h" className="d-ct">Days{first && <span className="font-medium text-muted">· {first === last ? dayLabel(first) : `${dayLabel(first)} – ${dayLabel(last!)}`}</span>}</h2>
+              <h2 id="days-h" className="d-ct">Days{first && <><span className="font-semibold text-muted max-[719px]:hidden">·</span><span className="d-range font-semibold text-muted">{first === last ? dayLabel(first) : `${dayLabel(first)} – ${dayLabel(last!)}`}</span></>}</h2>
               {admin && first && <button type="button" className="btn ghost sm" onClick={() => void extend({ startDate: addDays(first, -1), ...(tour.endDate ? {} : { endDate: last }) })} data-testid="plan-day-before">+ Day before</button>}
             </div>
             {days.length === 0 && (
@@ -238,24 +249,27 @@ export function TourPlan({ tour, admin, extend }: { tour: TourRow; admin: boolea
                 <span>No days yet. Set the tour&apos;s dates on the Info tab{admin ? ", or drag a pitch or show here" : ""}.</span>
               </div>
             )}
-            {days.map((d) => {
+            {[...ownDays, ...outsideDays].map((d) => {
               const es = d.entries as Entry[];
               const options = es.filter((e) => e.kind === "option");
               const town = townOfDay(es);
-              const sub = [town, openDate.has(d.date) && admin ? "open" : ""].filter(Boolean).join(" · ");
+              const sub = [town, !isOutside(d.date) && openDate.has(d.date) && admin ? "open" : ""].filter(Boolean).join(" · ");
               const plus = (i: number) => admin && (
                 <PlusSlot key={`plus-${i}`} testid={`plan-plus-${d.date}-${i}`} date={d.date} after={es[i - 1]} before={es[i]} name={entryName} onPick={(k) => startNew(k, d.date, { after: es[i - 1]?.id, before: es[i]?.id })} />
               );
               return (
-                <div key={d.date} id={`day-${d.date}`} className="tp-day" data-testid={`plan-day-${d.date}`}>
+                <Fragment key={d.date}>
+                {d.date === outsideDays[0]?.date && dayAfter}
+                {d.date === outsideDays[0]?.date && <h3 className="m-0 pt-2 text-sm font-semibold text-muted" data-testid="plan-outside-label">Outside the tour dates</h3>}
+                <div id={`day-${d.date}`} className="tp-day" data-testid={`plan-day-${d.date}`}>
                   <div className="tp-dlab"><div><b>{dayLabel(d.date)}</b>{sub && <span>{sub}</span>}</div>
                     {planning && <button type="button" className="tp-dadd tp-phone" aria-label={`Add to ${dayLabel(d.date)}`} onClick={() => setSheet(d.date)} data-testid={`plan-day-add-${d.date}`}>
-                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden><path d="M12 5v14M5 12h14" /></svg></button>}</div>
+                      <Icon name="plus" size={20} /></button>}</div>
                   <div className="tp-dlist" {...areaDrop(d.date)}>
                     {es.length === 0 && (
                       <div className="tp-empty">
                         Nothing yet.{admin && <span className="tp-desk"> Drag something here, or <PlusMenu testid={`plan-plus-${d.date}-0`} label={`Add on ${dayLabel(d.date)}`} onPick={(k) => startNew(k, d.date, {})}
-                          trigger={<span className="text-[0.8125rem] font-bold">+ New</span>} triggerClass="btn ghost sm" /></span>}
+                          trigger={<span className="text-sm font-semibold">+ New</span>} triggerClass="btn ghost sm" /></span>}
                       </div>
                     )}
                     {es.length > 0 && plus(0)}
@@ -276,13 +290,10 @@ export function TourPlan({ tour, admin, extend }: { tour: TourRow; admin: boolea
                     )}
                   </div>
                 </div>
+                </Fragment>
               );
             })}
-            {admin && last && (
-              <div className="border-t border-divider pt-3">
-                <button type="button" className="btn ghost sm" onClick={() => void extend({ endDate: addDays(last, 1), ...(tour.startDate ? {} : { startDate: first }) })} data-testid="plan-day-after">+ Day after</button>
-              </div>
-            )}
+            {outsideDays.length === 0 && dayAfter}
           </section>
         </div>
       </div>
@@ -331,7 +342,7 @@ function EntryRow({ e, admin, show, pitch, city, rank, long, onOpen, onBook, onR
     return (
       <div className="tp-ent" data-testid="plan-entry" data-kind="show" {...drag}>
         {grip}
-        <Link href={`/shows/${e.showId}`} className="tp-open">{icon}<span className="tp-main"><span className="tp-nm">{name}</span><span className="tp-sub">{times || "Times not set"}</span></span><span className="tp-chev" aria-hidden>›</span></Link>
+        <Link href={`/shows/${e.showId}`} className="tp-open">{icon}<span className="tp-main"><span className="tp-nm">{name}</span><span className="tp-sub">{times || "Times not set"}</span></span><span className="tp-chev" aria-hidden><Icon name="chevronRight" size={14} /></span></Link>
         {admin && <XButton label={`Take ${name} off the tour`} onClick={onRemove} />}
       </div>
     );
@@ -346,7 +357,7 @@ function EntryRow({ e, admin, show, pitch, city, rank, long, onOpen, onBook, onR
           <span className="tp-rank" aria-label={`Option ${rank}`}>{rank}</span>
           <span className="tp-main"><span className="tp-nm">{name}</span><span className="tp-sub">{[city, pitch ? STATUS_LABEL[pitch.status as keyof typeof STATUS_LABEL] : "", also.length ? `also ${also.join(", ")}` : ""].filter(Boolean).join(" · ")}</span></span>
         </Link>
-        {admin && <button type="button" className="btn ghost sm" style={{ minHeight: 44 }} onClick={onBook} data-testid="plan-book">Book</button>}
+        {admin && <button type="button" className="btn ghost sm" onClick={onBook} data-testid="plan-book">Book</button>}
         <XButton label={`Take ${dayLabel(e.date!)} off ${name}'s dates`} onClick={onRemove} />
       </div>
     );
@@ -356,7 +367,7 @@ function EntryRow({ e, admin, show, pitch, city, rank, long, onOpen, onBook, onR
   const sub = e.kind === "drive" ? [driveText(e.minutes, e.miles), e.leaveBy && `leave by ${fmtTime(e.leaveBy)}`].filter(Boolean).join(" · ")
     : e.kind === "stay" ? [e.address && townOf(e.address), `${e.nights ?? 1} ${(e.nights ?? 1) === 1 ? "night" : "nights"}`, e.checkIn && `check in ${fmtTime(e.checkIn)}`].filter(Boolean).join(" · ") : "";
   const body = <>{icon}<span className="tp-main"><span className="tp-nm">{name}</span>{sub && <span className="tp-sub">{sub}</span>}</span>
-    {long && <span className="pill tp-long">Long drive</span>}{admin && <span className="tp-chev" aria-hidden>›</span>}</>;
+    {long && <span className="badge maybe sm">Long drive</span>}{admin && <span className="tp-chev" aria-hidden><Icon name="chevronRight" size={14} /></span>}</>;
   return (
     <div className="tp-ent" data-testid="plan-entry" data-kind={e.kind} {...drag}>
       {grip}
@@ -369,7 +380,7 @@ function EntryRow({ e, admin, show, pitch, city, rank, long, onOpen, onBook, onR
 function XButton({ label, onClick }: { label: string; onClick(): void }) {
   return (
     <button type="button" className="tp-x" aria-label={label} title={label} onClick={onClick} data-testid="plan-entry-x">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden><path d="M18 6L6 18M6 6l12 12" /></svg>
+      <Icon name="close" size={18} />
     </button>
   );
 }
@@ -387,7 +398,7 @@ function PlusSlot({ testid, date, after, before, name, onPick }: { testid: strin
     <div className="tp-plusline tp-desk">
       <i />
       <PlusMenu testid={testid} label={`Add on ${dayLabel(date)} ${where}`.trim()} onPick={onPick} triggerClass="tp-plus"
-        trigger={<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden><path d="M12 5v14M5 12h14" /></svg>} />
+        trigger={<Icon name="plus" size={14} />} />
       <i />
     </div>
   );

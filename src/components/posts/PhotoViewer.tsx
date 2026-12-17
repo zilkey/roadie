@@ -40,7 +40,7 @@ export function PhotoViewer({ items, at, onAt, action }: {
     if (!open && d.open) d.close();
   }, [open]);
   const step = (by: number) => { if (at !== null && items[at + by]) onAt(at + by); };
-  const bar = "grid h-11 w-11 place-items-center rounded-full border-0 bg-white/15 p-0 text-white hover:bg-white/30 disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-white";
+  const bar = "grid h-control w-control place-items-center rounded-full border-0 bg-white/15 p-0 text-white hover:bg-white/30 disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-white";
 
   return (
     <dialog ref={ref} aria-label={cur ? cur.name : "Photo"} data-testid="photo-viewer"

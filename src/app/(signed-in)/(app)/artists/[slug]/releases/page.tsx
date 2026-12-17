@@ -1,7 +1,8 @@
 "use client";
 import Link, { useZone } from "@/lib/artist";
 import { useMemo } from "react";
-import { PageTitle } from "@/components/ui";
+import { DataTable, PageHeader, StatusBadge, type DataColumn } from "@/components/ui";
+import { DraftsStrip, NewRecordButton } from "@/components/drafts/RecordDraft";
 import { useProfile } from "@/lib/auth";
 import { AdminOnly } from "@/components/Guard";
 import { useCollection } from "@/lib/firestore-hooks";
@@ -12,9 +13,10 @@ import { defaultProject, formatCents, projectTotals } from "@/lib/money";
 import { useReleases } from "@/components/releases/common";
 import { WelcomeEmpty } from "@/components/WelcomeEmpty";
 import type { Expense, Income, Payout, Project } from "@/schema";
+import { date } from "@/lib/format";
 
 /** "Mar 6, 2027". */
-const fmtRelease = (d: string) => new Date(d + "T00:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+const fmtRelease = (d: string) => date(d, { year: true });
 
 /** Releases is admins-only for now: members are sent back to the Calendar. */
 export default function ReleasesPage() { return <AdminOnly><Releases /></AdminOnly>; }
@@ -49,51 +51,41 @@ function Releases() {
       <div data-testid="releases-empty">
         <WelcomeEmpty section="releases" title="No releases yet" hideable={false}
           body="Keep a record's tracks, mixes, artwork, costs and sales in one place. Start from a setlist you already have, or pick songs."
-          actions={admin ? <Link href="/releases/new" className="btn acc" data-testid="start-release-btn">+ New release</Link> : undefined} />
+          actions={admin ? <NewRecordButton kind="releases" testid="start-release-btn" /> : undefined} />
       </div>
     );
   }
 
-  return (
-    <div className="grid gap-5" data-testid="releases-page">
-      <PageTitle title="Releases" center actions={admin ? <Link href="/releases/new" className="btn acc" data-testid="add-release-btn">+ New</Link> : undefined} />
-      <div className="song-tw" data-testid="releases-list">
-        <table className="song-table">
-          <thead>
-            <tr>
-              <th scope="col">Release</th>
-              <th scope="col">Progress</th>
-              <th scope="col" className="len">Tracks</th>
-              <th scope="col">Release</th>
-              {admin && <th scope="col" className="len">Spent</th>}
-              {admin && <th scope="col" className="len">Earned</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map(({ a, count, len, p, spent, earned }) => (
-              <tr key={a.id} data-testid={`release-row-${a.id}`}>
-                <td>
-                  <div className="flex items-center gap-3 py-2">
-                    {a.cover?.url
-                      // eslint-disable-next-line @next/next/no-img-element
-                      ? <img src={a.cover.url} alt="" className="h-10 w-10 shrink-0 rounded-md object-cover" />
-                      : <span aria-hidden className="h-10 w-10 shrink-0 rounded-md border border-dashed bg-[var(--empty)]" />}
-                    <span className="grid min-w-0">
-                      <Link href={`/releases/${a.id}`} className="nm" data-testid="release-title">{a.title}</Link>
-                      <span className="s">{RELEASE_KIND_LONG[a.kind]}</span>
-                    </span>
-                  </div>
-                </td>
-                <td className="whitespace-nowrap" data-testid="release-progress">{isReleased(a, today) ? <span className="pill ok">Released</span> : p.total ? `Tracked ${p.tracked}/${p.total} · Mixed ${p.mixed}/${p.total} · Mastered ${p.mastered}/${p.total}` : <span className="dash">No tracks yet</span>}</td>
-                <td className="len whitespace-nowrap">{count}{len ? ` · ${fmtLen(len)}` : ""}</td>
-                <td className="whitespace-nowrap">{a.releaseDate ? fmtRelease(a.releaseDate) : <span className="dash">Not set</span>}</td>
-                {admin && <td className="len">{formatCents(spent)}</td>}
-                {admin && <td className="len">{formatCents(earned)}</td>}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+  type Row = (typeof rows)[number];
+  const dash = (t = "—") => <span className="dash">{t}</span>;
+  const columns: DataColumn<Row>[] = [
+    { key: "title", header: "Release", priority: "title", className: "name", cell: ({ a }) => (
+      <div className="flex items-center gap-3 py-1">
+        {a.cover?.url
+          // eslint-disable-next-line @next/next/no-img-element
+          ? <img src={a.cover.url} alt="" className="h-10 w-10 shrink-0 rounded-control object-cover" />
+          : <span aria-hidden className="h-10 w-10 shrink-0 rounded-control border border-dashed bg-[var(--empty)]" />}
+        <span className="grid min-w-0">
+          <Link href={`/releases/${a.id}`} className="nm" data-testid="release-title">{a.title}</Link>
+          <span className="s">{RELEASE_KIND_LONG[a.kind]}</span>
+        </span>
       </div>
+    ) },
+    { key: "progress", header: "Progress", priority: "status", className: "nw", cell: ({ a, p }) => (
+      <span data-testid="release-progress">{isReleased(a, today) ? <StatusBadge status="released" /> : p.total ? `Tracked ${p.tracked}/${p.total} · Mixed ${p.mixed}/${p.total} · Mastered ${p.mastered}/${p.total}` : dash("No tracks yet")}</span>
+    ) },
+    { key: "tracks", header: "Tracks", align: "end", priority: 2, cell: ({ count, len }) => `${count}${len ? ` · ${fmtLen(len)}` : ""}` },
+    { key: "date", header: "Release date", priority: 1, className: "nw", cell: ({ a }) => (a.releaseDate ? fmtRelease(a.releaseDate) : dash("Not set")) },
+    ...(admin ? ([
+      { key: "spent", header: "Spent", align: "end", priority: "detail", cell: ({ spent }) => formatCents(spent) },
+      { key: "earned", header: "Earned", align: "end", priority: "detail", cell: ({ earned }) => formatCents(earned) },
+    ] as DataColumn<Row>[]) : []),
+  ];
+  return (
+    <div className="grid gap-6" data-testid="releases-page">
+      <PageHeader title="Releases" center primary={admin ? <NewRecordButton kind="releases" label="New release" testid="add-release-btn" /> : undefined} />
+      {admin && <DraftsStrip kind="releases" />}
+      <DataTable<Row> label="Releases" testid="releases-list" rows={rows} columns={columns} rowKey={({ a }) => a.id} rowTestid={({ a }) => `release-row-${a.id}`} rowHref={({ a }) => `/releases/${a.id}`} />
       {admin && <p className="s">Spent and Earned show for admins only.</p>}
     </div>
   );

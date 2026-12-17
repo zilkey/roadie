@@ -31,7 +31,7 @@ function Picker() {
   if ((state.status !== "ready" && !(state.status === "noBand" && invites.length)) || only || none) return null;
 
   return (
-    <main className="mx-auto grid min-h-dvh max-w-md content-center gap-4 px-4 py-10" data-testid="artist-picker">
+    <main className="mx-auto grid min-h-dvh max-w-md content-center gap-4 px-4 py-12" data-testid="artist-picker">
       <h1 className="page-title">{artists.length ? "Pick a band" : "You're invited"}</h1>
       {invites.map((i) => <Invite key={i.id} invite={i} onAnswered={refresh} />)}
       <div className="grid gap-2">

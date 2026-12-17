@@ -1,10 +1,12 @@
 "use client";
+import { Segmented, SearchBox } from "@/components/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { STATUS_LABEL, isActive } from "@/lib/booking";
 import { dayLabel } from "@/lib/tours";
 import type { PitchRow, VenueRow } from "@/components/booking/common";
 import type { EntryKind } from "./EntryModal";
 import type { Drag } from "./TourTray";
+import { Icon } from "@/components/ui/icons";
 
 type Tab = "pitches" | "venues" | "travel";
 type Add = Extract<Drag, { type: "venue" | "pitch" | "show" }>;
@@ -61,45 +63,42 @@ function SheetBody({ date, town, towns, venues, pitches, tourId, onAdd, onTravel
       <div className="flex items-center gap-2">
         <h2 className="m-0 min-w-0 flex-1 text-lg">Add to {dayLabel(date)}</h2>
         <button type="button" className="ib tp-sheet-x" aria-label="Close" onClick={onClose} data-testid="add-sheet-close">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12" /></svg>
+          <Icon name="close" size={20} />
         </button>
       </div>
-      <div className="seg wide" role="radiogroup" aria-label="What to add">
-        {(["pitches", "venues", "travel"] as Tab[]).map((t) => (
-          <label key={t}><input type="radio" name="sheet-tab" checked={tab === t} onChange={() => setTab(t)} data-testid={`add-sheet-tab-${t}`} />{t[0].toUpperCase() + t.slice(1)}</label>
-        ))}
-      </div>
+      <Segmented<Tab> fill label="What to add" value={tab} onChange={setTab}
+        options={(["pitches", "venues", "travel"] as Tab[]).map((t) => ({ value: t, label: t[0].toUpperCase() + t.slice(1), testid: `add-sheet-tab-${t}` }))} />
 
       {tab === "venues" && (
         <>
-          <span className="text-[0.875rem] text-muted" data-testid="add-sheet-sub">
+          <span className="text-sm text-muted" data-testid="add-sheet-sub">
             {fallback ? `No unpitched venues ${town ? `near ${town}` : "on the route yet"}. Every venue with no pitch yet:` : `${where} · not pitched yet`}
           </span>
-          {fallback && <input className="input" type="search" aria-label="Search venues" placeholder="Venue name or city" value={q} onChange={(e) => setQ(e.target.value)} data-testid="add-sheet-search" />}
+          {fallback && <SearchBox label="Search venues" placeholder="Venue name or city" value={q} onChange={setQ} testid="add-sheet-search" />}
           <ul className="tp-sheet-list" data-testid="add-sheet-venues">
-            {venueRows.length === 0 && <li className="text-[0.875rem] text-muted">Nothing matches.</li>}
+            {venueRows.length === 0 && <li className="text-sm text-muted">Nothing matches.</li>}
             {venueRows.map((v) => (
               <li key={v.id} className="tp-sheet-row" data-testid={`add-sheet-venue-${v.id}`}>
-                <span className="grid min-w-0 flex-1"><b className="text-[1rem] leading-tight">{v.name}</b><span className="text-[0.8125rem] text-muted">{v.address.city}</span></span>
-                <button type="button" className="btn outline tp-sheet-add" aria-label={`Add ${v.name}`} onClick={() => onAdd({ type: "venue", id: v.id, name: v.name }, date)} data-testid={`add-sheet-add-${v.id}`}>Add</button>
+                <span className="grid min-w-0 flex-1"><b className="text-base leading-tight">{v.name}</b><span className="text-sm text-muted">{v.address.city}</span></span>
+                <button type="button" className="btn ghost tp-sheet-add" aria-label={`Add ${v.name}`} onClick={() => onAdd({ type: "venue", id: v.id, name: v.name }, date)} data-testid={`add-sheet-add-${v.id}`}>Add</button>
               </li>
             ))}
           </ul>
-          <span className="text-[0.8125rem] text-muted">Adding a venue starts a pitch for it, offering this date.</span>
+          <span className="text-sm text-muted">Adding a venue starts a pitch for it, offering this date.</span>
         </>
       )}
 
       {tab === "pitches" && (
         <>
-          <span className="text-[0.875rem] text-muted">Pitches not on this tour yet · adding one offers this date</span>
+          <span className="text-sm text-muted">Pitches not on this tour yet · adding one offers this date</span>
           <ul className="tp-sheet-list" data-testid="add-sheet-pitches">
-            {pitchRows.length === 0 && <li className="text-[0.875rem] text-muted">No open pitches to add.</li>}
+            {pitchRows.length === 0 && <li className="text-sm text-muted">No open pitches to add.</li>}
             {pitchRows.map((p) => {
               const city = p.target.kind === "venue" ? venueById.get(p.target.id)?.address.city : undefined;
               return (
                 <li key={p.id} className="tp-sheet-row" data-testid={`add-sheet-pitch-${p.id}`}>
-                  <span className="grid min-w-0 flex-1"><b className="text-[1rem] leading-tight">{p.target.name}</b><span className="text-[0.8125rem] text-muted">{[city, STATUS_LABEL[p.status]].filter(Boolean).join(" · ")}</span></span>
-                  <button type="button" className="btn outline tp-sheet-add" aria-label={`Add ${p.target.name}`} onClick={() => onAdd({ type: "pitch", id: p.id, name: p.target.name }, date)} data-testid={`add-sheet-add-${p.id}`}>Add</button>
+                  <span className="grid min-w-0 flex-1"><b className="text-base leading-tight">{p.target.name}</b><span className="text-sm text-muted">{[city, STATUS_LABEL[p.status]].filter(Boolean).join(" · ")}</span></span>
+                  <button type="button" className="btn ghost tp-sheet-add" aria-label={`Add ${p.target.name}`} onClick={() => onAdd({ type: "pitch", id: p.id, name: p.target.name }, date)} data-testid={`add-sheet-add-${p.id}`}>Add</button>
                 </li>
               );
             })}
@@ -110,7 +109,7 @@ function SheetBody({ date, town, towns, venues, pitches, tourId, onAdd, onTravel
       {tab === "travel" && (
         <div className="grid gap-2">
           {(["drive", "stay", "note"] as const).map((k) => (
-            <button key={k} type="button" className="btn outline tp-sheet-big" onClick={() => onTravel(k, date)} data-testid={`add-sheet-travel-${k}`}>{k[0].toUpperCase() + k.slice(1)}</button>
+            <button key={k} type="button" className="btn ghost tp-sheet-big" onClick={() => onTravel(k, date)} data-testid={`add-sheet-travel-${k}`}>{k[0].toUpperCase() + k.slice(1)}</button>
           ))}
         </div>
       )}

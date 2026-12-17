@@ -3,6 +3,8 @@ import Link from "@/lib/artist";
 import { useCollection, type Row } from "@/lib/firestore-hooks";
 import { fileGroup, type FileKind, type MimeGroup, type Provider } from "@/lib/music";
 import type { FileDoc, Musician, Rehearsal, Setlist, SetlistTemplate, Show, Song } from "@/schema";
+import { date } from "@/lib/format";
+import { notFoundBack } from "@/lib/notFound";
 
 export type FileRow = Row<FileDoc>;
 export type SongRow = Row<Song>;
@@ -44,7 +46,7 @@ export function FileIcon({ mime, kind, provider }: { mime?: string; kind?: FileK
   const g = fileGroup({ mimeType: mime, kind });
   const key = provider ?? g;
   return (
-    <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-soft text-muted" data-testid={`icon-${key}`} aria-hidden>
+    <span className="grid h-8 w-8 shrink-0 place-items-center rounded-control bg-soft text-muted" data-testid={`icon-${key}`} aria-hidden>
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
         {ICON_PATH[key].map((d, i) => <path key={i} d={d} />)}
       </svg>
@@ -53,7 +55,10 @@ export function FileIcon({ mime, kind, provider }: { mime?: string; kind?: FileK
 }
 
 export function Missing({ what }: { what: string }) {
-  return <div className="card" data-testid="not-found">That {what} isn&apos;t here any more. <Link href="/songs" className="font-bold">Back to Songs</Link></div>;
+  return <div className="card" data-testid="not-found">That {what} isn&apos;t here any more. <Link href={notFoundBack(what).href} className="font-semibold">Back to {notFoundBack(what).label}</Link></div>;
 }
 
-export const fmtDay = (d: string) => new Date(d + "T00:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" });
+export const fmtDay = (d: string) => date(d);
+
+/** A song's status badge colour: Playing is good, Learning is in progress, Writing is not finished, Retired is off. */
+export const SONG_TONE: Record<string, import("@/components/ui").StatusTone> = { active: "good", learning: "active", writing: "maybe", retired: "off" };

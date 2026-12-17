@@ -39,7 +39,7 @@ function View({ data }: { data: ReleaseData }) {
   const bySong = spentByTrack(data.tracks, [...exp, ...pay.filter(countsAsPaidOut)]);
 
   return (
-    <div className="grid gap-5" data-testid="release-money">
+    <div className="grid gap-6" data-testid="release-money">
       <section className="card" aria-labelledby="release-money-h">
         <div className="sg-sech">
           <h2 id="release-money-h" className="card-h">Where it stands</h2>
@@ -47,21 +47,21 @@ function View({ data }: { data: ReleaseData }) {
         <div className="grid grid-cols-3 gap-3">
           <div className="grid gap-1" data-testid="tile-spent">
             <span className="lbl">Spent</span>
-            <b className="font-mono text-xl" data-testid="release-spent-amount">{formatCents(spent)}</b>
+            <b className="tabular-nums text-xl" data-testid="release-spent-amount">{formatCents(spent)}</b>
           </div>
           <div className="grid gap-1" data-testid="tile-earned">
             <span className="lbl">Earned</span>
-            <b className="font-mono text-xl" data-testid="release-earned-amount">{formatCents(earned)}</b>
+            <b className="tabular-nums text-xl" data-testid="release-earned-amount">{formatCents(earned)}</b>
             {t.inOwed > 0 && <span className="s">{formatCents(t.inOwed)} still owed</span>}
           </div>
           <div className="grid gap-1" data-testid="tile-net">
             <span className="lbl">Net so far</span>
-            <b className="font-mono text-xl" data-testid="release-net-amount">{signed(net)}</b>
+            <b className="tabular-nums text-xl" data-testid="release-net-amount">{signed(net)}</b>
           </div>
         </div>
       </section>
 
-      <div className="grid gap-5 sm:grid-cols-2">
+      <div className="grid gap-6 tablet:grid-cols-2">
         <HBars title="Spent by category" testid="spent-by-category" spent rows={spentCats} />
         <div className="grid content-start gap-2">
           <HBars title="Earned by source" testid="earned-by-source" rows={earnedCats} />

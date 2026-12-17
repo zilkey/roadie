@@ -11,7 +11,7 @@ export function ShowFansBanner({ showId }: { showId: string }) {
   return (
     <div className="card hi" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px 12px" }} data-testid="show-fans-banner" role="status">
       <span><b data-testid="show-fans-count">{fans.notSent}</b> new {fans.notSent === 1 ? "fan" : "fans"} from {fans.label}</span>
-      {admin && <Link href="/email-list?export=1" className="font-bold underline" data-testid="show-fans-export">Put them on your list</Link>}
+      {admin && <Link href="/email-list?export=1" className="font-semibold underline" data-testid="show-fans-export">Put them on your list</Link>}
     </div>
   );
 }

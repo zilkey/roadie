@@ -64,7 +64,7 @@ async function signIn(page: Page, who: "rudy" | "hugo") {
   await expect(page).toHaveURL(/\/calendar$/);
 }
 async function openFinances(page: Page) {
-  await page.goto(A(`/shows/${showId}?tab=finances`));
+  await page.goto(A(`/shows/${showId}?tab=money`));
   await expect(page.getByTestId("show-page")).toBeVisible();
 }
 /** Add and Cancel close the card for the show; earlier tests leave it closed. */
@@ -103,7 +103,7 @@ test("set up three rows in settings, fill two on a show, the draft survives leav
 
   await openFinances(page);
   const card = page.getByTestId("quick-entry");
-  await expect(card.getByTestId("admin-only")).toBeVisible();
+  await expect(card.getByTestId("admin-only")).toHaveCount(0);
   // A show older than a week starts closed.
   await expect(card.getByTestId("qe-open")).toBeVisible();
   await card.getByTestId("qe-open").click();
@@ -195,10 +195,10 @@ test("the card starts open for a show from the last week and closed for an upcom
   try {
     await signIn(page, "rudy");
     const card = page.getByTestId("quick-entry");
-    await page.goto(A(`/shows/${recent}?tab=finances`));
+    await page.goto(A(`/shows/${recent}?tab=money`));
     await expect(card.locator('[data-testid^="qe-line-"]')).toHaveCount(3);
     await expect(card.getByTestId("qe-open")).toHaveCount(0);
-    await page.goto(A(`/shows/${upcoming}?tab=finances`));
+    await page.goto(A(`/shows/${upcoming}?tab=money`));
     await expect(card.getByTestId("qe-open")).toBeVisible();
     await card.getByTestId("qe-open").click();
     await expect(card.locator('[data-testid^="qe-line-"]')).toHaveCount(3);

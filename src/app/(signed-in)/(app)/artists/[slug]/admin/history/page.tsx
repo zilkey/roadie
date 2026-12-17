@@ -1,7 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
 import { AdminOnly } from "@/components/Guard";
-import { ErrorBox, PageTitle, useCommand } from "@/components/ui";
+import { EmptyState, ErrorBox, PageHeader, StatusBadge, TableLoading, useCommand, NativeSelect, TextInput } from "@/components/ui";
 import { useCollection } from "@/lib/firestore-hooks";
 import { useArtist } from "@/lib/artist";
 import { STATUS_LABEL, type SongStatus } from "@/lib/music";
@@ -82,23 +82,22 @@ function HistoryView() {
   const runRows = runId.trim() ? rows : [];
 
   async function undo(id: string) {
-    if (!confirm(`Undo every change in run ${id.slice(0, 8)}?`)) return;
     const r = await call<UndoReport>("history.undoRun", { runId: id });
     if (r) setReport(r);
   }
 
   return (
-    <div className="grid gap-5">
-      <PageTitle title="History" sub="Who changed what, human or AI. Undo a whole run in one step." />
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
+      <PageHeader title="Activity" meta="Who changed what, human or AI. Undo a whole run in one step. Undoing is itself undoable." />
       <ErrorBox error={error} />
       <div className="card" data-testid="history-filters">
         <span className="lbl">Filter</span>
-        <div className="grid gap-2 sm:grid-cols-3">
-          <input className="input" placeholder="Run id" value={runId} onChange={(e) => { setRunId(e.target.value); setShown(PAGE); }} data-testid="filter-run" />
-          <select className="select" value={via} onChange={(e) => { setVia(e.target.value); setShown(PAGE); }} data-testid="filter-via" aria-label="Via">
+        <div className="grid gap-2 tablet:grid-cols-3">
+          <TextInput placeholder="Run id" value={runId} onChange={(e) => { setRunId(e.target.value); setShown(PAGE); }} data-testid="filter-run" />
+          <NativeSelect value={via} onChange={(e) => { setVia(e.target.value); setShown(PAGE); }} data-testid="filter-via" aria-label="Via">
             <option value="">Any source</option><option value="app">App</option><option value="mcp">AI (MCP)</option><option value="import">Import</option><option value="assistant">Roadie</option>
-          </select>
-          <input className="input" placeholder="Record type, e.g. venues" value={kind} onChange={(e) => { setKind(e.target.value); setShown(PAGE); }} data-testid="filter-entity" />
+          </NativeSelect>
+          <TextInput placeholder="Record type, e.g. venues" value={kind} onChange={(e) => { setKind(e.target.value); setShown(PAGE); }} data-testid="filter-entity" />
         </div>
       </div>
 
@@ -125,14 +124,15 @@ function HistoryView() {
       )}
 
       {hist.error && <div className="err" role="alert">{hist.error}</div>}
-      <div className="grid gap-2" data-testid="history-list">
-        {!hist.loading && rows.length === 0 && <div className="empty" data-testid="history-empty"><span>No changes match.</span></div>}
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-2" data-testid="history-list">
+        {hist.loading && rows.length === 0 && <TableLoading rows={4} />}
+        {!hist.loading && rows.length === 0 && <EmptyState compact title="No changes match." testid="history-empty" />}
         {rows.map((r) => (
           <div key={`${r.entity.kind}/${r.entity.id}/${r.id}`} className="card" data-testid="history-row" data-run={r.runId} data-kind={r.entity.kind} data-op={r.op}>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="chip">{r.op}</span>
+              <StatusBadge status={r.op} tone="neutral" label={r.op} />
               <b>{r.entity.kind}</b><span className="s">{r.entity.id}</span>
-              <span className={`chip ${r.actor.via === "mcp" ? "a" : "m"}`}>{r.actor.via}</span>
+              <StatusBadge status={r.actor.via} tone={r.actor.via === "mcp" ? "active" : "neutral"} label={r.actor.via} />
             </div>
             <span className="s">{who(r.actor.uid)} · {show(r.createdAt)} · run{" "}
               <button className="underline" onClick={() => { setRunId(r.runId); setShown(PAGE); }} data-testid="pick-run">{r.runId.slice(0, 8)}</button>

@@ -92,3 +92,16 @@ test("tours.book: a plain choice still applies to every other option that day, a
   assert.deepEqual(r.dropped, [q]);
   assert.ok(!(await entriesOf(t)).some((e) => e.kind === "stay"));
 });
+
+test("a tour billed as a lineup goes with that lineup's people only, and a show booked from it gets the same people", async () => {
+  const ids: string[] = [];
+  for (const n of ["Nora", "Rudy", "Hugo", "Felix"]) ids.push((await cmd("musicians.create", { name: n, instruments: ["guitar"] })).id);
+  await db.update(SYS, "artists", TEST_ARTIST, { configurations: [{ id: "trio", name: "Trio", billingName: "The Trio", musicianIds: ids.slice(0, 3) }] });
+  const t = (await newTour({ billedAs: "trio" })).id;
+  assert.deepEqual((await db.get(SYS, "tours", t))!.personnel, ids.slice(0, 3), "the tour's people are the Trio's three, not all four");
+  const p = (await cmd("pitches.flag", { kind: "venue", id: velour, dates: ["2026-11-06"] })).id;
+  await cmd("tours.addPitch", { tourId: t, pitchId: p });
+  const opt = (await entriesOf(t)).find((e) => e.pitchId === p)!;
+  const r = await cmd("tours.book", { tourId: t, entryId: opt.id, date: "2026-11-06" });
+  assert.deepEqual((await db.get(SYS, "shows", r.showId))!.personnel, ids.slice(0, 3));
+});

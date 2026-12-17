@@ -1,12 +1,9 @@
 import { addDays } from "./shows";
+import { money } from "./format";
 
 /** Money is integer cents everywhere. */
 export const dollarsToCents = (d: number | string) => Math.round(Number(d) * 100);
-export function formatCents(c: number): string {
-  const sign = c < 0 ? "-" : "";
-  const abs = Math.abs(c);
-  return `${sign}$${Math.floor(abs / 100).toLocaleString("en-US")}.${String(abs % 100).padStart(2, "0")}`;
-}
+export const formatCents = (c: number): string => money(c);
 /** "$1,234.50", "1234.5", "12" -> cents; null when it isn't a non-negative amount. */
 export function parseDollars(text: string): number | null {
   const s = text.trim().replace(/[$,\s]/g, "");
@@ -171,6 +168,16 @@ export function projectTotals(i: {
   const mine = <T extends { projectId?: string }>(xs: readonly T[]) => xs.filter((x) => projectOf(x, i.defaultProjectId) === i.projectId);
   return moneyTotals({ income: mine(i.income), expenses: mine(i.expenses), payouts: mine(i.payouts) });
 }
+/**
+ * The rows of the Money overview's totals card, all from one MoneyTotals so they add up: Net, plus what is owed to us, minus
+ * everything we owe, plus the pay-backs to bandmates that Net already counts (their expense is in Out the day it is paid;
+ * paying them back only moves cash between pockets), is the net once everything settles.
+ */
+export function settlement(t: MoneyTotals): { net: number; owedToUs: number; weOwe: number; /** Pay-backs inside weOwe that Out already includes. */ alreadyOut: number; settled: number } {
+  const alreadyOut = t.weOwe - t.outOwed;
+  return { net: t.net, owedToUs: t.inOwed, weOwe: t.weOwe, alreadyOut, settled: t.net + t.inOwed - t.weOwe + alreadyOut };
+}
+
 /** The same sums over whatever records are passed (the whole band, a project, a show). */
 export function moneyTotals(i: { income: readonly IncomeLike[]; expenses: readonly ExpenseLike[]; payouts: readonly PayoutLike[] }): MoneyTotals {
   const income = live(i.income), expenses = live(i.expenses), payouts = live(i.payouts).filter(countsAsPaidOut);

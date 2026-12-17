@@ -8,6 +8,7 @@
 
 import { countsAsPaidOut, EXPENSE_LABEL, INCOME_LABEL, isOwedBill, METHOD_LABEL, PAYOUT_KIND_LABEL, type ExpenseLike, type IncomeLike, type MoneyTo, type PayoutLike } from "./money";
 import { bearerOf, MEALS_PCT, TAX_LINES, taxLineOf } from "./taxes";
+import { date } from "./format";
 
 export type MoneySheetWhose = "mine" | "band";
 /** How a column is typed in the sheet's table. `link` is a text column whose cells are =HYPERLINK(url, "open"). */
@@ -57,7 +58,7 @@ const live = <T extends { deletedAt?: unknown }>(xs: readonly T[]) => xs.filter(
 const dollars = (cents: number) => Math.round(cents) / 100;
 const yearOf = (d: string) => Number(d.slice(0, 4));
 const monthOf = (d: string) => MONTHS[Number(d.slice(5, 7)) - 1] ?? "";
-const shortDate = (d: string) => new Date(d + "T00:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" });
+const shortDate = (d: string) => date(d);
 const isSelf = (to: MoneyTo, uid: string | undefined, musicianUserId?: (id: string) => string | undefined) =>
   !!uid && (to.userId === uid || (!!to.musicianId && musicianUserId?.(to.musicianId) === uid));
 

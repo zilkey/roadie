@@ -15,6 +15,8 @@ import { signup, SignupBody } from "@/server/fans";
 import { USAGE } from "@/server/usage";
 import { signKit } from "@/server/kit/webhook";
 import { POST as webhook } from "@/app/api/kit-webhooks/[artistId]/route";
+import { sweepAllPending, sweepPending } from "@/server/kit/unsubscribe";
+import { undoRun } from "@/server/undo";
 import { isEligible } from "@/server/assistant/policy";
 import { resetEmulators, makeUser, makeArtist, TEST_ARTIST } from "./helpers";
 
@@ -132,13 +134,17 @@ test("someone Kit has as unsubscribed, bounced or complained isn't reported as s
     const f = await fan();
     assert.equal(f.kit.state, state);
     assert.match(f.kit.error, why);
-    const row = (await cmd("fans.list", {})).fans[0];
-    assert.equal(row.kitWaiting, true, "the Fans page counts it and says why");
+    // Left out of the list and the export, kept under Unsubscribed.
+    assert.equal((await cmd("fans.list", {})).count, 0);
+    const row = (await cmd("fans.list", { status: "unsubscribed" })).fans[0];
+    assert.equal(row.kitWaiting, false, "an unsubscribed fan is never offered to Kit again");
+    assert.equal(row.subscription.status, state === "cancelled" ? "unsubscribed" : state);
+    assert.equal(row.subscription.by, state === "cancelled" ? "fan" : null);
     assert.equal((await cmd("fans.forExport", {})).total, 0, "Kit has the address: it isn't exported back to it");
   }
-  // they resubscribe in Kit: the next Send to Kit again finds them active and clears the note
+  // they resubscribe in Kit: its webhook says active, and the note is gone
   await tell("__state", { email: "a@example.com", state: "active" });
-  assert.deepEqual(await cmd("fans.retryKit", {}), { sent: 1, failed: 0, left: 0 });
+  await deliver("subscriber.activated", "a@example.com");
   assert.deepEqual([(await fan()).kit.state, (await fan()).kit.error], ["active", undefined]);
 });
 
@@ -211,31 +217,182 @@ test("Forms says whether Kit's updates are getting through, not just that they w
   assert.equal((await cmd("site.forms", {})).kit.refusing, false);
 });
 
-test("removing a fan unsubscribes them in Kit, or says that Kit still has the address", async () => {
+/** The scheduler's minute, after the Undo window. */
+const later = () => sweepPending(TEST_ARTIST, new Date(Date.now() + 60_000));
+const kitState = async (email: string) => (await kit()).subscribers.find((x: any) => x.email_address === email)?.state;
+const formsOf = async (email: string) => (await kit()).subscribers.find((x: any) => x.email_address === email).forms.length;
+
+test("unsubscribing a fan marks them at once and tells Kit after the Undo window, or says that Kit still has the address", async () => {
   await cmd("site.kit.connect", { apiKey: KEY });
   await subscribe(TEST_ARTIST, { email: "a@example.com" }, visitor);
   await tell("__state", { email: "a@example.com", state: "active" });
-  const gone = await cmd("fans.remove", { id: (await fan()).id });
-  assert.deepEqual([gone.removed, gone.kit], [true, "unsubscribed"]);
-  assert.equal((await kit()).subscribers[0].state, "cancelled");
-  assert.equal((await db.list(ctx, "fans")).length, 0);
+  const gone = await cmd("fans.unsubscribe", { id: (await fan()).id });
+  assert.deepEqual([gone.unsubscribed, gone.kit], [true, "queued"]);
+  // Roadie reads it at once; Kit hasn't been told, and a sweep inside the window leaves it alone.
+  assert.equal((await cmd("fans.list", {})).count, 0);
+  assert.deepEqual((await cmd("fans.list", { status: "unsubscribed" })).fans.map((f: any) => [f.subscription.status, f.subscription.by, f.subscription.byName]), [["unsubscribed", "roadie", "Ingrid"]]);
+  assert.equal(await kitState("a@example.com"), "active");
+  assert.deepEqual(await sweepPending(TEST_ARTIST), { done: 0, failed: 0 });
+  assert.equal(await kitState("a@example.com"), "active");
+  // After the window the sweep unsubscribes in Kit, once; a second sweep does nothing.
+  assert.deepEqual(await later(), { done: 1, failed: 0 });
+  assert.equal(await kitState("a@example.com"), "cancelled");
+  assert.deepEqual(await later(), { done: 0, failed: 0 });
+  assert.ok(!(await fan()).deletedAt);
+  assert.equal((await fan()).kit.by, "roadie");
 
+  // Not in Kit: settled with nothing to tell.
   await tell("__fail", { path: "/v4/subscribers", status: 500 });
   assert.equal((await cmd("fans.add", { email: "paper@example.com" })).kit, "failed");
   await tell("__fail", {});
-  assert.equal((await cmd("fans.remove", { id: (await fan()).id })).kit, "not_in_kit");
+  const paper = (await db.list(ctx, "fans")).find((f: any) => f.email === "paper@example.com") as any;
+  assert.equal((await cmd("fans.unsubscribe", { id: paper.id })).kit, "queued");
+  assert.deepEqual(await later(), { done: 1, failed: 0 });
 
+  // Kit down: stays queued, Roadie says Kit still has them, and the next minute tries again.
   await subscribe(TEST_ARTIST, { email: "b@example.com" }, visitor);
+  const b = (await db.list(ctx, "fans")).find((f: any) => f.email === "b@example.com") as any;
+  await cmd("fans.unsubscribe", { id: b.id });
   await tell("__fail", { path: "/v4/subscribers", status: 500 });
-  const kept = await cmd("fans.remove", { id: (await fan()).id });
-  assert.deepEqual([kept.removed, kept.kit], [true, "still_subscribed"]);
-  assert.match(kept.kitNote, /Kit still has b@example\.com/);
+  assert.deepEqual(await later(), { done: 0, failed: 1 });
+  const stuck = (await cmd("fans.list", { status: "unsubscribed" })).fans.find((f: any) => f.email === "b@example.com");
+  assert.match(stuck.kit.error, /Kit still has b@example\.com/);
+  assert.equal((await stored()).pending.length, 1);
   await tell("__fail", {});
-  assert.equal((await kit()).subscribers.find((x: any) => x.email_address === "b@example.com").state, "inactive");
+  assert.deepEqual(await later(), { done: 1, failed: 0 });
+  assert.equal(await kitState("b@example.com"), "cancelled");
+  assert.equal((await stored()).pending.length, 0);
+  assert.equal((await db.get(ctx, "fans", b.id) as any).kit.error, undefined);
+
+  // The scheduler's sweep covers every band with something waiting.
+  await subscribe(TEST_ARTIST, { email: "d@example.com" }, visitor);
+  await cmd("fans.unsubscribe", { id: ((await db.list(ctx, "fans")).find((f: any) => f.email === "d@example.com") as any).id });
+  assert.deepEqual(await sweepAllPending(new Date(Date.now() + 60_000)), { bands: 1, done: 1, failed: 0 });
+  assert.deepEqual(await sweepAllPending(new Date(Date.now() + 60_000)), { bands: 0, done: 0, failed: 0 });
 
   await cmd("site.kit.disconnect", {});
   await subscribe(TEST_ARTIST, { email: "c@example.com" }, visitor);
-  assert.equal((await cmd("fans.remove", { id: (await fan()).id })).kit, "not_connected");
+  const c = (await db.list(ctx, "fans")).find((f: any) => f.email === "c@example.com") as any;
+  assert.equal((await cmd("fans.unsubscribe", { id: c.id })).kit, "not_connected");
+});
+
+test("Undo inside the window never reaches Kit; after Kit is told, putting them back needs the confirm email", async () => {
+  await cmd("site.kit.connect", { apiKey: KEY });
+  await subscribe(TEST_ARTIST, { email: "a@example.com" }, visitor);
+  await tell("__state", { email: "a@example.com", state: "active" });
+  const id = (await fan()).id;
+  const forms = await formsOf("a@example.com");
+  await cmd("fans.unsubscribe", { id });
+  const back = await cmd("fans.resubscribe", { id });
+  assert.deepEqual([back.resubscribed, back.kit], [true, "not_told"]);
+  assert.equal((await cmd("fans.list", {})).count, 1);
+  assert.equal(await kitState("a@example.com"), "active");
+  assert.equal(await formsOf("a@example.com"), forms, "Kit was never asked to email them");
+  assert.deepEqual(await later(), { done: 0, failed: 0 });
+  assert.equal(await kitState("a@example.com"), "active");
+  assert.equal((await stored()).pending.length, 0);
+
+  // Once Kit has been told, resubscribing is the confirm email path, and asks first.
+  await cmd("fans.unsubscribe", { id });
+  await later();
+  assert.equal(await kitState("a@example.com"), "cancelled");
+  await assert.rejects(cmd("fans.resubscribe", { id }), /link to confirm/);
+  assert.equal(await kitState("a@example.com"), "cancelled");
+  assert.equal(await formsOf("a@example.com"), forms);
+  const ok = await cmd("fans.resubscribe", { id, confirmEmail: true });
+  assert.deepEqual([ok.resubscribed, ok.kit], [true, "confirm_sent"]);
+  assert.match(ok.kitNote, /link to confirm/);
+  assert.equal(await kitState("a@example.com"), "inactive");
+  assert.equal((await fan()).unsubscribed, undefined);
+
+  // Undo from Settings › Activity after Kit was told: the mark goes, but Kit still has them, so they stay unsubscribed
+  // and the way back is the confirm email, not silence.
+  await tell("__state", { email: "a@example.com", state: "active" });
+  const run1 = { ...ctx, runId: newRunId() };
+  await cmd("fans.unsubscribe", { id }, run1);
+  await later();
+  const report = await undoRun(ctx, run1.runId);
+  assert.equal(report.reverted.length, 1);
+  assert.equal((await fan()).unsubscribed, undefined);
+  const row = (await cmd("fans.list", { status: "unsubscribed" })).fans[0];
+  assert.deepEqual([row.subscription.status, row.subscription.by], ["unsubscribed", "roadie"]);
+  await assert.rejects(cmd("fans.resubscribe", { id }), /link to confirm/);
+  assert.equal((await cmd("fans.resubscribe", { id, confirmEmail: true })).kit, "confirm_sent");
+});
+
+test("resubscribe: Kit's answers, never for someone who left themselves without a confirm, never for bounced or spam", async () => {
+  await cmd("site.kit.connect", { apiKey: KEY });
+  await subscribe(TEST_ARTIST, { email: "a@example.com" }, visitor);
+  await tell("__state", { email: "a@example.com", state: "active" });
+  const id = (await fan()).id;
+  const leave = async () => { await cmd("fans.unsubscribe", { id }); await later(); };
+  // A single opt-in form puts them straight back as active.
+  await leave();
+  await tell("__reactivate", { mode: "active" });
+  assert.equal((await cmd("fans.resubscribe", { id, confirmEmail: true })).kit, "active");
+  assert.equal(await kitState("a@example.com"), "active");
+  // Kit that won't take them back leaves them unsubscribed, and says so.
+  await leave();
+  await tell("__reactivate", { mode: "never" });
+  const no = await cmd("fans.resubscribe", { id, confirmEmail: true });
+  assert.deepEqual([no.resubscribed, no.kit], [false, "not_reactivated"]);
+  assert.match(no.kitNote, /Resubscribe them in Kit/);
+  assert.equal((await cmd("fans.list", { status: "unsubscribed" })).count, 1);
+  await tell("__reactivate", { mode: "inactive" });
+  await cmd("fans.resubscribe", { id, confirmEmail: true });
+
+  // Someone who unsubscribed themselves (Kit's webhook, no Roadie mark): only through a confirm email the admin agreed to.
+  await tell("__state", { email: "a@example.com", state: "cancelled" });
+  await deliver("subscriber.unsubscribed", "a@example.com");
+  let self = (await cmd("fans.list", { status: "unsubscribed" })).fans[0];
+  assert.deepEqual([self.subscription.status, self.subscription.by], ["unsubscribed", "fan"]);
+  assert.equal((await cmd("fans.counts", {})).total, 0);
+  await assert.rejects(cmd("fans.resubscribe", { id }), /unsubscribed themselves/);
+  assert.equal(await kitState("a@example.com"), "cancelled");
+  assert.equal((await cmd("fans.resubscribe", { id, confirmEmail: true })).kit, "confirm_sent");
+  assert.equal(await kitState("a@example.com"), "inactive");
+  // Their click on the link comes back as an activation.
+  await deliver("subscriber.activated", "a@example.com");
+  assert.equal((await cmd("fans.list", {})).fans[0].subscription.status, "subscribed");
+
+  // Bounced and marked as spam: never.
+  await deliver("subscriber.bounced", "a@example.com", { created: "2999-01-01T00:00:00Z" });
+  await assert.rejects(cmd("fans.resubscribe", { id, confirmEmail: true }), /bounced/);
+  await deliver("subscriber.complained", "a@example.com", { created: "2999-02-01T00:00:00Z" });
+  await assert.rejects(cmd("fans.resubscribe", { id, confirmEmail: true }), /spam/);
+  await assert.rejects(cmd("fans.unsubscribe", { id }), /already/);
+  self = (await cmd("fans.list", { status: "unsubscribed" })).fans[0];
+  assert.equal(self.subscription.status, "complained");
+});
+
+test("Kit's list: unsubscribing reads as unsubscribed at once and tells Kit later; Undo inside the window never reaches Kit", async () => {
+  await cmd("site.kit.connect", { apiKey: KEY });
+  await tell("__subscribers", { subscribers: [{ email: "kitonly@example.com", state: "cancelled" }, { email: "live@example.com", state: "active" }] });
+  await subscribe(TEST_ARTIST, { email: "a@example.com" }, visitor);
+  await tell("__state", { email: "a@example.com", state: "active" });
+  const idOf = async (email: string) => (await kit()).subscribers.find((x: any) => x.email_address === email).id;
+  const forms = await formsOf("a@example.com");
+  await cmd("emailList.unsubscribe", { id: await idOf("a@example.com") });
+  assert.equal((await fan()).unsubscribed.by, ctx.uid);
+  assert.equal(await kitState("a@example.com"), "active", "Kit isn't told yet");
+  let list = await cmd("emailList.get", {});
+  const mine = list.people.find((p: any) => p.email === "a@example.com");
+  assert.deepEqual([mine.state, mine.unsubscribedBy.name], ["cancelled", "Ingrid"]);
+  assert.equal(list.people.find((p: any) => p.email === "kitonly@example.com").unsubscribedBy, undefined);
+  // Undo inside the window: nothing reaches Kit, nobody is emailed.
+  const r = await cmd("emailList.resubscribe", { id: await idOf("a@example.com") });
+  assert.deepEqual([r.resubscribed, r.kit], [true, "not_told"]);
+  assert.equal((await fan()).unsubscribed, undefined);
+  assert.equal(await formsOf("a@example.com"), forms);
+  assert.equal((await cmd("emailList.get", {})).people.find((p: any) => p.email === "a@example.com").state, "active");
+  // Left alone, loading the list after the window tells Kit; then putting them back needs the confirm email.
+  await cmd("emailList.unsubscribe", { id: await idOf("live@example.com") });
+  await later();
+  assert.equal(await kitState("live@example.com"), "cancelled");
+  await assert.rejects(cmd("emailList.resubscribe", { id: await idOf("live@example.com") }), /link to confirm/);
+  await assert.rejects(cmd("emailList.resubscribe", { id: await idOf("kitonly@example.com") }), /link to confirm/);
+  assert.equal((await cmd("emailList.resubscribe", { id: await idOf("kitonly@example.com"), confirmEmail: true })).kit, "confirm_sent");
+  assert.equal(await kitState("kitonly@example.com"), "inactive");
 });
 
 test("Kit failing keeps the fan, in the export, and a retry sends it", async () => {
@@ -374,6 +531,7 @@ test("Email list: adding subscribes at once; someone Kit already has is left alo
   const again = await cmd("emailList.add", { email: "new@example.com", firstName: "Other", fields: { zip: "11111" } });
   assert.deepEqual([again.added, again.person.firstName, again.person.fields.zip], [false, "Nia", "80301"]);
   await cmd("emailList.unsubscribe", { id: r.person.id });
+  await later();
   const back = await cmd("emailList.add", { email: "new@example.com" });
   assert.deepEqual([back.added, back.person.state], [false, "cancelled"]);
   assert.equal((await people())["new@example.com"].state, "cancelled");

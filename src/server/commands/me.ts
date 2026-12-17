@@ -8,6 +8,7 @@ import { geoPoint, fuelGrade, type DrivingSettings } from "@/schema";
 import { defineCommand } from "./types";
 import { orsClient, type OrsPlace } from "../integrations";
 import { updateDriving } from "../driving";
+import { addressKey, pickerPlaces } from "@/lib/places";
 import { db } from "../db";
 import { AppError } from "../errors";
 import type { Membership } from "@/schema";
@@ -50,11 +51,18 @@ export const peopleUpdateDriving = defineCommand({
   },
 });
 
+/** Home addresses of this band's people, as comparable keys. They never show up in place pickers (a bandmate's home is not a place anyone searches for). */
+async function bandHomeKeys(ctx: Parameters<typeof db.list>[0] & { artistId: string }) {
+  const users = await db.list(ctx, "users", (q) => q.where("artistIds", "array-contains", ctx.artistId));
+  return new Set(users.map((u) => (u.driving as DrivingSettings | undefined)?.home?.address).filter((x): x is string => !!x).map(addressKey));
+}
+
 export const geoAutocomplete = defineCommand({
   name: "geo.autocomplete", roles: ["admin", "member", "mcp"],
   description: "Address and place typeahead (OpenRouteService through the server; the key never reaches the client). " +
-    "Returns suggestions with name, address, lat and lng — what rehearsal locations, home addresses and typed gas trips are saved as. The UI debounces calls at 300 ms.",
-  input: z.strictObject({ q: z.string().trim().min(3) }),
+    "Returns suggestions with name, address, lat and lng — what rehearsal locations, home addresses and typed gas trips are saved as. The UI debounces calls at 300 ms. " +
+    "A bandmate's home address is never suggested (allowHomes is only for the home-address fields); a bare address is left out when a named place has it.",
+  input: z.strictObject({ q: z.string().trim().min(3), allowHomes: z.boolean().optional() }),
   async run(ctx, i): Promise<{ suggestions: OrsPlace[] }> {
     // Every keystroke batch is a paid call (no cache): past the day's limit, 429 limit_reached.
     await spend(ctx, "maps");
@@ -62,7 +70,7 @@ export const geoAutocomplete = defineCommand({
     // gas form falls back to a typed amount.
     try {
       const suggestions = await orsClient().autocomplete(i.q);
-      return { suggestions: suggestions.slice(0, 8) };
+      return { suggestions: pickerPlaces(suggestions, i.allowHomes ? new Set() : await bandHomeKeys(ctx), i.allowHomes).slice(0, 8) };
     } catch {
       return { suggestions: [] };
     }

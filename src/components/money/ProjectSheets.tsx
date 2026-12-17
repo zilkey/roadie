@@ -9,9 +9,11 @@ import { nextSort, readSort, sortRows, writeSort, type SheetSort, type SortValue
 import { parseCellDate } from "@/lib/sheet/dates";
 import { Sheet, type CellState, type GridColumn, type SheetItem } from "@/components/sheet/Sheet";
 import type { EditValue } from "@/components/sheet/CellEditor";
-import { UPDATE_COMMAND, statusClass, type LedgerLine } from "./Project";
+import { EmptyState, StatusBadge } from "@/components/ui";
+import { LineBadge, UPDATE_COMMAND, type LedgerLine } from "./Project";
 import type { MoneyDefaults } from "./modals";
 import type { Expense, Income, Payout } from "@/schema";
+import { date } from "@/lib/format";
 
 /**
  * A project's Money in and Money out as spreadsheets (the desktop view; phones get the cards). The grid is
@@ -34,7 +36,7 @@ type Col<R> = GridColumn<R> & {
   anyLine?: boolean;
 };
 
-const fmtDate = (d: string | undefined) => (d ? new Date(d + "T00:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "");
+const fmtDate = (d: string | undefined) => date(d, { year: true });
 const opts = (m: Record<string, string>) => Object.entries(m) as [string, string][];
 const str = (v: EditValue) => (typeof v === "string" ? v.trim() : "");
 const money = (cents: number, sign: 1 | -1) => <span className={`num ${sign > 0 ? "in" : "out"}`}>{sign > 0 ? "" : "−"}{formatCents(cents)}</span>;
@@ -53,7 +55,7 @@ const showCol = <R extends Row>(p: Common): Col<R> => ({
   sort: (r) => (r.line.showId ? p.showOf(r.line.showId)?.date ?? "" : ""),
   link: (r) => (r.line.showId ? { href: `/shows/${r.line.showId}` } : null),
 });
-const fmtShort = (d: string) => (d ? new Date(d + "T00:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "2-digit" }) : "");
+const fmtShort = (d: string) => date(d, { year: "2-digit" });
 const notesOf = (x: Income | Expense | Payout) => ("notes" in x ? x.notes ?? "" : "");
 
 interface Common {
@@ -82,7 +84,7 @@ export function MoneyInSheet(p: Common & { rows: readonly InRow[] }) {
     showCol<InRow>(p),
     { key: "category", label: "Category", width: 120, clearable: false, text: (r) => INCOME_LABEL[r.x.category] ?? r.x.category, edit: { kind: "pick", options: opts(INCOME_LABEL), value: (r) => r.x.category }, save: (_r, v) => (str(v) ? { category: v } : null) },
     amountCol<InRow>(),
-    { key: "status", label: "Status", width: 110, clearable: false, text: (r) => r.line.status, render: (r) => <span className={statusClass(r.line.status)}>{r.line.status}</span>, sort: (r) => (r.x.receivedAt ? 1 : 0),
+    { key: "status", label: "Status", width: 110, clearable: false, text: (r) => r.line.status, render: (r) => <LineBadge status={r.line.status} />, sort: (r) => (r.x.receivedAt ? 1 : 0),
       edit: { kind: "pick", options: [["received", "Received"], ["owed", "Owed to us"]], value: (r) => (r.x.receivedAt ? "received" : "owed") },
       run: (r, v) => (v === "received" ? { cmd: "income.setReceived", input: { id: r.x.id, receivedAt: p.today }, label: "Received" } : v === "owed" ? { cmd: "income.update", input: { id: r.x.id, patch: { receivedAt: null } }, label: "Owed to us" } : null) },
     { key: "received", label: "Received", width: 112, text: (r) => fmtDate(r.x.receivedAt), sort: (r) => r.x.receivedAt, edit: { kind: "date", value: (r) => r.x.receivedAt ?? "" }, save: (_r, v) => ({ receivedAt: typeof v === "string" && v ? v : null }) },
@@ -111,11 +113,11 @@ export function MoneyOutSheet(p: Common & { rows: readonly OutRow[] }) {
         render: (r) => { const o = owing(r); return o ? <span className="owe-cell"><span>{o.who}</span><b>{formatCents(o.amount)}</b></span> : ""; } },
       amountCol<OutRow>(),
       { key: "status", label: "Status", width: 110, text: (r) => r.line.status, sort: (r) => (r.line.markPaid ? 0 : 1),
-        render: (r) => <span className={statusClass(r.line.status)}>{r.line.status}{r.line.markPaid && !p.closed ? " ›" : ""}</span>,
+        render: (r) => <LineBadge status={r.line.status} more={!!r.line.markPaid && !p.closed} />,
         link: (r) => { const t = r.line.markPaid; return t && !p.closed ? { onOpen: () => p.onMarkPaid(t) } : null; } },
       { key: "back", label: "Paid back", width: 190, anyLine: true, clearable: false, sort: (r) => (isExp(r) ? backState(r.x) ?? "" : ""),
         text: (r) => (isExp(r) ? paidBack(r.x, p.personName) : ""),
-        render: (r) => { if (!isExp(r)) return ""; const st = backState(r.x); return st === "owed" ? <span className="chip a">Owed back</span> : paidBack(r.x, p.personName); },
+        render: (r) => { if (!isExp(r)) return ""; const st = backState(r.x); return st === "owed" ? <StatusBadge status="owed" label="Owed back" /> : paidBack(r.x, p.personName); },
         edit: { kind: "pick", options: [["owed", "Owed back"], ["paid", "Paid back"], ["no", "Not paid back"]], value: (r) => (isExp(r) ? backState(r.x) ?? "" : "") },
         readOnly: (r) => !isExp(r) || !backState(r.x),
         run: (r, v) => {
@@ -249,7 +251,7 @@ function LedgerSheet<R extends Row>(p: Common & { label: string; testid: string;
         {p.owe && (oweTotal > 0 || onlyOwe) && <button type="button" className={`chip lg ${onlyOwe ? "a" : "y"}`} aria-pressed={onlyOwe} onClick={() => { setOnlyOwe(!onlyOwe); setSettleKey((n) => n + 1); }} data-testid="only-owe">
           We owe {formatCents(oweTotal)}{onlyOwe ? " · showing only these ×" : " · show only these"}
         </button>}
-        <span className="ml-auto font-mono" data-testid={`${p.testid}-total`}>
+        <span className="ml-auto tabular-nums" data-testid={`${p.testid}-total`}>
           {picked.length > 1 && <span className="s">{picked.length} picked: {formatCents(pickedTotal)} · </span>}
           Total <b>{sign > 0 ? "" : "−"}{formatCents(total)}</b>
         </span>
@@ -258,7 +260,7 @@ function LedgerSheet<R extends Row>(p: Common & { label: string; testid: string;
         sort={sort} onSort={(key) => setSort(nextSort(sort, key))} picked={picked} onPicked={setPicked}
         cellState={(id, col) => cells.get(k(id, col))?.status} cellNote={cellNote} onCommit={commit} onRetry={(r, key) => retry.current.get(k(r.id, key))?.()} onUndo={() => void undo()}
         onNavigate={navigate} settleKey={settleKey} parseDate={(t) => parseCellDate(t, { zone })} today={today}
-        empty={<div className="empty"><span>{onlyOwe ? "We don't owe anything here." : p.label === "Money in" ? "Nothing has come in yet." : "Nothing has gone out yet."}</span></div>} />
+        empty={onlyOwe ? <EmptyState compact testid="money-sheet-empty" title="We don't owe anything here." /> : <EmptyState testid="money-sheet-empty" title={p.label === "Money in" ? "Nothing has come in yet." : "Nothing has gone out yet."} />} />
     </div>
   );
 }

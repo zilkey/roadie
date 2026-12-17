@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { A, openTab } from "./env";
 import { day } from "./dates";
+import { newShow } from "./create";
 import { settledBox } from "./settle";
 import { pngWithText } from "../fixtures/png-text";
 
@@ -81,20 +82,20 @@ test("admin: drag or arrow-key the panel's edge; the width is saved, clamped to 
   await page.reload();
   await expect(panel).toHaveAttribute("data-width", "640");
 
-  // A smaller window shows it at half the window.
-  await page.setViewportSize({ width: 1000, height: 800 });
-  await expect(panel).toHaveAttribute("data-width", "500");
-  await expect(handle).toHaveAttribute("aria-valuemax", "500");
+  // A smaller window shows it at half the window (under 1040px Roadie is an overlay instead, so stay above that).
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await expect(panel).toHaveAttribute("data-width", "550");
+  await expect(handle).toHaveAttribute("aria-valuemax", "550");
 
   // Drag under 280px: it snaps to the rail; Expand brings back the last width.
   const g = await settledBox(handle);
   await page.mouse.move(g.x + g.width / 2, g.y + 200);
   await page.mouse.down();
-  await page.mouse.move(1000 - 200, g.y + 200, { steps: 6 });
+  await page.mouse.move(1100 - 200, g.y + 200, { steps: 6 });
   await page.mouse.up();
   await expect(panel).toHaveAttribute("data-width", "narrow");
   await page.getByTestId("roadie-expand").click();
-  await expect(panel).toHaveAttribute("data-width", "500");
+  await expect(panel).toHaveAttribute("data-width", "550");
 
   // Leave the width at the default (360) for the specs after this one.
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -128,14 +129,7 @@ test("'add $50 gas': read-back line, the expense appears on Money live, Undo rem
 test("'cancel the show': confirm card, Cancel leaves it, Yes cancels it", async ({ page }) => {
   await signInAs(page, "nora");
   // a show of its own, so the seeded ones stay as they are
-  await page.goto(A("/shows/new"));
-  await page.getByTestId("show-venue").selectOption({ label: "Swallow Hill Music · Denver" });
-  await page.getByTestId("show-date").fill(day(300));
-  await page.getByTestId("show-loadIn").fill("17:00");
-  await page.getByTestId("show-set").fill("20:00");
-  await page.getByTestId("billed-as").selectOption("full-band");
-  await page.getByTestId("show-save").click();
-  await expect(page.getByTestId("show-page")).toBeVisible();
+  await newShow(page, { date: day(300), venue: "Swallow Hill Music · Denver" });
   const status = page.getByTestId("show-status");
   await expect(status).not.toHaveText("Canceled");
 
@@ -162,13 +156,7 @@ test("'cancel the show': confirm card, Cancel leaves it, Yes cancels it", async 
 test("Yes on a card further up doesn't scroll the chat to the bottom", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 600 });
   await signInAs(page, "nora");
-  await page.goto(A("/shows/new"));
-  await page.getByTestId("show-venue").selectOption({ label: "Swallow Hill Music · Denver" });
-  await page.getByTestId("show-date").fill(day(301));
-  await page.getByTestId("show-set").fill("20:00");
-  await page.getByTestId("billed-as").selectOption("full-band");
-  await page.getByTestId("show-save").click();
-  await expect(page.getByTestId("show-page")).toBeVisible();
+  await newShow(page, { date: day(301), venue: "Swallow Hill Music · Denver" });
 
   await page.getByTestId("roadie-new").click();
   await ask(page, "cancel the show");

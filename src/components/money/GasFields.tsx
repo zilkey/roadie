@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { useProfile } from "@/lib/auth";
-import { ErrorBox, useCommand } from "@/components/ui";
+import { ErrorBox, useCommand, NativeSelect, TextInput } from "@/components/ui";
 import { AddressAutocomplete, type Place } from "@/components/AddressAutocomplete";
 import { runCommand } from "@/lib/commands";
 import { useDoc, type Row } from "@/lib/firestore-hooks";
@@ -22,7 +22,7 @@ interface Estimate {
   priceMilli?: number; priceArea?: string; priceWeek?: string; seriesId?: string; source?: string; estimateCents?: number;
 }
 const placeLabel = (p?: { name?: string; address?: string }) => [p?.name, p?.address].filter(Boolean).join(", ");
-const warnBox = "grid gap-2 rounded-xl p-4";
+const warnBox = "grid gap-2 rounded-card p-4";
 const warnStyle = { background: "var(--unfinished)", color: "var(--unfinished-text)" } as const;
 const firstName = (n: string) => n.split(" ")[0] || n;
 
@@ -171,10 +171,10 @@ export function GasFields({ g, testid, you, hideDriver, hideSetRehearsal }: {
     <>
       {!hideDriver && <label className="grid gap-1">
         <span className="lbl">Who drove</span>
-        <select className="select" value={g.driverId} onChange={(e) => g.setDriver(e.target.value)} data-testid={`${testid}-driver`}>
+        <NativeSelect value={g.driverId} onChange={(e) => g.setDriver(e.target.value)} data-testid={`${testid}-driver`}>
           <option value="">Pick a bandmate</option>
           {g.drivers.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-        </select>
+        </NativeSelect>
       </label>}
       {g.driverId && (g.fromTyped ? (
         <div className="grid gap-1">
@@ -211,19 +211,19 @@ export function GasFields({ g, testid, you, hideDriver, hideSetRehearsal }: {
         </div>
       )}
       <button type="button" role="switch" aria-checked={g.roundTrip} onClick={() => g.setRoundTrip(!g.roundTrip)} data-testid={`${testid}-roundtrip`}
-        className="flex min-h-11 cursor-pointer items-center justify-between gap-3 border-0 bg-transparent p-0 text-left" style={{ font: "inherit", color: "var(--ink)" }}>
+        className="flex min-h-control cursor-pointer items-center justify-between gap-3 border-0 bg-transparent p-0 text-left" style={{ font: "inherit", color: "var(--ink)" }}>
         <span>Round trip <span className="s">doubles the distance</span></span>
-        <span aria-hidden className="inline-flex items-center rounded-full p-[3px]" style={{ width: 44, height: 26, background: g.roundTrip ? "var(--accent)" : "var(--input-border)", justifyContent: g.roundTrip ? "flex-end" : "flex-start" }}>
+        <span aria-hidden className="inline-flex items-center rounded-full p-1" style={{ width: 44, height: 26, background: g.roundTrip ? "var(--accent)" : "var(--input-border)", justifyContent: g.roundTrip ? "flex-end" : "flex-start" }}>
           <span className="block rounded-full" style={{ width: 20, height: 20, background: "#fff" }} />
         </span>
       </button>
       {g.driverId && g.cars.length > 1 && (
         <label className={g.missing.includes("car") ? warnBox : "grid gap-1"} style={g.missing.includes("car") ? warnStyle : undefined}>
           <span className="lbl" style={g.missing.includes("car") ? { color: "inherit" } : undefined}>{you ? "Which car did you drive?" : `Which car did ${who} drive?`}</span>
-          <select className="select" value={g.carId} onChange={(e) => g.setCarId(e.target.value)} data-testid={`${testid}-car`}>
+          <NativeSelect value={g.carId} onChange={(e) => g.setCarId(e.target.value)} data-testid={`${testid}-car`}>
             <option value="">Pick a car</option>
             {g.cars.map((c) => <option key={c.id} value={c.id}>{c.name}{c.mpg !== undefined ? ` · ${c.mpg} MPG` : ""}</option>)}
-          </select>
+          </NativeSelect>
         </label>
       )}
       {g.driverId && g.showMpgBox && !g.missing.includes("car") && (
@@ -231,7 +231,7 @@ export function GasFields({ g, testid, you, hideDriver, hideSetRehearsal }: {
           {g.missing.includes("mpg") && <b>We need {poss} MPG to estimate this</b>}
           <label className="grid gap-1"><span className="lbl" style={{ color: "inherit" }}>Miles per gallon</span>
             <div className="flex flex-wrap items-center gap-2">
-              <input className="input" style={{ width: 120 }} inputMode="decimal" placeholder="e.g. 28" value={g.mpgText} onChange={(e) => g.setMpgText(e.target.value)} data-testid={`${testid}-mpg`} />
+              <TextInput measure="s" inputMode="decimal" placeholder="e.g. 28" value={g.mpgText} onChange={(e) => g.setMpgText(e.target.value)} data-testid={`${testid}-mpg`} />
               <a href="https://www.fueleconomy.gov/feg/findacar.shtml" target="_blank" rel="noreferrer">Look up the car's MPG</a>
             </div></label>
           <label className="flex items-center gap-2"><input type="checkbox" checked={g.saveMpg} onChange={(e) => g.setSaveMpg(e.target.checked)} data-testid={`${testid}-save-mpg`} /><span>{g.usedCar?.name ? `Save as the ${g.usedCar.name}'s MPG` : you ? "Save as my MPG" : `Save as ${poss} MPG`}</span></label>

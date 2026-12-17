@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { ErrorBox, useCommand } from "@/components/ui";
+import { ErrorBox, useCommand, TextInput } from "@/components/ui";
 import { runCommand } from "@/lib/commands";
 import type { MoneySheetStatus } from "@/components/money/SendToSheet";
 
@@ -52,12 +52,12 @@ export function MoneySheetCard() {
         <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); if (link.trim()) void save({ sheet: link.trim() }, "Money sheet saved. Press Send to sheet on Money to fill it."); }} data-testid="money-sheet-form">
           <label htmlFor="money-sheet-q" className="lbl">Paste the Google Sheet&apos;s link</label>
           <div className="flex gap-2">
-            <input id="money-sheet-q" className="input" value={link} autoFocus placeholder="https://docs.google.com/spreadsheets/d/…" onChange={(e) => { setLink(e.target.value); setError(null); }} data-testid="money-sheet-q" />
+            <TextInput id="money-sheet-q"  value={link} autoFocus placeholder="https://docs.google.com/spreadsheets/d/…" onChange={(e) => { setLink(e.target.value); setError(null); }} data-testid="money-sheet-q" />
             <button className="btn ghost" disabled={busy || !link.trim()} data-testid="money-sheet-use">Use link</button>
           </div>
           <ErrorBox error={error} />
           <div className="card-foot"><div className="end">
-            <button type="button" className="btn text" onClick={() => { setOpen(false); setLink(""); setError(null); }} data-testid="money-sheet-cancel">Cancel</button>
+            <button type="button" className="btn quiet" onClick={() => { setOpen(false); setLink(""); setError(null); }} data-testid="money-sheet-cancel">Cancel</button>
           </div></div>
         </form>
       )}
@@ -69,7 +69,7 @@ export function MoneySheetCard() {
             ["mine", "Just mine", "Income that landed with me, expenses and pay I covered. The same rows as my Taxes page."],
             ["band", "The whole band's", "Everything on Money. The Received by and Paid by columns say whose it was."],
           ] as const).map(([v, name, what]) => (
-            <label key={v} className="flex min-h-11 cursor-pointer items-start gap-2.5 py-1">
+            <label key={v} className="flex min-h-control cursor-pointer items-start gap-3 py-1">
               <input type="radio" name="money-sheet-whose" className="mt-1 h-[18px] w-[18px]" checked={(picking ?? sheet.whose) === v} disabled={busy}
                 onChange={() => { setPicking(v); void save({ whose: v }, "Saved. The next Send to sheet uses it."); }} data-testid={`money-sheet-whose-${v}`} />
               <span><b>{name}</b><br /><span className="s">{what}</span></span>
@@ -82,7 +82,7 @@ export function MoneySheetCard() {
       {!open && <ErrorBox error={error} />}
       {sheet && !open && (
         <div className="card-foot"><div className="end">
-          <button type="button" className="btn text" disabled={busy} onClick={() => void clear()} data-testid="money-sheet-clear">Stop using it</button>
+          <button type="button" className="btn quiet" disabled={busy} onClick={() => void clear()} data-testid="money-sheet-clear">Stop using it</button>
         </div></div>
       )}
     </section>

@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { AdminOnly } from "@/components/Guard";
-import { ErrorBox, PageTitle, Select, useCommand } from "@/components/ui";
+import { ErrorBox, PageHeader, Select, StatusBadge, useCommand, TextArea, TextInput } from "@/components/ui";
 import { Icons } from "@/components/people/shared";
 import { SaveStatus } from "@/components/SaveStatus";
 import { useAutosave } from "@/lib/autosave";
@@ -11,6 +11,7 @@ import { artistPath } from "@/lib/routes";
 import { withScheme } from "@/lib/links";
 import { zoneOptions } from "@/lib/timezone";
 import { ARTIST_LINKS, DEFAULT_LIST_WORDING, SIGNAL_GROUP_PREFIX, artistSlug, normalizePaymentUrl, normalizeSignalGroupUrl, type Artist, type ArtistLinkKey } from "@/schema";
+import { Icon } from "@/components/ui/icons";
 
 type Links = Artist["links"];
 
@@ -47,27 +48,27 @@ function ArtistCard({ artist }: { artist: Artist }) {
     <section className={`card${editing ? " editing" : ""}`} data-testid="artist-card" aria-labelledby="artist-card-title">
       <div className="card-head">
         <h2 id="artist-card-title">Name and web address</h2>
-        {editing ? <span className="tag">Editing</span>
+        {editing ? <StatusBadge status="editing" tone="active" />
           : <button type="button" className="card-edit" onClick={open} data-testid="artist-edit">Edit</button>}
       </div>
       {editing ? (
         <form className="grid gap-4" onSubmit={save} data-testid="artist-form">
-          <div className="grid gap-1.5">
+          <div className="grid gap-2">
             <label htmlFor="artist-name" className="lbl">Artist name</label>
-            <input id="artist-name" className="input" value={name} onChange={(e) => { setName(e.target.value); setError(null); }} data-testid="artist-name" autoFocus />
+            <TextInput id="artist-name"  value={name} onChange={(e) => { setName(e.target.value); setError(null); }} data-testid="artist-name" autoFocus />
           </div>
-          <div className="grid gap-1.5">
+          <div className="grid gap-2">
             <label htmlFor="artist-slug" className="lbl">Web address</label>
             <div className="flex items-center gap-2">
               <span className="s">/artists/</span>
-              <input id="artist-slug" className="input !w-auto flex-1" value={slug} onChange={(e) => { setSlug(e.target.value.trim().toLowerCase()); setError(null); }}
+              <TextInput id="artist-slug" className="!w-auto flex-1" value={slug} onChange={(e) => { setSlug(e.target.value.trim().toLowerCase()); setError(null); }}
                 aria-invalid={!!hint} data-testid="artist-slug" spellCheck={false} autoCapitalize="none" />
             </div>
             {hint ? <span className="err" data-testid="artist-slug-hint">{hint}</span> : <span className="s">Lowercase letters, numbers and hyphens. Links with the old address stop working.</span>}
           </div>
           <ErrorBox error={error} />
           <div className="card-foot"><div className="end">
-            <button type="button" className="btn text" onClick={() => { setEditing(false); setError(null); }} data-testid="artist-cancel">Cancel</button>
+            <button type="button" className="btn quiet" onClick={() => { setEditing(false); setError(null); }} data-testid="artist-cancel">Cancel</button>
             <button className="btn acc" disabled={busy || !name.trim() || !check.success || !changed} data-testid="artist-save">Save</button>
           </div></div>
         </form>
@@ -96,12 +97,12 @@ function LinksCard({ links, onChange }: { links: Links; onChange: (next: Links) 
   }
   return (
     <section className="card" data-testid="links" aria-labelledby="links-title">
-      <div><h2 id="links-title" className="text-lg font-bold">Links</h2><p className="s">Where people can find the band online.</p></div>
+      <div><h2 id="links-title" className="text-lg font-extrabold">Links</h2><p className="s">Where people can find the band online.</p></div>
       {have.length === 0 ? <p className="s" data-testid="links-empty">No links yet.</p> : (
         <ul className="link-list">{have.map(([k, label]) => (
           <li key={k} data-testid={`link-${k}`}>
             <label htmlFor={`link-${k}-url`}>{label}</label>
-            <input id={`link-${k}-url`} className="input" type="url" value={links[k]} spellCheck={false} autoCapitalize="none" data-testid={`link-${k}-url`}
+            <TextInput id={`link-${k}-url`}  type="url" value={links[k]} spellCheck={false} autoCapitalize="none" data-testid={`link-${k}-url`}
               onChange={(e) => onChange({ ...links, [k]: e.target.value })}
               onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== links[k]) onChange({ ...links, [k]: withScheme(v) }); }} />
             <button type="button" className="icon-btn danger" aria-label={`Delete ${label} link`} data-testid={`link-${k}-delete`} onClick={() => onChange(without(k))}>{Icons.trash}</button>
@@ -111,7 +112,7 @@ function LinksCard({ links, onChange }: { links: Links; onChange: (next: Links) 
       {free.length > 0 && (
         <form className="link-add" onSubmit={add} noValidate data-testid="link-add">
           <Select<ArtistLinkKey> value={kind} options={free} onChange={setKind} placeholder="Add a link…" label="Platform" testid="link-add-kind" />
-          <input className="input" type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://" aria-label="URL" spellCheck={false} autoCapitalize="none" data-testid="link-add-url" />
+          <TextInput type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://" aria-label="URL" spellCheck={false} autoCapitalize="none" data-testid="link-add-url" />
           <button className="btn acc" disabled={!kind || !url.trim()} data-testid="link-add-save">Add</button>
         </form>
       )}
@@ -130,16 +131,16 @@ function GenresCard({ genres, onChange }: { genres: string[]; onChange: (next: s
   }
   return (
     <section className="card" data-testid="genres" aria-labelledby="genres-title">
-      <div><h2 id="genres-title" className="text-lg font-bold">Genres</h2><p className="s">What the band plays. Booking uses these to spot headliners who fit your sound.</p></div>
+      <div><h2 id="genres-title" className="text-lg font-extrabold">Genres</h2><p className="s">What the band plays. Booking uses these to spot headliners who fit your sound.</p></div>
       {genres.length === 0 ? <p className="s" data-testid="genres-empty">No genres yet.</p> : (
-        <div className="flex flex-wrap gap-1.5" data-testid="genres-list">
+        <div className="flex flex-wrap gap-2" data-testid="genres-list">
           {genres.map((g) => (
-            <span key={g} className="chip w lg" data-testid={`genre-${g}`}>{g}<button type="button" aria-label={`Remove ${g}`} onClick={() => onChange(genres.filter((x) => x !== g))} data-testid={`genre-remove-${g}`}>×</button></span>
+            <span key={g} className="chip w lg" data-testid={`genre-${g}`}>{g}<button type="button" aria-label={`Remove ${g}`} onClick={() => onChange(genres.filter((x) => x !== g))} data-testid={`genre-remove-${g}`}><Icon name="close" size={16} /></button></span>
           ))}
         </div>
       )}
-      <form className="link-add" onSubmit={add} noValidate data-testid="genre-add">
-        <input className="input" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="e.g. americana" aria-label="Add a genre" data-testid="genre-add-input" />
+      <form className="link-add one" onSubmit={add} noValidate data-testid="genre-add">
+        <TextInput value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="e.g. americana" aria-label="Add a genre" data-testid="genre-add-input" />
         <button className="btn acc" disabled={!draft.trim()} data-testid="genre-add-save">Add</button>
       </form>
     </section>
@@ -152,10 +153,10 @@ function BandChatCard({ url, onChange }: { url: string; onChange: (next: string)
   const bad = !!r && "error" in r;
   return (
     <section className="card" data-testid="band-chat" aria-labelledby="band-chat-title">
-      <div><h2 id="band-chat-title" className="text-lg font-bold">Band chat</h2><p className="s">Only band members can see this. Anyone with the link can join the group.</p></div>
+      <div><h2 id="band-chat-title" className="text-lg font-extrabold">Band chat</h2><p className="s">Only band members can see this. Anyone with the link can join the group.</p></div>
       <ul className="link-list"><li>
         <label htmlFor="signal-group-url">Signal group</label>
-        <input id="signal-group-url" className="input" type="text" inputMode="url" value={url} placeholder={`${SIGNAL_GROUP_PREFIX}…`} spellCheck={false} autoCapitalize="none"
+        <TextInput id="signal-group-url"  type="text" inputMode="url" value={url} placeholder={`${SIGNAL_GROUP_PREFIX}…`} spellCheck={false} autoCapitalize="none"
           aria-invalid={bad} data-testid="signal-group-url" onChange={(e) => onChange(e.target.value)} />
         {url && <button type="button" className="icon-btn danger" aria-label="Delete Signal group link" data-testid="signal-group-delete" onClick={() => onChange("")}>{Icons.trash}</button>}
       </li></ul>
@@ -174,19 +175,19 @@ function FansMerchCard({ features, payment, wording, onFeature, onPayment, onWor
   const bad = !!r && "error" in r;
   return (
     <section className="card" data-testid="fans-merch-card" aria-labelledby="fans-merch-title">
-      <div><h2 id="fans-merch-title" className="text-lg font-bold">Fans &amp; merch</h2><p className="s">Turn on the fan list and the merch table. Off hides their pages and menu items.</p></div>
+      <div><h2 id="fans-merch-title" className="text-lg font-extrabold">Fans &amp; merch</h2><p className="s">Turn on the fan list and the merch table. Off hides their pages and menu items.</p></div>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!features.fans} onChange={(e) => onFeature("fans", e.target.checked)} data-testid="feature-fans" />Fans (the email list)</label>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!features.merch} onChange={(e) => onFeature("merch", e.target.checked)} data-testid="feature-merch" />Merch</label>
       <ul className="link-list"><li>
         <label htmlFor="payment-url">Payment app</label>
-        <input id="payment-url" className="input" type="text" inputMode="url" value={payment} placeholder="https://venmo.com/u/yourname" spellCheck={false} autoCapitalize="none"
+        <TextInput id="payment-url"  type="text" inputMode="url" value={payment} placeholder="https://venmo.com/u/yourname" spellCheck={false} autoCapitalize="none"
           aria-invalid={bad} data-testid="payment-url" onChange={(e) => onPayment(e.target.value)} />
         {payment && <button type="button" className="icon-btn danger" aria-label="Delete payment link" data-testid="payment-url-delete" onClick={() => onPayment("")}>{Icons.trash}</button>}
       </li></ul>
       {r && "error" in r ? <span className="err" data-testid="payment-url-hint">{r.error}</span>
         : <span className="s">Where fans pay for merch. Venmo for now; only band members see this.</span>}
       <label className="grid gap-1"><span className="lbl">List page wording</span>
-        <textarea className="input" rows={3} value={wording} placeholder={DEFAULT_LIST_WORDING} data-testid="list-wording" onChange={(e) => onWording(e.target.value)} />
+        <TextArea rows={3} value={wording} placeholder={DEFAULT_LIST_WORDING} data-testid="list-wording" onChange={(e) => onWording(e.target.value)} />
       </label>
       <span className="s">Shown under the Join button, and saved with each signup.</span>
     </section>
@@ -197,7 +198,7 @@ function FansMerchCard({ features, payment, wording, onFeature, onPayment, onWor
 function TimeZoneCard({ zone, onChange }: { zone: string; onChange: (next: string) => void }) {
   return (
     <section className="card" data-testid="time-zone-card" aria-labelledby="time-zone-title">
-      <div><h2 id="time-zone-title" className="text-lg font-bold">Time zone</h2>
+      <div><h2 id="time-zone-title" className="text-lg font-extrabold">Time zone</h2>
         <p className="s">Where the band is. Today, show times and calendar events use it, unless a venue has its own time zone.</p></div>
       <Select<string> value={zone} options={zoneOptions(zone)} onChange={onChange} label="Time zone" testid="artist-time-zone" {...(zone ? {} : { placeholder: "Pick a time zone" })} />
     </section>
@@ -213,17 +214,17 @@ function BandsintownCard({ bit, onChange }: { bit: Bit; onChange: (next: Bit) =>
   const badId = !!bit.artistId && !/^\d+$/.test(bit.artistId.trim());
   return (
     <section className="card" id="bandsintown" data-testid="bandsintown-card" aria-labelledby="bandsintown-title">
-      <div><h2 id="bandsintown-title" className="text-lg font-bold">Bandsintown</h2>
+      <div><h2 id="bandsintown-title" className="text-lg font-extrabold">Bandsintown</h2>
         <p className="s">Roadie can&apos;t add shows to Bandsintown for you. With these, a confirmed show&apos;s &quot;Add to Bandsintown&quot; to-do opens the right page, and ticks itself once the show is listed.</p></div>
       <ul className="link-list">
         <li>
           <label htmlFor="bit-artist-id">Artist ID</label>
-          <input id="bit-artist-id" className="input" inputMode="numeric" value={bit.artistId ?? ""} placeholder="15563770" spellCheck={false} aria-invalid={badId}
+          <TextInput id="bit-artist-id"  inputMode="numeric" value={bit.artistId ?? ""} placeholder="15563770" spellCheck={false} aria-invalid={badId}
             data-testid="bit-artist-id" onChange={(e) => onChange({ ...bit, artistId: e.target.value })} />
         </li>
         <li>
           <label htmlFor="bit-app-id">API key</label>
-          <input id="bit-app-id" className="input" value={bit.appId ?? ""} spellCheck={false} autoCapitalize="none" autoComplete="off"
+          <TextInput id="bit-app-id"  value={bit.appId ?? ""} spellCheck={false} autoCapitalize="none" autoComplete="off"
             data-testid="bit-app-id" onChange={(e) => onChange({ ...bit, appId: e.target.value })} />
         </li>
       </ul>
@@ -282,8 +283,8 @@ function ArtistEditor() {
   function editWording(next: string) { setWording(next); as.patch({ listWording: next.trim() || null }); }
   function editFeature(k: "fans" | "merch", on: boolean) { const next = { ...features, [k]: on }; setFeatures(next); as.patch({ features: next }); }
   return (
-    <div className="grid gap-5" onBlur={() => void as.flush()}>
-      <PageTitle title="General Settings" sub="The band's name, web address, time zone, links and genres." actions={<SaveStatus {...as.statusProps} />} />
+    <div className="grid gap-6" onBlur={() => void as.flush()}>
+      <PageHeader title="General" meta="The band's name, web address, time zone, links and genres." status={<SaveStatus {...as.statusProps} />} />
       <ErrorBox error={error} />
       <ArtistCard artist={artist} />
       <LinksCard links={links} onChange={editLinks} />

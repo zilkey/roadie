@@ -37,7 +37,7 @@ test("Show comments: a member posts to the band and does not see an admin's Priv
 
   page = await signInAs(browser, "rudy");
   await openShow(page, VENUE);
-  await expect(card.getByTestId("comment-audience-private")).toBeChecked();
+  await expect(card.getByTestId("comment-audience-private")).toHaveAttribute("aria-pressed", "true");
   await card.getByTestId("comment-input").fill(secret);
   await card.getByTestId("comment-post").click();
   await expect(row(secret).getByTestId("comment-private")).toBeVisible();

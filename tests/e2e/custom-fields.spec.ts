@@ -1,6 +1,7 @@
 import { test, expect, type Browser, type Page } from "@playwright/test";
 import { A } from "./env";
 import { day } from "./dates";
+import { newShow, newSong } from "./create";
 
 async function signInAs(page: Page, key: string) {
   await page.goto("/signin");
@@ -31,18 +32,16 @@ test("Custom fields: define a show field in admin, fill it on a show, see it; a 
   await expect(page.getByTestId("song-fields")).not.toContainText(label);
 
   // The field is on the show page's Custom fields card; fill it in.
-  await page.goto(A("/shows/new"));
-  await page.getByTestId("show-venue").selectOption({ label: "Deep End · Denver" });
-  await page.getByTestId("show-date").fill(day(201));
-  await page.getByTestId("deal-guarantee").fill("100");
-  await page.getByTestId("show-save").click();
-  await expect(page.getByTestId("show-page")).toBeVisible();
+  await newShow(page, { date: day(201) });
   const card = page.getByTestId("custom-fields");
   await expect(card).toContainText(label);
   // No Edit: tap the value, type, Enter. A Saved tick confirms the write.
   await expect(card.getByTestId("show-edit")).toHaveCount(0);
   const fieldId = await card.locator("[data-testid^=custom-field-]").first().getAttribute("data-testid");
-  await card.getByTestId(fieldId!).click();
+  await expect(async () => { // a click that lands before the card settles is lost: click again until the box opens
+    if (!(await card.getByTestId(`${fieldId}-input`).isVisible())) await card.getByTestId(fieldId!).click();
+    await expect(card.getByTestId(`${fieldId}-input`)).toBeVisible({ timeout: 2000 });
+  }).toPass({ timeout: 20000 });
   await card.getByTestId(`${fieldId}-input`).fill("Lot B, behind the venue");
   await card.getByTestId(`${fieldId}-input`).press("Enter");
   await expect(card.getByTestId(`${fieldId}-saved`)).toBeVisible();
@@ -77,11 +76,7 @@ test("Custom fields: a field ticked In table is a column in the Shows and Songs 
   await expect(showBox).not.toBeChecked();
 
   // A show with a value: no column until the field is ticked.
-  await page.goto(A("/shows/new"));
-  await page.getByTestId("show-venue").selectOption({ label: "Deep End · Denver" });
-  await page.getByTestId("show-date").fill(day(236));
-  await page.getByTestId("deal-guarantee").fill("100");
-  await page.getByTestId("show-save").click();
+  await newShow(page, { date: day(236) });
   const card = page.getByTestId("custom-fields");
   await card.getByRole("button", { name: `Add… ${showLabel}` }).click();
   const input = card.getByRole("textbox", { name: showLabel });
@@ -93,15 +88,13 @@ test("Custom fields: a field ticked In table is a column in the Shows and Songs 
   await expect(page.getByTestId("shows-table-upcoming")).not.toContainText(showLabel);
 
   // A song with a value.
-  await page.goto(A("/songs/new"));
-  await page.getByTestId("song-title").fill(title);
-  await page.getByTestId("save-song").click();
+  await newSong(page, title);
   await expect(page.getByTestId("song-page")).toBeVisible();
   const songField = page.getByTestId("song-fields").getByRole("button", { name: new RegExp(`^(Add…|Edit) ${songLabel}$`) });
   await songField.click();
   await page.getByLabel(songLabel).fill("2");
   await page.getByLabel(songLabel).press("Enter");
-  await expect(page.getByTestId("save-status")).toHaveText("Saved");
+  await expect(page.getByTestId("save-status")).toHaveText(/^Saved/);
 
   // Tick both; each saves on its own.
   await page.goto(A("/admin/fields"));
@@ -118,7 +111,7 @@ test("Custom fields: a field ticked In table is a column in the Shows and Songs 
   await expect(shows.getByRole("row", { name: /Holiday Inn/ })).toBeVisible();
   // Values are cut to two lines in the table; the whole text is the hover title.
   await expect(shows.getByRole("row", { name: /Holiday Inn/ }).locator("td.cf .clamp")).toHaveAttribute("title", "Holiday Inn");
-  await page.goto(A("/songs"));
+  await page.goto(A("/songs?seg=learning")); // the new song starts at Learning
   const songs = page.getByTestId("songs-list");
   await expect(songs.getByRole("columnheader", { name: songLabel })).toBeVisible();
   await expect(songs.getByRole("row", { name: new RegExp(title) })).toContainText("2");
@@ -153,9 +146,7 @@ test("Custom fields: a description is set in Settings, shows as help under the s
   await row.getByLabel(`Show ${songLabel} in the Songs table`).check();
   await expect(row.getByLabel(`Show ${songLabel} in the Songs table`)).toBeChecked();
 
-  await page.goto(A("/songs/new"));
-  await page.getByTestId("song-title").fill(title);
-  await page.getByTestId("save-song").click();
+  await newSong(page, title);
   await expect(page.getByTestId("song-page")).toBeVisible();
   await expect(page.getByTestId("song-fields")).toContainText(help);
 

@@ -11,17 +11,17 @@ async function signIn(page: Page, key = "rudy") {
   await page.getByTestId(`dev-${key}`).click();
   await expect(page).toHaveURL(/\/calendar$/);
 }
-const saved = (page: Page) => expect(page.getByTestId("save-status").first()).toHaveText("Saved");
+const saved = (page: Page) => expect(page.getByTestId("save-status").first()).toHaveText(/^Saved/);
 const values = (page: Page, testid: string) => page.getByTestId(testid).evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value));
-const tab = async (page: Page, k: string) => { await page.getByTestId(`fan-page-tab-${k}`).click(); await expect(page).toHaveURL(new RegExp(`tab=${k}`)); };
-type View = { artistName: string; logo: string | null; style: { theme: string; accent: string | null }; links: { name: string; url: string }[]; shows: unknown; tip: { venmo: string } | null };
+const tab = async (page: Page, k: string) => { await page.getByTestId(`fan-page-tab-${k}`).click(); await expect(page).toHaveURL(k === "price" ? /\/fans$/ : new RegExp(`tab=${k}`)); };
+type View = { artistName: string; logo: string | null; style: { theme: string; accent: string | null; look: string }; links: { name: string; url: string }[]; shows: unknown; tip: { venmo: string } | null };
 const view = async (page: Page) => (await (await page.request.get(`${APP}/api/public/${ARTIST_SLUG}/list`)).json()) as View;
 
 test("tabs, with Preview on every one; the old Merch page lands on Price list; members only get Fans", async ({ page, browser }) => {
   await signIn(page);
   await page.goto(A("/fans"));
-  await expect(page.getByTestId("page-title")).toHaveText("Fan Page");
-  await expect(page.getByTestId("fan-page-tabs").getByRole("tab")).toHaveText(["Merch Prices", "Money", "QR code", "Links", "Settings", "Signups"]);
+  await expect(page.getByTestId("page-title")).toHaveText("Fan page");
+  await expect(page.getByTestId("fan-page-tab").getByRole("tab")).toHaveText(["Merch prices", "Money", "QR code", "Links", "Settings", "Signups"]);
   for (const k of ["fans", "price", "money", "qr", "links", "settings"]) {
     await tab(page, k);
     await expect(page.getByTestId("fan-page-preview")).toHaveAttribute("href", `/f/${ARTIST_SLUG}`);
@@ -37,8 +37,8 @@ test("tabs, with Preview on every one; the old Merch page lands on Price list; m
   const hugo = await ctx.newPage();
   await signIn(hugo, "hugo");
   await hugo.goto(A("/fans?tab=price"));
-  await expect(hugo.getByTestId("page-title")).toHaveText("Fan Page");
-  await expect(hugo.getByTestId("fan-page-tabs")).toHaveCount(0);
+  await expect(hugo.getByTestId("page-title")).toHaveText("Fan page");
+  await expect(hugo.getByTestId("fan-page-tab")).toHaveCount(0);
   await expect(hugo.getByTestId("merch-price-list")).toHaveCount(0);
   await expect(hugo.getByTestId("fan-page-preview")).toBeVisible();
   await ctx.close();
@@ -176,7 +176,7 @@ test("settings: logo upload replaces the name, name and style reach the public p
   await page.getByTestId("merch-accent-swatch").nth(1).click();
   await saved(page);
   await expect.poll(async () => (await view(page)).artistName).toBe("Nora Quill");
-  expect((await view(page)).style).toEqual({ theme: "dark", accent: "#e8590c" });
+  expect((await view(page)).style).toEqual({ theme: "dark", accent: "#e8590c", look: "classic" });
 
   await page.getByTestId("logo-remove").click();
   await page.getByTestId("merch-public-name").fill("");
@@ -185,5 +185,43 @@ test("settings: logo upload replaces the name, name and style reach the public p
   await saved(page);
   await expect.poll(async () => (await view(page)).logo).toBeNull();
   expect((await view(page)).artistName).toBe("Nora Quill Band");
-  expect((await view(page)).style).toEqual({ theme: "auto", accent: null });
+  expect((await view(page)).style).toEqual({ theme: "auto", accent: null, look: "classic" });
+});
+
+test("Stage look: the live preview beside the editors follows it, and so does the public page", async ({ page }) => {
+  await signIn(page);
+  await page.goto(A("/fans?tab=settings"));
+  const frame = page.getByTestId("fan-preview-frame");
+  await expect(frame.getByTestId("fans-page")).toHaveAttribute("data-look", "classic");
+  await expect(frame.getByTestId("fans-stage")).toHaveCount(0);
+  await page.getByTestId("fan-look-stage").click();
+  await expect(page.getByTestId("fan-look-stage")).toHaveAttribute("aria-pressed", "true");
+  await expect(frame.getByTestId("fans-page")).toHaveAttribute("data-look", "stage");
+  await expect(frame.getByTestId("fans-stage-lights")).toBeVisible();
+  // The preview is live across tabs and for the other settings too.
+  await page.getByTestId("merch-public-name").fill("Preview Name");
+  await expect(frame.getByTestId("fans-name")).toHaveText("Preview Name");
+  await tab(page, "links");
+  await expect(page.getByTestId("fan-preview")).toBeVisible();
+  await page.getByTestId("fan-link-new-a").fill("Preview link");
+  await page.getByTestId("fan-link-new-b").fill("https://example.com/preview");
+  await page.getByTestId("fan-link-add").click();
+  await expect(frame.getByTestId("fans-link").filter({ hasText: "Preview link" })).toBeVisible();
+  await saved(page);
+  await expect.poll(async () => (await view(page)).style.look).toBe("stage");
+
+  await page.goto(`/f/${ARTIST_SLUG}`);
+  await expect(page.getByTestId("fans-page")).toHaveAttribute("data-look", "stage");
+  await expect(page.getByTestId("fans-stage-lights")).toBeAttached();
+  await expect(page.getByTestId("fans-name")).toHaveText("Preview Name");
+  await expect(page.getByTestId("fans-join")).toBeVisible();
+
+  await page.goto(A("/fans?tab=links"));
+  await page.getByTestId("fan-link-delete").first().click();
+  await tab(page, "settings");
+  await page.getByTestId("fan-look-classic").click();
+  await page.getByTestId("merch-public-name").fill("");
+  await saved(page);
+  await expect.poll(async () => (await view(page)).style.look).toBe("classic");
+  expect((await view(page)).links).toEqual([]);
 });

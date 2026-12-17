@@ -1,11 +1,11 @@
 "use client";
-import { Crumbs, campaignCrumb, campaignsCrumb } from "@/components/booking/BookingNav";
+import { campaignCrumb, campaignsCrumb, parentsOf } from "@/components/booking/BookingNav";
 import type { Campaign } from "@/schema";
 import { PitchCampaignPicker } from "@/components/booking/MoveToCampaign";
 import { draftPath } from "@/schema/drafts";
 import Link, { useArtist, useMaybeArtist, useArtistRouter as useRouter, useZone } from "@/lib/artist";
 import { useEffect, useRef, useState } from "react";
-import { ErrorBox, PageTitle, PickChip, Select, useCommand } from "@/components/ui";
+import { Button, ErrorBox, PageHeader, PickChip, Segmented, Select, useCommand, useUndo, NativeSelect, TextArea, TextInput } from "@/components/ui";
 import { useAutosave } from "@/lib/autosave";
 import { useDraft } from "@/lib/drafts";
 import { newMutationId } from "@/lib/commands";
@@ -13,19 +13,20 @@ import { Menu } from "@/components/Menu";
 import { SaveStatus } from "@/components/SaveStatus";
 import { DraftNote } from "@/components/drafts/UnfinishedCard";
 import { useCollection, useDoc, type Row } from "@/lib/firestore-hooks";
-import { BackLink, ConfigurationPicker, StatusPill, hrefFor, useNotFound, type PitchRow } from "@/components/booking/common";
-import { STATUSES, STATUS_LABEL, cityState, isActive, sortedDates, type Status } from "@/lib/booking";
+import { ConfigurationPicker, PitchStatus, hrefFor, useNotFound, type PitchRow } from "@/components/booking/common";
+import { STATUSES, STATUS_LABEL, canBookIt, cityState, isActive, sortedDates, type Status } from "@/lib/booking";
 import { PitchTourCard } from "@/components/tours/PitchTourCard";
 import { EmailCard } from "@/components/booking/EmailCard";
 import { PlaceContactsCard } from "@/components/booking/PlaceContactsCard";
-import { BookedItForm } from "@/components/booking/BookedItForm";
+import { BookedItDialog } from "@/components/booking/BookedItForm";
 import { MemberDates, PitchDates } from "@/components/shows/PitchAvailability";
 import { fmtLong, showName } from "@/lib/shows";
 import { emailThreadId, roleIn, type Activity, type Edition, type EmailThread, type Comment, type Festival, type Musician, type Show, type User, type Venue } from "@/schema";
+import { date, dateRange } from "@/lib/format";
 
 type Stamp = { toMillis(): number };
 const ms = (t?: unknown) => (t as Stamp | undefined)?.toMillis?.() ?? 0;
-const when = (t: unknown, zone: string) => (ms(t) ? new Date(ms(t)).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: zone }) : "");
+const when = (t: unknown, zone: string) => (ms(t) ? date(ms(t), { zone }) : "");
 
 /**
  * A pitch's own content: status, lineup, contacts, email, dates, tour, activity. On its own it has its own header (festival years and
@@ -48,6 +49,7 @@ export function PitchBody({ id, embedded = false, booking: extBooking, setBookin
   const current = useArtist();
   const artist = current.doc ?? undefined;
   const { call, error, busy } = useCommand();
+  const undo = useUndo();
   const [ownBooking, setOwnBooking] = useState(false);
   const booking = extBooking ?? ownBooking;
   const setBooking = extSetBooking ?? setOwnBooking;
@@ -113,70 +115,80 @@ export function PitchBody({ id, embedded = false, booking: extBooking, setBookin
   }
 
   async function abandon() {
-    if (confirm("Abandon this pitch? It moves to Past pitches.")) await call("pitches.move", { id, status: "dropped" });
+    await undo.run("pitches.move", { id, status: "dropped" }, { done: "Pitch abandoned. It moved to Past pitches" });
   }
 
   const live = mode === "comment" ? commentDraft : callDraft;
   const submit = mode === "comment" ? post : logCall;
 
   return (
-    <div className={embedded ? "grid gap-5" : "show-page"} data-testid={embedded ? "pitch-body" : "pitch-page"} data-pitch-id={id}>
-      {!embedded && <PageTitle back={<Crumbs items={[campaignsCrumb, home, { label: p.target.name }]} back={<BackLink href={home.href!} label={home.label} />} />} title={p.target.name}
-        sub={<>{p.lastContactAt ? `Last contact ${when(p.lastContactAt, current.timeZone)}` : "No contact yet"}
+    <div className="show-page dgrid" data-testid={embedded ? "pitch-body" : "pitch-page"} data-pitch-id={id}>
+      {!embedded && <PageHeader title={p.target.name} parents={parentsOf([campaignsCrumb, home])} status={<PitchStatus status={p.status} />}
+        meta={<>{p.lastContactAt ? `Last contact ${when(p.lastContactAt, current.timeZone)}` : "No contact yet"}
           <Link href={targetHref} className="s block font-semibold underline" data-testid="target-link">{p.target.kind === "venue" ? "Venue" : p.target.kind === "promoter" ? "Promoter" : "Festival"} page</Link></>}
-        pill={<StatusPill status={p.status} />}
-        actions={<div className="flex items-center gap-2">
-          {p.status !== "declined" && p.status !== "dropped" && <button type="button" className="btn acc" onClick={() => setBooking(true)} disabled={busy} data-testid="booked-it">Booked it</button>}
-          <Menu label="More actions" testid="pitch" trigger={<span className="px-2 text-sm font-semibold">More ▾</span>} items={[{ key: "remove", label: "Remove from Pitch List", danger: true,
-            onSelect: async () => { if (confirm("Take this off the Pitch List?") && (await call("pitches.remove", { id }))) router.replace(home.href!); } }]} />
-        </div>} />}
-      <ErrorBox error={error} />
-      {booking && <section className="card" data-testid="book-card"><BookedItForm p={p} commentCount={comments.length} onCancel={() => setBooking(false)} /></section>}
+        primary={canBookIt(p) ? <Button variant="primary" onClick={() => setBooking(true)} disabled={busy} testid="booked-it">Booked it</Button> : undefined}
+        menu={{ element: <Menu label="More actions" testid="pitch" items={[
+          ...(p.status === "booked" && !canBookIt(p) ? [{ key: "again", label: "Book another date", testid: "book-another", onSelect: () => setBooking(true) }] : []),
+          { key: "remove", label: "Remove from Pitch List", danger: true,
+            onSelect: async () => { if (await undo.run("pitches.remove", { id }, { done: "Taken off the Pitch List" })) router.replace(home.href!); } }]} /> }} />}
+      <ErrorBox error={error ?? undo.error} />
+      <BookedItDialog pitch={booking ? p : null} onClose={() => setBooking(false)} />
 
       <section className="card" data-testid="pitch-status-card">
         <div className="card-head"><h2>Status</h2><SaveStatus {...as.statusProps} /></div>
-        <label className="grid gap-1.5">
-          <span className="lbl">Where it&apos;s at</span>
-          <Select<Status> testid="status" value={p.status} onChange={(s) => call("pitches.move", { id, status: s })}
-            options={[...flow, ...STATUSES.filter((s) => !flow.includes(s))].map((s) => [s, STATUS_LABEL[s]] as [Status, string])} />
-        </label>
-        <PitchCampaignPicker pitchId={id} campaignId={p.campaignId} />
-        <div className="grid gap-1.5" data-testid="next-step">
-          <span className="lbl">Next step</span>
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <input className="input sm:flex-1" placeholder="e.g. Pitch by" aria-label="Next step" value={stepVal.text} onChange={(e) => editStep({ ...stepVal, text: e.target.value })} onBlur={() => void as.flush()} data-testid="next-text" />
-            <input className="input sm:!w-auto" type="date" aria-label="Next step date" value={stepVal.due} onChange={(e) => editStep({ ...stepVal, due: e.target.value })} onBlur={() => void as.flush()} data-testid="next-due" />
-            {p.nextStep && <button type="button" className="btn sm ghost self-start" onClick={() => { setStep({ text: "", due: "" }); patch({ nextStep: null }); }}>Clear</button>}
+        <div className="sf-tight"><dl className="sf-box flush">
+          <div className="sf-row">
+            <dt className="lbl">Where it&apos;s at</dt>
+            <dd><Select<Status> testid="status" value={p.status} onChange={(s) => { if (s === "booked") setBooking(true); else void call("pitches.move", { id, status: s }); }} label="Where it's at"
+              options={[...flow, ...STATUSES.filter((s) => !flow.includes(s))].map((s) => [s, STATUS_LABEL[s]] as [Status, string])} /></dd>
           </div>
-        </div>
+          <PitchCampaignPicker pitchId={id} campaignId={p.campaignId} />
+          <div className="sf-row" data-testid="next-step">
+            <dt className="lbl">Next step</dt>
+            <dd className="inline">
+                <TextInput measure="m" placeholder="e.g. Pitch by" aria-label="Next step" value={stepVal.text} onChange={(e) => editStep({ ...stepVal, text: e.target.value })} onBlur={() => void as.flush()} data-testid="next-text" />
+                <TextInput type="date" aria-label="Next step date" value={stepVal.due} onChange={(e) => editStep({ ...stepVal, due: e.target.value })} onBlur={() => void as.flush()} data-testid="next-due" />
+                {p.nextStep && <button type="button" className="btn sm ghost" onClick={() => { setStep({ text: "", due: "" }); patch({ nextStep: null }); }}>Clear</button>}
+            </dd>
+          </div>
+          <PitchTourCard pitchId={id} tourId={p.tourId} />
+        </dl></div>
       </section>
 
       <section className="card">
         <div className="card-head"><h2>Lineup</h2></div>
-        <ConfigurationPicker value={p.pitchedAs ?? ""} testid="pitched-as" onChange={(v) => patch({ pitchedAs: v || null })} />
-        <span className="lbl">Who&apos;s on it</span>
-        <div className="flex flex-wrap gap-1.5" data-testid="personnel">
-          {musicians.filter((m) => m.active || people.includes(m.id)).sort((a, c) => a.name.localeCompare(c.name)).map((m) => {
-            const on = people.includes(m.id);
-            return (
-              <PickChip key={m.id} on={on} testid={`person-${m.name}`}
-                onToggle={() => { const next = on ? people.filter((x) => x !== m.id) : [...people, m.id]; setCrew(next); patch({ personnel: next }); }}>{m.name}</PickChip>
-            );
-          })}
-        </div>
-        {config && <span className="s">Filled in from {config.name}. Tap to change.</span>}
-        <span className="lbl">Who&apos;s handling it</span>
-        <select className="select" value={p.assigneeId ?? ""} data-testid="assignee" onChange={(e) => patch({ assigneeId: e.target.value || null })}>
-          <option value="">No one</option>
-          {users.filter((u) => roleIn(u, current.artistId) === "admin").map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-        </select>
+        <div className="sf-tight"><dl className="sf-box flush">
+          <ConfigurationPicker row value={p.pitchedAs ?? ""} testid="pitched-as" onChange={(v) => patch({ pitchedAs: v || null })} />
+          <div className="sf-row">
+            <dt className="lbl">Who&apos;s on it</dt>
+            <dd>
+              <div className="flex flex-wrap gap-2" data-testid="personnel">
+                {musicians.filter((m) => m.active || people.includes(m.id)).sort((a, c) => a.name.localeCompare(c.name)).map((m) => {
+                  const on = people.includes(m.id);
+                  return (
+                    <PickChip key={m.id} on={on} testid={`person-${m.name}`}
+                      onToggle={() => { const next = on ? people.filter((x) => x !== m.id) : [...people, m.id]; setCrew(next); patch({ personnel: next }); }}>{m.name}</PickChip>
+                  );
+                })}
+              </div>
+              {config && <span className="s">Filled in from {config.name}. Tap to change.</span>}
+            </dd>
+          </div>
+          <div className="sf-row">
+            <dt className="lbl">Who&apos;s handling it</dt>
+            <dd>
+              <NativeSelect value={p.assigneeId ?? ""} aria-label="Who's handling it" data-testid="assignee" onChange={(e) => patch({ assigneeId: e.target.value || null })}>
+                <option value="">No one</option>
+                {users.filter((u) => roleIn(u, current.artistId) === "admin").map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+              </NativeSelect>
+            </dd>
+          </div>
+        </dl></div>
       </section>
 
       <PlaceContactsCard target={p.target} />
 
-      <EmailCard target={p.target} pitchId={id} />
-
-      <section className="card" data-testid="pitch-dates-card">
+      <section className="card" data-span="all" data-testid="pitch-dates-card">
         <div className="card-head">
           <h2>Dates &amp; shows</h2>
         </div>
@@ -187,11 +199,12 @@ export function PitchBody({ id, embedded = false, booking: extBooking, setBookin
             ))}
           </div>
         )}
+        {edition?.startDate && !(dateRows ?? p.dates ?? []).length && <span className="s" data-testid="festival-runs">The festival runs {dateRange(edition.startDate, edition.endDate)}. Booked it offers those days.</span>}
         <PitchDates pitchId={id} dates={dateRows ?? sortedDates(p.dates)} onDatesChange={editDates} onBlur={() => void as.flush()}
           personnel={people} place={p.target.name} town={town} musicians={musicians} />
       </section>
 
-      <PitchTourCard pitchId={id} tourId={p.tourId} />
+      <EmailCard target={p.target} pitchId={id} />
 
       <section className="card" data-testid="pitch-activity-card">
         <div className="card-head"><h2>Activity</h2></div>
@@ -201,11 +214,9 @@ export function PitchBody({ id, embedded = false, booking: extBooking, setBookin
         </div>
         {commentDraft.ready && callDraft.ready && (
           <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-            <div className="seg" role="radiogroup" aria-label="Post type">
-              <label><input type="radio" name="pitch-composer" checked={mode === "comment"} onChange={() => setMode("comment")} data-testid="composer-comment" />Comment</label>
-              <label><input type="radio" name="pitch-composer" checked={mode === "call"} onChange={() => setMode("call")} data-testid="composer-call" />Call</label>
-            </div>
-            <textarea className="input max-h-[60vh] min-h-[5.5rem] [field-sizing:content]" rows={3} aria-label={mode === "comment" ? "Comment" : "Call notes"}
+            <Segmented<"comment" | "call"> label="Post type" value={mode} onChange={setMode}
+              options={[{ value: "comment", label: "Comment", testid: "composer-comment" }, { value: "call", label: "Call", testid: "composer-call" }]} />
+            <TextArea className="max-h-[60vh] min-h-[5.5rem] [field-sizing:content]" rows={3} aria-label={mode === "comment" ? "Comment" : "Call notes"}
               placeholder={mode === "comment" ? "Write a comment…" : "Log a call (what was said)…"}
               value={live.value.text} onChange={(e) => live.setValue({ text: e.target.value })}
               data-testid={mode === "comment" ? "comment-input" : "call-input"} />
@@ -224,12 +235,12 @@ export function PitchBody({ id, embedded = false, booking: extBooking, setBookin
 function TimelineRow({ t, threadHref }: { t: { at: number; who: string; kind: string; a: Row<Activity> & { body?: string } }; threadHref?: string }) {
   const a = t.a;
   const zone = useZone();
-  const date = t.at ? new Date(t.at).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: zone }) : "";
+  const day = t.at ? date(t.at, { zone }) : "";
   let body: React.ReactNode;
   switch (t.kind) {
     case "status": body = a.fromStatus && a.toStatus ? <>Moved to <b>{STATUS_LABEL[a.toStatus]}</b>{a.text ? ` · ${a.text}` : ""}</> : <>{a.text ?? "Status set"}</>; break;
     case "emailSent": body = <><b>{t.who} sent</b> {a.gmail?.subject} <span className="s">to {a.gmail?.to}</span></>; break;
-    case "emailReply": body = <><b>Reply</b> <span className="s">on {a.gmail?.subject}</span><span className="block whitespace-pre-wrap text-sm">{a.text}</span></>; break;
+    case "emailReply": body = <><b>Reply</b> <span className="s">on {a.gmail?.subject}</span><Said text={a.text} /></>; break;
     case "call": body = <><b>{t.who}</b> logged a call:<Said text={a.text} /></>; break;
     case "email": body = <><b>{t.who}</b> logged an email:<Said text={a.text} /></>; break;
     case "visit": body = <><b>{t.who}</b> logged a visit:<Said text={a.text} /></>; break;
@@ -237,10 +248,20 @@ function TimelineRow({ t, threadHref }: { t: { at: number; who: string; kind: st
     default: body = <><b>{t.who}:</b><Said text={a.text} /></>;
   }
   const read = threadHref && (t.kind === "emailSent" || t.kind === "emailReply");
-  return <div className="grid gap-0.5 border-t pt-3 first:border-t-0 first:pt-0" style={{ borderColor: "var(--line)" }} data-testid={`tl-${t.kind}`}><span className="text-sm">{body}</span><span className="s">{date}{read && <> · <Link href={threadHref} className="font-semibold underline" data-testid={`tl-read-${t.kind}`}>read it</Link></>}</span></div>;
+  return <div className="grid gap-0.5 border-t pt-3 first:border-t-0 first:pt-0" style={{ borderColor: "var(--border)" }} data-testid={`tl-${t.kind}`}><span className="text-sm">{body}</span><span className="s">{day}{read && <> · <Link href={threadHref} className="font-semibold underline" data-testid={`tl-read-${t.kind}`}>read it</Link></>}</span></div>;
 }
 
-/** What someone wrote, exactly as typed or pasted: its own lines, blank lines and spacing kept, long links wrapped (Ingrid pastes the text she sent through a venue's booking form). */
+/**
+ * What someone wrote, exactly as typed or pasted (its own lines, blank lines and spacing kept, long links wrapped: Ingrid pastes the text she
+ * sent through a venue's booking form). A long one shows its first line; "Show all" opens it.
+ */
 function Said({ text }: { text?: string }) {
-  return <span className="block whitespace-pre-wrap [overflow-wrap:anywhere]" data-testid="tl-text">{text}</span>;
+  const [open, setOpen] = useState(false);
+  const long = !!text && (text.includes("\n") || text.length > 140);
+  return (
+    <span className="block">
+      <span className={`block [overflow-wrap:anywhere] ${open || !long ? "whitespace-pre-wrap" : "line-clamp-1"}`} data-testid="tl-text">{text}</span>
+      {long && <button type="button" className="btn quiet sm" aria-expanded={open} data-testid="tl-more" onClick={() => setOpen(!open)}>{open ? "Show less" : "Show all"}</button>}
+    </span>
+  );
 }

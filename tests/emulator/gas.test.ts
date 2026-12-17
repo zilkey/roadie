@@ -330,6 +330,21 @@ test("geo.autocomplete returns places with coordinates (and county/state for the
   assert.ok(r.suggestions.some((x: any) => x.county), "at least one suggestion carries a county");
 });
 
+test("geo.autocomplete: one row per place, and no bandmate's home address in a place picker (unless it is a home field)", async () => {
+  // Rudy's home is the 742 Evergreen address the fake always offers.
+  await setDriving(ctx.uid, { home: HOME });
+  for (const who of [ctx, mctx]) {
+    const r = await cmd("geo.autocomplete", { q: "Att" }, who);
+    const rows = r.suggestions as { name?: string; address: string }[];
+    assert.ok(!rows.some((x) => x.address.includes("Evergreen")), "a bandmate's home never shows in a place picker, for an admin or a member");
+    assert.equal(rows.filter((x) => x.address.includes("Alder")).length, 1, "the Attic and its bare street address are one row");
+    assert.equal(rows.find((x) => x.address.includes("Alder"))?.name, "The Attic");
+  }
+  // The home fields themselves still find it.
+  const mine = await cmd("geo.autocomplete", { q: "742 Evergreen", allowHomes: true }, ctx);
+  assert.ok((mine.suggestions as { address: string }[]).some((x) => x.address.includes("Evergreen")));
+});
+
 // ---------- the MCP connector (Claude's app) ----------
 
 test("MCP: estimate a bandmate's gas, save their car, and log the expense in their name", async () => {

@@ -1,12 +1,13 @@
 "use client";
-import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
+import { useEffect, useId, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { cartNote, cartTotal, money, onColor, venmoPayUrl, type Cart } from "@/lib/merch";
 import css from "./fans.module.css";
+import { TextInput } from "@/components/ui";
 
 // The public fan page, top to bottom: the email list, tonight's shows (Ticket or Suggested Donation), merch, Leave a tip, the page's links, then the artist's socials. Plain fetch against /api/public/{slug}; no app components, auth or Firebase.
 interface Item { id: string; name: string; priceCents: number }
 interface ShowLine { id: string; name: string; amountCents: number; button: "ticket" | "donation" }
-interface View {
+export interface FanPageData {
   artistName: string; logo: string | null; wording: string;
   current: { showId: string; label: string; date: string } | null;
   merch: { venmo: string; items: Item[] } | null;
@@ -14,8 +15,9 @@ interface View {
   tip: { venmo: string } | null;
   links: { id: string; name: string; url: string }[];
   socials: { key: string; label: string; url: string }[];
-  style: { theme: "auto" | "light" | "dark"; accent: string | null };
+  style: { theme: "auto" | "light" | "dark"; accent: string | null; look?: "classic" | "stage" };
 }
+type View = FanPageData;
 type Load = { s: "loading" } | { s: "missing" } | { s: "failed" } | { s: "ok"; view: View };
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -26,6 +28,49 @@ function look(style: View["style"] | undefined): { "data-theme"?: string; style?
   if (!style) return {};
   const vars = style.accent ? ({ "--brand": style.accent, "--on-brand": onColor(style.accent) } as CSSProperties) : undefined;
   return { "data-theme": style.theme, ...(style.accent ? { "data-brand": "" } : {}), style: vars };
+}
+
+/** Four coloured lights over the stage band (the same rig as the Welcome screens). Decorative; they hold still when motion is reduced. */
+function StageLights() {
+  const uid = useId().replace(/:/g, "");
+  const beams: [string, string, string][] = [["l1", "#ff5f7a", "M96 0L10 260h150z"], ["l2", "#ffc83d", "M304 0L218 260h170z"], ["l3", "#2ec4b6", "M512 0L420 260h180z"], ["l4", "#8b7cff", "M704 0L630 260h150z"]];
+  return (
+    <svg className={css.lights} viewBox="0 0 800 260" preserveAspectRatio="xMidYMin slice" aria-hidden data-testid="fans-stage-lights">
+      <defs>
+        {beams.map(([id, c]) => (
+          <linearGradient key={id} id={`${uid}-${id}`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor={c} stopOpacity=".95" /><stop offset="1" stopColor={c} stopOpacity="0" />
+          </linearGradient>
+        ))}
+      </defs>
+      <rect x="0" y="0" width="800" height="7" fill="#3a3945" />
+      {beams.map(([id, , d]) => <path key={id} className={`${css.l} ${css[id]}`} d={d} fill={`url(#${uid}-${id})`} />)}
+      {[96, 304, 512, 704].map((x) => <rect key={x} x={x - 12} y="3" width="24" height="14" rx="4" fill="#4a4955" />)}
+    </svg>
+  );
+}
+
+/**
+ * The page's frame: Classic is the name in big letters over one column; Stage puts it on a tape label under swaying
+ * coloured lights in a dark band, with the same column below. `embedded` is the admin's preview (a phone-sized box).
+ */
+function Frame({ view, eyebrow, embedded, children }: { view: View; eyebrow: string; embedded?: boolean; children: ReactNode }) {
+  const stage = view.style.look === "stage";
+  const attrs = { "data-testid": "fans-page", "data-look": stage ? "stage" : "classic", ...(embedded ? { "data-embedded": "" } : {}), ...look(view.style) };
+  if (!stage) return <main className={css.page} {...attrs}><div className={css.col}><Name view={view} eyebrow={eyebrow} />{children}</div></main>;
+  return (
+    <main className={css.page} {...attrs}>
+      <link rel="stylesheet" precedence="default" href="https://fonts.googleapis.com/css2?family=Permanent+Marker&display=swap" />
+      <header className={css.stage} data-testid="fans-stage">
+        <StageLights />
+        <span className={css.stageEyebrow}>{eyebrow}</span>
+        {view.logo
+          ? <h1 className={css.plate} data-testid="fans-name"><img className={css.logo} src={view.logo} alt={view.artistName} data-testid="fans-logo" /></h1>
+          : <h1 className={css.tape} data-testid="fans-name">{view.artistName}</h1>}
+      </header>
+      <div className={css.body}><div className={css.col}>{children}</div></div>
+    </main>
+  );
 }
 
 /** The heading: the logo when there is one (its alt text is the name), else the name in big letters. */
@@ -143,12 +188,6 @@ function Merch({ merch }: { merch: NonNullable<View["merch"]> }) {
 
 export function FanList({ slug, showId }: { slug: string; showId?: string }) {
   const [load, setLoad] = useState<Load>({ s: "loading" });
-  const [email, setEmail] = useState("");
-  const [name, setName] = useState("");
-  const [zip, setZip] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState<false | "in" | "confirm">(false); // confirm: Kit has emailed them a link to press
 
   useEffect(() => {
     let live = true;
@@ -179,8 +218,20 @@ export function FanList({ slug, showId }: { slug: string; showId?: string }) {
       </div></main>
     );
   }
+  return <FanPageView slug={slug} view={load.view} />;
+}
 
-  const { view } = load;
+/**
+ * The page itself, from a view. The public route feeds it the fetched view; the admin's Fan page feeds it one built from
+ * the settings being edited (`preview`: nothing is sent, so the signup form only says so).
+ */
+export function FanPageView({ slug, view, preview }: { slug: string; view: View; preview?: boolean }) {
+  const [email, setEmail] = useState("");
+  const [name, setName] = useState("");
+  const [zip, setZip] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<false | "in" | "confirm">(false); // confirm: Kit has emailed them a link to press
   const show = view.current;
   const pitch = show ? "You're at our show tonight. Leave your email and we'll tell you when we're back." : "Show news and new music, about once a month.";
 
@@ -189,6 +240,7 @@ export function FanList({ slug, showId }: { slug: string; showId?: string }) {
     const em = email.trim(), z = zip.trim();
     if (!EMAIL.test(em)) { setError(em ? "That email doesn't look right. Check for a typo." : "Type your email to join."); return; }
     if (z && !ZIP.test(z)) { setError("Use a 5-digit zip code, or leave it blank."); return; }
+    if (preview) { setError("This is a preview: nobody was added."); return; }
     setError(""); setBusy(true);
     try {
       const res = await fetch(`/api/public/${encodeURIComponent(slug)}/signup`, {
@@ -217,20 +269,18 @@ export function FanList({ slug, showId }: { slug: string; showId?: string }) {
   if (done) {
     const first = name.trim().split(/\s+/)[0];
     return (
-      <main className={css.page} data-testid="fans-page" {...look(view.style)}><div className={css.col}>
-        <Name view={view} eyebrow={done === "confirm" ? "Check your email" : "You're on the list"} />
+      <Frame view={view} embedded={preview} eyebrow={done === "confirm" ? "Check your email" : "You're on the list"}>
         <div className={css.thanks} data-testid="fans-thanks">
           <div className={css.big}>Thanks{first ? <>, <span>{first}</span></> : null}.</div>
           <p className={css.pitch}>{done === "confirm" ? <>We sent a link to {email.trim()}. Press it and you&apos;re on the list.</> : <>We&apos;ll write when there&apos;s a new song or a show.</>}</p>
         </div>
         {rest}
-      </div></main>
+      </Frame>
     );
   }
 
   return (
-    <main className={css.page} data-testid="fans-page" {...look(view.style)}><div className={css.col}>
-      <Name view={view} eyebrow="Get on the list" />
+    <Frame view={view} embedded={preview} eyebrow="Get on the list">
       {show ? (
         <div className={css.show} data-testid="fans-show">
           <span className={css.dot} />
@@ -240,19 +290,19 @@ export function FanList({ slug, showId }: { slug: string; showId?: string }) {
       <p className={css.pitch}>{pitch}</p>
       <form className={css.form} onSubmit={submit} noValidate>
         <label className={css.field}>Email
-          <input type="email" autoComplete="email" inputMode="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} data-testid="fans-email" />
+          <TextInput bare type="email" autoComplete="email" inputMode="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} data-testid="fans-email" />
         </label>
         <label className={css.field}>Name · optional
-          <input type="text" autoComplete="name" placeholder="So we can say hi" value={name} onChange={(e) => setName(e.target.value)} data-testid="fans-first-name" />
+          <TextInput bare type="text" autoComplete="name" placeholder="So we can say hi" value={name} onChange={(e) => setName(e.target.value)} data-testid="fans-first-name" />
         </label>
         <label className={css.field}>Zip code · optional
-          <input type="text" autoComplete="postal-code" inputMode="numeric" maxLength={5} placeholder="80302" value={zip} onChange={(e) => setZip(e.target.value.replace(/\D/g, ""))} data-testid="fans-zip" />
+          <TextInput bare type="text" autoComplete="postal-code" inputMode="numeric" maxLength={5} placeholder="80302" value={zip} onChange={(e) => setZip(e.target.value.replace(/\D/g, ""))} data-testid="fans-zip" />
         </label>
         {error ? <p className={css.error} role="alert" data-testid="fans-error">{error}</p> : null}
         <button type="submit" className={css.btn} disabled={busy} data-testid="fans-join"><MailIcon />Join the list</button>
         <p className={css.fine}>{view.wording}</p>
       </form>
       {rest}
-    </div></main>
+    </Frame>
   );
 }

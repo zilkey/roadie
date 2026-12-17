@@ -2,7 +2,7 @@
 import { useRef, useState } from "react";
 import Link, { useArtist } from "@/lib/artist";
 import { useCollection, type Row } from "@/lib/firestore-hooks";
-import { ErrorBox, useCommand } from "@/components/ui";
+import { ErrorBox, useCommand, NativeSelect, TextInput } from "@/components/ui";
 import { InlineValue, PencilButton } from "@/components/InlineValue";
 import { SaveStatus } from "@/components/SaveStatus";
 import { useAutosave } from "@/lib/autosave";
@@ -15,6 +15,10 @@ import { UnfinishedPlaceholder } from "./kit";
 import { DayPreview, dayMinute } from "./DayPreview";
 import { DayOfContact } from "./DayOfContact";
 import { ShowTourRow, useShowTour } from "./ShowTourRow";
+import { WherePicker } from "./WherePicker";
+import { NewRecordDrawer } from "@/components/drafts/NewRecordDrawer";
+import { venueForm } from "@/components/booking/common";
+import { draftPath } from "@/schema/drafts";
 
 type Where = "venue" | "house" | "festival";
 type TimeKey = "loadIn" | "soundcheck" | "doors" | "showStart" | "set";
@@ -32,9 +36,10 @@ function formOf(s: ShowRow): Form {
   };
 }
 
-/** Why this combination can't be saved yet, or null. */
-function problemOf(f: Form): string | null {
+/** Why this combination can't be saved yet, or null. A draft saves without a place (it can't be added without one). */
+function problemOf(f: Form, draft = false): string | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(f.date)) return "Pick a date.";
+  if (draft && f.where !== "house") return null;
   if (f.where !== "house" && !f.venueId && !f.editionId) return "Choose a venue, or the festival if the venue is TBD.";
   if (f.where === "house" && !f.city.trim()) return "Add the city.";
   return null;
@@ -73,12 +78,14 @@ function timesWith(s: ShowRow, change: Partial<Record<TimeKey, string>> & { setL
 }
 
 /** Where & when: venue, address (Google Maps), times, day-of contact, calendar. Admins change the venue and date behind the pencil; everything else edits in place. */
-export function WhereWhenCard({ show, admin }: { show: ShowRow; admin: boolean }) {
+export function WhereWhenCard({ show, admin, focusFirst }: { show: ShowRow; admin: boolean; focusFirst?: boolean }) {
   const { call, error: cmdError, setError } = useCommand();
-  const [editing, setEditing] = useState(false);
+  // A draft opens with its fields ready: where it is and when are what it needs.
+  const [editing, setEditing] = useState(!!show.draft);
   const [form, setForm] = useState<Form>(() => formOf(show));
   const [problem, setProblem] = useState<string | null>(null);
   const [addingTimes, setAddingTimes] = useState(false);
+  const [newVenue, setNewVenue] = useState(false);
   // The last valid form sent to autosave: each change sends only what differs from it.
   const sent = useRef<Form>(form);
   const as = useAutosave({ command: "shows.update", id: show.id, rev: show.rev, scope: "where-when", title: showName(show) });
@@ -89,6 +96,11 @@ export function WhereWhenCard({ show, admin }: { show: ShowRow; admin: boolean }
   const contacts = useCollection<Contact>("contacts", { where: [["artistId", "==", artistId]], skip: !admin || !editing });
   const editions = useCollection<Edition>("editions", { skip: !admin || !editing });
   const venue = (venues.rows ?? []).find((v) => v.id === form.venueId);
+  const edition = (editions.rows ?? []).find((e) => e.id === form.editionId);
+  // What the Where box reads when it is not being typed in.
+  const whereLabel = form.where === "house" ? "Private event"
+    : form.venueId ? (venue ? `${venue.name} · ${venue.address.city}` : show.venue?.name ?? "")
+    : form.editionId ? (edition ? `${edition.festivalName} ${edition.label}` : show.editionName ?? "") : "";
 
   function start() {
     const f = formOf(show);
@@ -98,7 +110,7 @@ export function WhereWhenCard({ show, admin }: { show: ShowRow; admin: boolean }
   function set(p: Partial<Form>) {
     const next = { ...form, ...p };
     setForm(next);
-    const why = problemOf(next);
+    const why = problemOf(next, !!show.draft);
     setProblem(why);
     if (why) return;
     const patch = patchOf(sent.current, next);
@@ -129,16 +141,16 @@ export function WhereWhenCard({ show, admin }: { show: ShowRow; admin: boolean }
   const nothing = !t.loadIn && !t.soundcheck && !t.doors && !t.showStart && !t.set && !len;
   const setText = t.set ? (len ? `${fmtTime(t.set)} – ${endsAt(t.set, len).toLowerCase()}` : fmtTime(t.set)) : "";
   const nameEl = show.venue
-    ? <Link href={`/booking/venues/${show.venue.id}`} className="text-[1.0625rem] font-bold" style={{ color: "var(--ink)" }} data-testid="where-venue">{show.venue.name}</Link>
-    : <span className="text-[1.0625rem] font-bold" data-testid="where-venue">{show.editionId && kindOf(show) !== "house" ? "Venue TBD" : showName(show)}</span>;
+    ? <Link href={`/booking/venues/${show.venue.id}`} className="text-lg font-extrabold" style={{ color: "var(--ink)" }} data-testid="where-venue">{show.venue.name}</Link>
+    : <span className="text-lg font-extrabold" data-testid="where-venue">{show.editionId && kindOf(show) !== "house" ? "Venue TBD" : showName(show)}</span>;
 
   const arrives = tourInfo.arrival && <span className="s d-muted" data-testid="where-arrival"> · arriving {fmtTime(tourInfo.arrival)} from the tour&apos;s drive</span>;
   const row = (k: TimeKey, label: string) => (
     <div key={k} className="contents" data-testid={`where-row-${k}`}>
       <span className="lbl self-center">{label}</span>
       <div className="flex min-w-0 flex-wrap items-center">
-        <InlineValue testid={`where-${k}`} label={label} kind="time" value={t[k] ?? ""} canEdit={admin} autoStart={addingTimes && k === "loadIn" && nothing}
-          display={<b>{k === "set" ? setText : fmtTime(t[k] ?? "")}</b>} emptyLabel="Add…" className="justify-self-start"
+        <InlineValue testid={`where-${k}`} label={label} kind="time" value={t[k] ?? ""} canEdit={admin} openOnTab autoStart={addingTimes && k === "loadIn" && nothing}
+          display={<b className="whitespace-nowrap">{k === "set" ? setText : fmtTime(t[k] ?? "")}</b>} emptyLabel="Add…" className="justify-self-start"
           onSave={(v) => saveTimes({ [k]: v })} error={cmdError} />
         {k === "loadIn" && t.loadIn && arrives}
       </div>
@@ -148,7 +160,7 @@ export function WhereWhenCard({ show, admin }: { show: ShowRow; admin: boolean }
     <div key="length" className="contents" data-testid="where-row-length">
       <span className="lbl self-center">Set length</span>
       <div className="flex min-w-0 items-center">
-        <InlineValue testid="where-length" label="Set length" kind="text" value={len ? fmtDuration(len) : ""} canEdit={admin} placeholder="2h, 2:30, 90m"
+        <InlineValue testid="where-length" label="Set length" kind="text" value={len ? fmtDuration(len) : ""} canEdit={admin} openOnTab placeholder="2h, 2:30, 90m"
           display={<b>{len ? fmtDuration(len) : ""}</b>} className="justify-self-start"
           validate={(v) => (v && parseDuration(v) === null ? "Couldn't read that. Try 2h, 2:30 or 90m." : null)}
           onSave={(v) => saveTimes({ setLengthSec: v ? parseDuration(v) : null })} error={cmdError} />
@@ -164,38 +176,29 @@ export function WhereWhenCard({ show, admin }: { show: ShowRow; admin: boolean }
   return (
     <section className={`card${editing ? " editing" : ""}`} data-testid="where-when" data-editing={editing ? "1" : undefined}>
       <div className="card-head">
-        <div className="flex flex-wrap items-center gap-2.5"><h2>Where &amp; when</h2></div>
-        {editing ? <span className="tag">Editing</span>
+        <div className="flex flex-wrap items-center gap-3"><h2>Where &amp; when</h2></div>
+        {editing ? <span className="badge neutral sm">Editing</span>
           : admin && <PencilButton label="Change venue or date" onClick={start} testid="where-when-edit" />}
       </div>
       <div className="grid gap-4">
         {editing && (
           <>
-            <div className="grid gap-3.5 sm:grid-cols-2">
-              <label className="grid gap-1"><L>Where</L>
-                <select className="select" value={f.where} onChange={(e) => set({ where: e.target.value as Where })} data-testid="where-kind">
-                  <option value="venue">Venue</option><option value="house">Private event</option><option value="festival">Festival / Series</option>
-                </select></label>
-              <label className="grid gap-1"><L>Date</L>
-                <input className="input" type="date" value={f.date} onChange={(e) => set({ date: e.target.value })} data-testid="where-date" /></label>
-            </div>
-            {f.where === "house" ? <HostFields f={f} set={set} contacts={contacts.rows ?? []} /> : (
-              <label className="grid gap-1"><L>Venue</L>
-                <select className="select" value={f.venueId} onChange={(e) => set({ venueId: e.target.value })} data-testid="where-venue-select">
-                  <option value="">{f.editionId ? "Venue TBD" : "Choose a venue…"}</option>
-                  {f.venueId && !venue && show.venue && <option value={f.venueId}>{show.venue.name}</option>}
-                  {[...(venues.rows ?? [])].sort((a, b) => a.name.localeCompare(b.name)).map((v) => <option key={v.id} value={v.id}>{v.name} · {v.address.city}</option>)}
-                </select>
-                {venue && <span className="s" data-testid="where-venue-hint">{venueAddress(venue)} — from the venue record · <a href={mapsUrl(venueAddress(venue) || venue.name)} target="_blank" rel="noopener noreferrer">Open in Google Maps ↗</a></span>}
-              </label>
-            )}
-            <label className="grid gap-1"><L>Part of a festival or series</L>
-              <select className="select" value={f.editionId} onChange={(e) => set({ editionId: e.target.value })} data-testid="where-edition">
-                <option value="">No</option>
-                {f.editionId && !(editions.rows ?? []).some((e) => e.id === f.editionId) && <option value={f.editionId}>{show.editionName ?? "Current"}</option>}
-                {[...(editions.rows ?? [])].sort((a, b) => `${a.festivalName} ${a.label}`.localeCompare(`${b.festivalName} ${b.label}`))
-                  .map((e) => <option key={e.id} value={e.id}>{e.festivalName} {e.label}</option>)}
-              </select></label>
+            <label className="grid gap-1"><L>Where</L>
+              <WherePicker autoFocus={focusFirst} value={whereLabel}
+                venues={(venues.rows ?? []).map((v) => ({ kind: "venue" as const, id: v.id, label: v.name, sub: v.address.city }))}
+                festivals={[...(editions.rows ?? [])].map((e) => ({ kind: "festival" as const, id: e.id, label: `${e.festivalName} ${e.label}` }))}
+                onPick={(o) => {
+                  if (o.kind === "new") setNewVenue(true);
+                  else if (o.kind === "house") set({ where: "house", venueId: "", editionId: "" });
+                  else if (o.kind === "festival") set({ where: "festival", editionId: o.id, venueId: "" });
+                  else set({ where: "venue", venueId: o.id, editionId: "" });
+                }} />
+              {venue && <span className="s" data-testid="where-venue-hint">{venueAddress(venue)} — from the venue record · <a href={mapsUrl(venueAddress(venue) || venue.name)} target="_blank" rel="noopener noreferrer">Directions ↗</a></span>}
+            </label>
+            <label className="grid gap-1"><L>Date</L>
+              <TextInput measure="s" type="date" value={f.date} onChange={(e) => set({ date: e.target.value })} data-testid="where-date" /></label>
+            {f.where === "house" && <HostFields f={f} set={set} contacts={contacts.rows ?? []} />}
+            {newVenue && <NewVenueDrawer onClose={() => setNewVenue(false)} onMade={(id) => { setNewVenue(false); set({ where: "venue", venueId: id, editionId: "" }); }} />}
             <ErrorBox error={problem} />
             <div className="flex flex-wrap items-center justify-between gap-3">
               <SaveStatus {...as.statusProps} />
@@ -204,13 +207,13 @@ export function WhereWhenCard({ show, admin }: { show: ShowRow; admin: boolean }
             <hr style={{ border: 0, borderTop: "1px solid var(--border)", margin: 0 }} />
           </>
         )}
-        <div className={`grid gap-5${nothing ? "" : " md:grid-cols-2"}`}>
+        <div className="@container"><div className={`grid gap-6${nothing ? "" : " @xl:grid-cols-2"}`}>
           <div className="grid min-w-0 content-start gap-4">
             {!editing && (
               <div className="grid justify-items-start gap-1">
                 <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                   {nameEl}
-                  <a href={mapsUrl(mapQ)} target="_blank" rel="noopener noreferrer" className="text-[0.9375rem]" data-testid="where-maps">Directions ↗</a>
+                  <a href={mapsUrl(mapQ)} target="_blank" rel="noopener noreferrer" className="text-base" data-testid="where-maps">Directions ↗</a>
                 </div>
                 {mapLabel && <span className="s" data-testid="where-address-line">{mapLabel}</span>}
               </div>
@@ -218,24 +221,27 @@ export function WhereWhenCard({ show, admin }: { show: ShowRow; admin: boolean }
             {nothing && !addingTimes ? (
               <UnfinishedPlaceholder testid="where-no-times" lead="No times yet."
                 actions={admin ? <button type="button" className="btn ghost sm" onClick={() => setAddingTimes(true)} data-testid="where-add-times">Add times</button> : undefined}>
-                Add load-in, soundcheck, doors and set time so everyone knows when to show up.
+                Load-in, soundcheck, doors, set time.
               </UnfinishedPlaceholder>
             ) : (
               <div className="grid content-start gap-2">
-                <div className="grid grid-cols-[7.5rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5" data-testid="where-times">{rows}</div>
+                <div className="grid grid-cols-[7.5rem_minmax(0,1fr)] items-center gap-x-3 gap-y-2" data-testid="where-times">{rows}</div>
                 {addingTimes && admin && <span className="s" data-testid="where-times-hint">Tab moves to the next time. Each one saves as you leave it.</span>}
-              </div>
-            )}
-            {!editing && <ShowTourRow show={show} admin={admin} info={tourInfo} onPick={pickTour} />}
-            <DayOfContact show={show} admin={admin} />
-            {!editing && (
-              <div className="s flex flex-wrap items-center gap-x-5 gap-y-1" data-testid="where-foot">
-                <CalendarSend kind="shows" id={show.id} eventId={show.calendarEventId} admin={admin} off={isOff(show)} testid="where-calendar" />
               </div>
             )}
           </div>
           {!nothing && <DayPreview times={t} />}
         </div>
+        {/* Below the timeline, so these rows run the card's full width instead of a narrow column beside it. */}
+        <div className="mt-4 grid min-w-0 content-start gap-4">
+          {!editing && <ShowTourRow show={show} admin={admin} info={tourInfo} onPick={pickTour} />}
+          <DayOfContact show={show} admin={admin} />
+          {!editing && (
+            <div className="s flex flex-wrap items-center gap-x-6 gap-y-1" data-testid="where-foot">
+              <CalendarSend kind="shows" id={show.id} eventId={show.calendarEventId} admin={admin} off={isOff(show)} testid="where-calendar" />
+            </div>
+          )}
+        </div></div>
       </div>
     </section>
   );
@@ -248,18 +254,29 @@ function HostFields({ f, set, contacts }: { f: Form; set(p: Partial<Form>): void
   return (
     <div className="grid gap-3">
       <L>Hosts</L>
-      <div className="flex flex-wrap gap-1.5" data-testid="where-hosts">
+      <div className="flex flex-wrap gap-2" data-testid="where-hosts">
         {hosts.map((c) => <button key={c.id} type="button" className="btn sm acc" aria-label={`Remove ${c.name}`} onClick={() => set({ hostContactIds: f.hostContactIds.filter((x) => x !== c.id) })}>{c.name} ×</button>)}
         {!hosts.length && <span className="s">No host yet.</span>}
       </div>
-      <select className="select" value="" aria-label="Add a host" data-testid="where-host-add" onChange={(e) => e.target.value && set({ hostContactIds: [...f.hostContactIds, e.target.value] })}>
+      <NativeSelect value="" aria-label="Add a host" data-testid="where-host-add" onChange={(e) => e.target.value && set({ hostContactIds: [...f.hostContactIds, e.target.value] })}>
         <option value="">Add a host from contacts…</option>
         {others.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-      </select>
-      <div className="grid gap-3.5 sm:grid-cols-2">
-        <label className="grid gap-1"><L>City</L><input className="input" value={f.city} onChange={(e) => set({ city: e.target.value })} data-testid="where-city" /></label>
-        <label className="grid gap-1"><L>Address (band only)</L><input className="input" value={f.address} onChange={(e) => set({ address: e.target.value })} data-testid="where-address" /></label>
+      </NativeSelect>
+      <div className="grid gap-4 tablet:grid-cols-2">
+        <label className="grid gap-1"><L>City</L><TextInput value={f.city} onChange={(e) => set({ city: e.target.value })} data-testid="where-city" /></label>
+        <label className="grid gap-1"><L>Address (band only)</L><TextInput value={f.address} onChange={(e) => set({ address: e.target.value })} data-testid="where-address" /></label>
       </div>
     </div>
+  );
+}
+
+/** "+ New venue" from the Where box: the booking list's own few fields (name, town, type), saved to the venue directory. */
+function NewVenueDrawer({ onClose, onMade }: { onClose(): void; onMade(id: string): void }) {
+  const { call } = useCommand();
+  return (
+    <NewRecordDrawer title="New venue" testid="new-venue" draft={{ path: draftPath.newIn("venues"), title: (v) => `New venue${v.name ? ` · ${v.name}` : ""}` }}
+      fields={["name", "city", "state", "type"].map((k) => venueForm.fields.find((f) => f.key === k)!)} initial={venueForm.blank} build={venueForm.build}
+      onSubmit={async (d, meta) => { const r = await call<{ id: string }>("venues.create", d, meta); if (r?.id) onMade(r.id); return !!r; }} onClose={onClose}
+      note={<p className="s m-0">Other bands will see this venue&apos;s name, address and details.</p>} />
   );
 }

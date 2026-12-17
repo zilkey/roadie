@@ -361,6 +361,24 @@ test("setlists: a transition note rides on the song below it: kept on save, trim
   assert.equal((await db.get(SYS, "setlistTemplates", t))!.items[1].transitionNote, "Eric counts in");
 });
 
+test("rehearsals: import songs from a show's own setlist (showId), and exactly one of templateId or showId is required", async () => {
+  const a = (await cmd("songs.create", { title: "Glass Coast", status: "active" })).id;
+  const b = (await cmd("songs.create", { title: "Ruby Hill", status: "active" })).id;
+  const v = (await cmd("venues.create", venue("Import Hall"))).id;
+  const p = (await cmd("pitches.flag", { kind: "venue", id: v })).id;
+  const showId = (await cmd("shows.create", { pitchId: p, date: "2027-02-06", venueId: v, times: { set: "20:00", setLengthSec: 2700 }, needs: { poster: false, backline: false, merch: false } })).id as string;
+  await cmd("setlists.setItems", { showId, items: [{ type: "song", songId: a }, { type: "break" }, { type: "song", songId: b }] });
+  const { id } = await cmd("rehearsals.create", { date: "2027-02-01", songs: [] });
+  const imp = await cmd("rehearsals.importSetlist", { id, showId, songIds: [a, b] });
+  assert.equal(imp.added, 2);
+  const r = (await db.get(SYS, "rehearsals", id)) as any;
+  assert.deepEqual(r.songs.map((s: any) => s.title), ["Glass Coast", "Ruby Hill"]);
+  assert.deepEqual([r.fromSetlistId, r.fromSetlistKind], [showId, "show"]);
+  await assert.rejects(cmd("rehearsals.importSetlist", { id, songIds: [a] }), /templateId or a showId/);
+  await assert.rejects(cmd("rehearsals.importSetlist", { id, showId, templateId: "x", songIds: [a] }), /templateId or a showId/);
+  await assert.rejects(cmd("rehearsals.importSetlist", { id, showId: "nope", songIds: [a] }), /not found/i);
+});
+
 test("rehearsals: import songs from a setlist template (append and replace, breaks skipped); set and clear the location", async () => {
   const a = (await cmd("songs.create", { title: "Glass Coast", status: "active" })).id;
   const b = (await cmd("songs.create", { title: "Ruby Hill", status: "active" })).id;

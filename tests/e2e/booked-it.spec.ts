@@ -31,6 +31,7 @@ test("Booked it on a festival-year pitch makes a festival show, venue TBD", asyn
     await expect(page).toHaveURL(/\/calendar$/);
     await page.goto(A(`/booking/pitches/${p.id}`));
     await page.getByTestId("booked-it").click();
+    await expect(page.getByTestId("book-dialog")).toBeVisible();
     await expect(page.getByTestId("book-form")).toBeVisible();
     await page.getByTestId("book-date-2031-06-14").check();
     const made = page.waitForResponse((r) => r.url().endsWith("/api/commands/shows.create"));
@@ -38,8 +39,8 @@ test("Booked it on a festival-year pitch makes a festival show, venue TBD", asyn
     const r = await made;
     expect(r.ok(), await r.text()).toBeTruthy();
     showId = ((await r.json()) as { result: { id: string } }).result.id;
-    await expect(page.getByTestId("status-chip")).toHaveText("Booked");
-    await page.goto(A(`/shows/${showId}`));
+    await expect(page).toHaveURL(new RegExp(`/shows/${showId}`)); // Create show goes to the new show
+    await expect(page.getByTestId("booked-celebration")).toContainText("You booked");
     await expect(page.locator("body")).toContainText(`Bookfest ${stamp}`);
   } finally {
     if (showId) await cmd("shows.drop", { id: showId });
@@ -75,12 +76,37 @@ test("Booked it on a promoter pitch asks which venue, with the promoter's own ve
     const r = await made;
     expect(r.ok(), await r.text()).toBeTruthy();
     showId = ((await r.json()) as { result: { id: string } }).result.id;
-    await expect(page.getByTestId("status-chip")).toHaveText("Booked");
-    await page.goto(A(`/shows/${showId}`));
+    await expect(page).toHaveURL(new RegExp(`/shows/${showId}`));
     await expect(page.locator("body")).toContainText(`Booker Room ${stamp}`);
   } finally {
     if (showId) await cmd("shows.drop", { id: showId });
     await archiveShared(page.request, "venues", v.id);
     await archiveShared(page.request, "promoters", pr.id);
+  }
+});
+
+test("Undo in the booking toast puts the pitch back and returns to it; reduced motion has no confetti", async ({ page }) => {
+  const cmd = await commands(page);
+  const stamp = Date.now().toString(36);
+  const v = await cmd("venues.create", { name: `Undo Room ${stamp}`, type: "club", address: { city: "Salida", state: "CO" }, region: "denver" });
+  const p = await cmd("pitches.flag", { kind: "venue", id: v.id });
+  await cmd("pitches.update", { id: p.id, patch: { dates: ["2031-09-13"] } });
+  try {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/signin");
+    await page.getByTestId("dev-rudy").click();
+    await expect(page).toHaveURL(/\/calendar$/);
+    await page.goto(A(`/booking/pitches/${p.id}`));
+    await page.getByTestId("booked-it").click();
+    const submit = page.getByTestId("book-submit");
+    await submit.click();
+    await expect(page.getByTestId("booked-title")).toHaveText(`You booked Undo Room ${stamp}!`);
+    await expect(page.getByTestId("confetti")).toHaveCount(0); // calmer: a gentle glow and still beams, no confetti
+    await expect(page.getByTestId("stage-lights")).toBeAttached(); // the beams stay, still
+    await page.getByTestId("toast").getByTestId("undo-button").click();
+    await expect(page).toHaveURL(new RegExp(`/booking/pitches/${p.id}`));
+    await expect(page.getByTestId("booked-it")).toBeVisible();
+  } finally {
+    await archiveShared(page.request, "venues", v.id);
   }
 });

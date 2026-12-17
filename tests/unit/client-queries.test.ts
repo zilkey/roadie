@@ -86,6 +86,7 @@ test("every ranged browser query on an artist kind or users has its composite in
 /** Browser queries whose kind or filters sit in a variable, by file, and why they need no index. */
 const KNOWN_UNREAD: Record<string, string> = {
   "src/components/CustomFieldsEditor.tsx": "songs or shows, no filters",
+  "src/components/drafts/RecordDraft.tsx": "DraftsStrip: the kind in a variable, no filters (drafts are picked out client-side)",
   "src/components/booking/PersonalTouches.tsx": "`mine` is artistId ==: equality only",
   "src/components/money/MoneyCards.tsx": "whereOf(context) is one equality",
   "src/components/money/MoneyOutModal.tsx": "a release's tracks, no filters",

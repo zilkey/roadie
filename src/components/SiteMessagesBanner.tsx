@@ -42,7 +42,7 @@ export function SiteMessagesBanner() {
     : `${plural(alert.new, "new website message")}${alert.notEmailed ? ` · ${alert.notEmailed} not emailed` : ""}`;
   return (
     <div className="shrink-0 bg-[var(--strong)] text-[var(--on-strong)] print:hidden" role="status" data-testid="site-messages-banner">
-      <Link href="/website" className="flex min-h-11 items-center gap-2 px-4 text-sm font-semibold text-[var(--on-strong)] no-underline hover:underline min-[900px]:px-5 min-[900px]:text-[0.9375rem]" data-testid="site-messages-link">
+      <Link href="/website?tab=forms" className="flex min-h-control items-center gap-2 px-4 text-sm font-semibold text-[var(--on-strong)] no-underline hover:underline tablet:px-6 tablet:text-base" data-testid="site-messages-link">
         {text}<span className="font-normal underline">Read {alert.new === 1 ? "it" : "them"}</span>
       </Link>
     </div>

@@ -24,7 +24,7 @@ test("a song's to-do shows on the song, on a show it's on the setlist of, and in
   await expect(page.getByTestId("song-page")).toBeVisible();
   const songUrl = page.url();
   const side = page.getByTestId("song-todos");
-  await expect(side.getByRole("heading", { name: /^To dos/ })).toBeVisible();
+  await expect(side.getByRole("heading", { name: /^Checklists/ })).toBeVisible();
   await side.getByTestId("new-list-actions").click();
   await page.getByRole("menuitem", { name: "Blank list", exact: true }).click();
   await side.getByTestId("new-list-name").fill(name);

@@ -64,7 +64,7 @@ export async function answerPending(who: Who, req: ConfirmRequest, now = new Dat
     const r = await runCommandTool(s, pending.command, input, recorded);
     await setPending(req.threadId, req.pendingId, { status: "done", runId: r.runId, ...(pending.picks?.length ? { input } : {}) });
     await patchMessageAction(req.threadId, pending.messageId, card, { status: "done", ...(pending.fields ? { fields: picked(pending.fields, req.picks) } : {}) });
-    const actions: AssistantAction[] = r.wrote ? [{ kind: "readback", label: r.label!, runId: r.runId, ...savedId(r.result) }] : [];
+    const actions: AssistantAction[] = r.wrote ? [{ kind: "readback", label: r.label!, runId: r.runId, ...savedId(r.result, pending.command) }] : [];
     let see = seePitch(pending.command, r.result);
     // The steps kept with this card ("then add it to the campaign"), on the record it just made, in the same run.
     const made = (r.result as { id?: unknown } | null)?.id;
@@ -73,7 +73,7 @@ export async function answerPending(who: Who, req: ConfirmRequest, now = new Dat
       try {
         if (typeof made !== "string") throw new AppError("invalid_input", "the card made nothing to act on", 400);
         const step = await runCommandTool(s, t.command, fillCardRef(t.input, req.pendingId, made), recorded);
-        if (step.wrote) actions.push({ kind: "readback", label: step.label!, runId: step.runId, ...savedId(step.result) });
+        if (step.wrote) actions.push({ kind: "readback", label: step.label!, runId: step.runId, ...savedId(step.result, t.command) });
         see = seePitch(t.command, step.result) ?? see;
       } catch (e) {
         if (!(e instanceof AppError)) console.error(e);

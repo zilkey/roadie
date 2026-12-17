@@ -16,6 +16,8 @@ export function WhoPlays({ musicians, parts, admin, onSave }: { musicians: reado
   const [mine, setMine] = useState<SongPart[] | null>(null);
   useEffect(() => setMine(null), [parts]);
   const list = mine ?? parts;
+  // A person with no part yet reads as their instruments in plain text (a new song starts that way); "Set part" opens the toggles.
+  const [opened, setOpened] = useState<Set<string>>(new Set());
   const band = bandMembers(musicians);
   if (!band.length) return null;
 
@@ -60,7 +62,13 @@ export function WhoPlays({ musicians, parts, admin, onSave }: { musicians: reado
           <div key={m.id} className="sf-row" data-testid="who-plays-row" data-musician={m.name}>
             <dt className="lbl">{m.name}</dt>
             <dd>
-              <div className="flex flex-wrap gap-1.5">
+              {!p && !opened.has(m.id) ? (
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="s" data-testid="who-plays-unset-text">{m.instruments.join(" · ") || "No instruments"}</span>
+                  <button type="button" className="btn quiet sm" data-testid="who-plays-set" onClick={() => setOpened(new Set([...opened, m.id]))}>Set part</button>
+                </div>
+              ) : (
+              <div className="flex flex-wrap gap-2">
                 {m.instruments.map((inst) => (
                   <button key={inst} type="button" className="pick" data-testid="who-plays-chip" aria-pressed={on.some((x) => sameInstrument(x, inst))} onClick={() => toggle(inst)}>{inst}</button>
                 ))}
@@ -72,6 +80,7 @@ export function WhoPlays({ musicians, parts, admin, onSave }: { musicians: reado
                 <button type="button" className="pick" data-testid="who-plays-none" aria-pressed={!!p && p.instruments.length === 0} onClick={() => set(m, [])}>Not playing</button>
                 <button type="button" className="pick" data-testid="who-plays-unset" aria-pressed={!p} onClick={() => set(m, null)}>Not set</button>
               </div>
+              )}
             </dd>
           </div>
         );

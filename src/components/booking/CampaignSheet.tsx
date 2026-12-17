@@ -1,10 +1,10 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link, { useArtist, useArtistRouter as useRouter, useHref } from "@/lib/artist";
-import { ErrorBox, useCommand } from "@/components/ui";
-import { StatusChip, type PitchRow, type useBooking } from "@/components/booking/common";
+import { ColumnsButton, EmptyState, ErrorBox, ListToolbar, useCommand, NativeSelect } from "@/components/ui";
+import { PitchStatus, type PitchRow, type useBooking } from "@/components/booking/common";
 import { useVenueTypes } from "@/lib/venueTypes";
-import { STATUS_LABEL, isActive, todayStr, weekOut, type Status } from "@/lib/booking";
+import { STATUS_LABEL, fmtDate, isActive, todayStr, weekOut, type Status } from "@/lib/booking";
 import { inCampaign, statusCounts, type CampaignKey, type CampaignLike } from "@/lib/campaigns";
 import { campaignArg } from "@/components/booking/FlagCampaign";
 import { faviconUrl, hasMatch, type HasFilter } from "@/lib/campaignTable";
@@ -13,6 +13,7 @@ import { toast, UNDO_MS } from "@/components/Toasts";
 import { sheetRows, type PitchedShow, type RowCache, type SheetRow } from "@/lib/campaignSheet/rows";
 import { useCollection, useDocs } from "@/lib/firestore-hooks";
 import { FILTER_KEYS, OPEN_STATUSES, columnDefs, followUpOf, followUpText, moveSheetColumn, sheetColumns, visibleColumns, type SheetCol, type SheetKey } from "@/lib/campaignSheet/columns";
+import { dropKey } from "@/lib/listView";
 import { SaveQueue, cellKey, type CellSave, type SaveJob } from "@/lib/campaignSheet/saves";
 import { BLANK, clearFilter, passes, readFilters, toggleValue, valueCounts, writeFilters, type Filters } from "@/lib/sheet/filter";
 import { nextSort, readSort, sortRows, writeSort, type SheetSort } from "@/lib/sheet/sort";
@@ -20,12 +21,14 @@ import { parseCellDate } from "@/lib/sheet/dates";
 import { Sheet, type GridColumn, type SheetItem } from "@/components/sheet/Sheet";
 import type { EditValue } from "@/components/sheet/CellEditor";
 import { AddToTourDialog } from "@/components/booking/AddToTourDialog";
+import { BookedItDialog } from "@/components/booking/BookedItForm";
 import { MoveToCampaignDialog } from "@/components/booking/MoveToCampaign";
 import { FollowUpDialog } from "@/components/booking/FollowUpDialog";
 import { SheetColumnsDialog } from "@/components/booking/SheetColumns";
 import type { ThreadLike } from "@/lib/emailCells";
 import type { Campaign, VenueEvent, VenueEventNote } from "@/schema";
 import type { SheetColumn } from "@/schema/campaigns";
+import { Icon } from "@/components/ui/icons";
 
 type Booking = ReturnType<typeof useBooking>;
 
@@ -61,11 +64,13 @@ const GROUPS: [Group, string][] = [["promoter", "Promoter"], ["status", "Status"
  * the save queue (one command per cell, baseRev chained, Undo through history.undoRun); the promoter bands, the selection bar,
  * email.checkDrafts and Write follow-up. The grid itself is components/sheet/Sheet.tsx.
  */
-export function CampaignSheet({ b, campaign, camp, live, threads, weKnow, columnsOpen, onColumns }: {
+export function CampaignSheet({ b, campaign, camp, live, threads, weKnow, columnsOpen, onColumns, view }: {
   b: Booking; campaign: CampaignKey; camp?: Campaign; live: ReadonlyMap<string, CampaignLike>;
   threads?: readonly ThreadLike[]; weKnow: ReadonlySet<string>;
   /** ⋮ › Columns, or the toolbar's Columns: the sheet's own chooser. */
   columnsOpen: boolean; onColumns(open: boolean): void;
+  /** The toolbar's Grid / List toggle (the page owns the choice). */
+  view: ReactNode;
 }) {
   const router = useRouter();
   const href = useHref();
@@ -204,6 +209,7 @@ export function CampaignSheet({ b, campaign, camp, live, threads, weKnow, column
     void checkDrafts("email.checkDrafts", { pitchIds: drafted });
   }, [drafted.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const [followUp, setFollowUp] = useState<{ pitch: PitchRow; threadId?: string } | null>(null);
+  const [bookingPitch, setBookingPitch] = useState<PitchRow | null>(null);
 
   // ---------- the grid's columns ----------
   const { call: callOpen, error: openError } = useCommand();
@@ -213,19 +219,21 @@ export function CampaignSheet({ b, campaign, camp, live, threads, weKnow, column
   };
   const cols: GridColumn<Row>[] = useMemo(() => visibleColumns(defs, keys).map((c: SheetCol): GridColumn<Row> => ({
     key: c.key, label: c.label, width: c.width, text: c.text,
-    render: RENDER[c.key],
+    render: c.key === "due" ? (r) => dueCell(r, today) : RENDER[c.key],
     edit: c.edit ? (c.edit.kind === "pick" ? { kind: "pick", options: c.edit.options, value: c.edit.value } : { kind: c.edit.kind, value: c.edit.value } as GridColumn<Row>["edit"]) : undefined,
     clearable: c.key !== "status" && c.key !== "lineup" && c.key !== "due",
     link: c.link ? (r) => { const l = c.link!(r); return !l ? null : "followUp" in l ? { onOpen: () => setFollowUp({ pitch: r.pitch, threadId: l.followUp.threadId }) } : l; } : undefined,
     note: c.editedOn,
     detail: c.key === "followUp" ? (r) => { const f = followUpOf(r); return [f?.newThread ? "new thread" : "", f?.more ? `+${f.more} more` : ""].filter(Boolean).join(", "); } : undefined,
     editInstead: c.key === "due" ? (r) => (r.pitch.nextStep ? undefined : "nextStep") : undefined,
-  })), [defs, keys]);
+  })), [defs, keys, today]);
 
-  const commit = (r: Row, key: string, v: EditValue) => {
+  const commit = (r: Row, key: string, v: EditValue): void | "stay" => {
     const p = r.pitch, label = defs[key as SheetKey]?.label ?? key;
     const update = (patch: Record<string, unknown>): SaveJob => ({ pitchId: p.id, col: key, cmd: "pitches.update", input: { id: p.id, patch }, patch, label, name: r.name });
     let job: SaveJob | null = null;
+    // Booked is not just a label: it opens Booked it (date, create the show). Cancelling leaves the status as it was.
+    if (key === "status" && v === "booked" && p.status !== "booked") { setBookingPitch(p); return "stay"; } // the selection stays on this row, so Cancel leaves it where it was
     if (key === "status" && typeof v === "string" && v && v !== p.status) job = { pitchId: p.id, col: key, cmd: "pitches.move", input: { id: p.id, status: v }, patch: { status: v }, label, name: r.name };
     if (key === "lineup" && typeof v === "string" && v !== (p.pitchedAs ?? "")) job = update({ pitchedAs: v || null });
     if (key === "nextStep" && typeof v === "string") {
@@ -326,8 +334,7 @@ export function CampaignSheet({ b, campaign, camp, live, threads, weKnow, column
         {g.promoterId ? (own ? <Link href={`/booking/pitches/${own.id}`} className="nm" data-testid={`band-name-${g.promoterId}`}>{g.label}</Link>
           : <button type="button" className="nm link" onClick={() => void openPromoterPitch(g.promoterId!)} data-testid={`band-name-${g.promoterId}`}>{g.label}</button>)
           : <b>{g.label}</b>}
-        {g.promoterId && <span className="chip">Promoter</span>}
-        <span className="s" data-testid={`band-roll-${g.promoterId ?? key}`}>{roll}</span>
+        <span className="s" data-testid={`band-roll-${g.promoterId ?? key}`}>{g.rows.length} · {roll}</span>
         {write && <Link href={write} className="font-semibold" data-testid={`band-write-${g.promoterId}`}>Write one email</Link>}
       </span>
     );
@@ -340,7 +347,7 @@ export function CampaignSheet({ b, campaign, camp, live, threads, weKnow, column
     return (
       <span key={k} className="chip w lg" data-testid={`filter-chip-${k}`}>
         {defs[k as SheetKey]?.label}: {words.length ? words.join(", ") : "none"}
-        <button type="button" aria-label={`Clear the ${defs[k as SheetKey]?.label} filter`} onClick={() => setFilters(clearFilter(filters, k))}>×</button>
+        <button type="button" aria-label={`Clear the ${defs[k as SheetKey]?.label} filter`} onClick={() => setFilters(clearFilter(filters, k))}><Icon name="close" size={16} /></button>
       </span>
     );
   });
@@ -349,24 +356,22 @@ export function CampaignSheet({ b, campaign, camp, live, threads, weKnow, column
   return (
     <div className="grid min-w-0 gap-3" data-testid="campaign-sheet">
       <ErrorBox error={error ?? openError} />
-      <div className="sheet-tools flex flex-wrap items-center gap-2">
-        <label className="flex items-center gap-1.5"><span className="s font-semibold">Group</span>
-          <select className="select w-auto" value={group} onChange={(e) => setGroup(e.target.value as Group)} aria-label="Group by" data-testid="group-by">
-            {GROUPS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-          </select>
-        </label>
-        <select className="select w-auto" value={contact} onChange={(e) => setContact(e.target.value as HasFilter)} aria-label="Filter by contact info" data-testid="contact-filter">
-          <option value="">Contact info: any</option>
-          <option value="has">Has contact info</option>
-          <option value="missing">No contact info</option>
-        </select>
-        {chips}
-        {dirty && <button type="button" className="chip a" onClick={resettle} data-testid="resort">Re-sort</button>}
-        <span className="ml-auto s" data-testid="sheet-count">{live_.length} {live_.length === 1 ? "pitch" : "pitches"}</span>
-        {camp && <button type="button" className="btn" onClick={() => onColumns(true)} data-testid="sheet-columns">Columns</button>}
-      </div>
+      <ListToolbar
+        left={<>
+          <NativeSelect value={contact} onChange={(e) => setContact(e.target.value as HasFilter)} aria-label="Filter by contact info" data-testid="contact-filter">
+            <option value="">Contact info: any</option>
+            <option value="has">Has contact info</option>
+            <option value="missing">No contact info</option>
+          </NativeSelect>
+          {chips}
+          {dirty && <button type="button" className="chip a" onClick={resettle} data-testid="resort">Re-sort</button>}
+        </>}
+        count={<span data-testid="sheet-count">{live_.length} {live_.length === 1 ? "pitch" : "pitches"}</span>}
+        group={{ groups: GROUPS.filter(([k]) => k !== "none").map(([key, label]) => ({ key, label })), value: group, onChange: (k) => setGroup(k as Group) }}
+        columns={camp ? <ColumnsButton onClick={() => onColumns(true)} testid="sheet-columns" /> : null}
+        view={view} />
       {picked.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-[#1c1b22] px-3 py-2 text-white" data-testid="selection-bar">
+        <div className="flex flex-wrap items-center gap-2 rounded-control bg-[var(--strong)] px-3 py-2 text-[var(--on-strong)]" data-testid="selection-bar">
           <b className="mr-auto" data-testid="selection-count">{picked.length} {picked.length === 1 ? "pitch" : "pitches"} selected</b>
           {pickedPromoter && (() => { const w = oneEmailFor(pickedPromoter, picked); return w ? <Link href={w} className="btn" data-testid="selection-write-one">Write one email</Link> : null; })()}
           <button type="button" className="btn acc" onClick={() => setMoveOpen(true)} data-testid="selection-move-campaign">Move to a campaign</button>
@@ -376,19 +381,29 @@ export function CampaignSheet({ b, campaign, camp, live, threads, weKnow, column
       )}
       {note && <p className="s" role="status" data-testid="selection-note">{note}</p>}
       {b.loading ? <span className="s">Loading…</span> : empty
-        ? <div className="empty" data-testid="campaign-empty"><span>{camp ? "Nothing in this campaign yet. Add pitches from Venues, Festivals & series or Venue calendars." : "Nothing in Ongoing. Tap a flag on Venues, Festivals & series or Venue calendars to add something."}</span></div>
+        ? <EmptyState testid="campaign-empty" title={camp ? "Nothing in this campaign yet." : "Nothing in Ongoing."} body={camp ? "Add pitches from Venues, Festivals & series or Venue calendars." : "Tap a flag on Venues, Festivals & series or Venue calendars to add something."} />
         : <Sheet<Row> label={camp ? `${camp.name} pitches` : "Ongoing pitches"} cols={cols} items={items} rows={byId} rowName={(r) => r.name} quiet={(r) => r.quiet}
             renderBand={renderBand} sort={sort} onSort={(k) => setSort(nextSort(sort, k))} headerMenu={headerMenu}
+            onReorder={camp ? (from, to) => { if (from !== "name" && to !== "name") void saveCols(dropKey(keys, from, to) as SheetColumn[]); } : undefined}
             picked={picked} onPicked={setPicked} cellState={cellState} cellNote={cellNote} onCommit={commit}
             onRetry={(r, k) => void q.retry(cellKey(r.id, k))} onUndo={() => void undo()} onNavigate={navigate}
             settleKey={settleKey} onDirty={setDirty} hiddenWhy="Hidden by a filter" parseDate={(t) => parseCellDate(t, { zone })} today={today}
-            empty={<div className="empty" data-testid="no-results"><span>Nothing matches.</span></div>} />}
+            empty={<EmptyState compact testid="no-results" title="Nothing matches." />} />}
       <AddToTourDialog open={tourOpen} onClose={() => setTourOpen(false)} pitches={chosen} onDone={(m) => { setNote(m); setPicked([]); }} />
       <MoveToCampaignDialog open={moveOpen} onClose={() => setMoveOpen(false)} pitchIds={picked} from={campaign} onDone={(m) => { setNote(m); setPicked([]); }} />
+      <BookedItDialog pitch={bookingPitch} onClose={() => setBookingPitch(null)} />
       <FollowUpDialog pitch={followUp?.pitch ?? null} threadId={followUp?.threadId} onClose={() => setFollowUp(null)} />
       {camp && <SheetColumnsDialog open={columnsOpen} onClose={() => onColumns(false)} campaign={camp} />}
     </div>
   );
+}
+
+/** A next step's date: plain, or in To Dos' overdue chip once it is past. */
+function dueCell(r: Row, today: string): ReactNode {
+  const due = r.pitch.nextStep?.due;
+  if (!due) return "";
+  const text = fmtDate(due);
+  return due < today ? <span className="chip r" data-testid={`due-overdue-${r.id}`} title="Overdue">{text}</span> : text;
 }
 
 /** Cells drawn as more than their text: the site icon before Name, the status chip, the New reply chip. */
@@ -398,7 +413,7 @@ const RENDER: Partial<Record<SheetKey, (r: Row) => ReactNode>> = {
     // eslint-disable-next-line @next/next/no-img-element -- a 16px favicon from another site
     return <>{src && <img src={src} alt="" width={16} height={16} loading="lazy" className="sheet-ico" />}{r.name}</>;
   },
-  status: (r) => <StatusChip status={r.pitch.status} />,
+  status: (r) => <PitchStatus status={r.pitch.status} />,
   reply: (r) => (r.cells.newReply ? <span className="chip a">New</span> : ""),
   followUp: (r) => {
     const f = followUpOf(r);

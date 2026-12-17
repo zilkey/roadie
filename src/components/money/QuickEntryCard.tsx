@@ -1,14 +1,15 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useCollection } from "@/lib/firestore-hooks";
-import { ErrorBox, useCommand } from "@/components/ui";
+import { ErrorBox, useCommand, NativeSelect, TextInput } from "@/components/ui";
 import { useArtist, useZone, Link } from "@/lib/artist";
 import { todayStr } from "@/lib/booking";
 import { useProfile } from "@/lib/auth";
-import { AdminOnlyBadge, ShowCard } from "@/components/shows/page/kit";
+import { ShowCard } from "@/components/shows/page/kit";
 import { INCOME_LABEL, METHOD_LABEL, defaultProject, formatCents, parseDollars, quickEntryOpen, type ProjectLike } from "@/lib/money";
 import { roleIn, type Income, type User } from "@/schema";
 import type { QuickEntryRow } from "@/schema/artists";
+import { date } from "@/lib/format";
 
 /**
  * Quick entry (show Money tab, admins only): the artist's template of income lines (Settings › Money) filled in at once after a show.
@@ -29,7 +30,7 @@ function load(k: string): Draft {
   } catch { /* storage blocked: start empty */ }
   return fresh();
 }
-const shortDate = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+const shortDate = (d: string) => date(d);
 const plain = (c: number) => (c % 100 ? (c / 100).toFixed(2) : String(c / 100));
 
 export function QuickEntryCard({ show }: { show: { id: string; date: string; status: string; projectId?: string; quickEntryClosed?: boolean } }) {
@@ -56,7 +57,7 @@ export function QuickEntryCard({ show }: { show: { id: string; date: string; sta
     <span className="s">Goes on <b>{projectName}</b>, the show&apos;s project · dated {shortDate(show.date)}</span>
   );
   const shell = (children: React.ReactNode) => (
-    <ShowCard title="Quick entry" testid="quick-entry" badge={<AdminOnlyBadge />} aside={head}>{children}</ShowCard>
+    <ShowCard title="Quick entry" testid="quick-entry" aside={head}>{children}</ShowCard>
   );
   if (doc && template.length === 0) {
     return shell(
@@ -66,7 +67,7 @@ export function QuickEntryCard({ show }: { show: { id: string; date: string; sta
   }
   if (!quickEntryOpen(show, todayStr(zone))) {
     return shell(
-      <button type="button" className="btn outline" disabled={busy} onClick={() => void call("shows.setQuickEntryOpen", { showId: show.id, open: true })} data-testid="qe-open">
+      <button type="button" className="btn ghost" disabled={busy} onClick={() => void call("shows.setQuickEntryOpen", { showId: show.id, open: true })} data-testid="qe-open">
         Open quick entry
       </button>,
     );
@@ -114,12 +115,12 @@ export function QuickEntryCard({ show }: { show: { id: string; date: string; sta
             <span>{INCOME_LABEL[r.category] ?? r.category} · {METHOD_LABEL[r.method] ?? r.method}</span>
             <span className="flex flex-wrap items-center gap-2">
               {r.askWhatFor && (
-                <input className="input !w-auto" aria-label={`What for, ${INCOME_LABEL[r.category]}`} placeholder="What for" value={draft.what[r.id] ?? ""}
+                <TextInput className="!w-auto" aria-label={`What for, ${INCOME_LABEL[r.category]}`} placeholder="What for" value={draft.what[r.id] ?? ""}
                   onChange={(e) => change({ what: { ...draft.what, [r.id]: e.target.value } })} data-testid={`qe-what-${r.id}`} />
               )}
-              <input className="input !w-28" inputMode="decimal" aria-label={`Amount, ${INCOME_LABEL[r.category]} ${METHOD_LABEL[r.method]}`} placeholder="$0.00" value={amountText(r)}
+              <TextInput className="!w-28" inputMode="decimal" aria-label={`Amount, ${INCOME_LABEL[r.category]} ${METHOD_LABEL[r.method]}`} placeholder="$0.00" value={amountText(r)}
                 onChange={(e) => change({ amounts: { ...draft.amounts, [r.id]: e.target.value } })} data-testid={`qe-amount-${r.id}`} />
-              <label className="flex items-center gap-1.5 s">
+              <label className="flex items-center gap-2 s">
                 <input type="checkbox" checked={draft.received[r.id] ?? true} onChange={(e) => change({ received: { ...draft.received, [r.id]: e.target.checked } })} data-testid={`qe-received-${r.id}`} /> Received
               </label>
             </span>
@@ -133,13 +134,13 @@ export function QuickEntryCard({ show }: { show: { id: string; date: string; sta
       })}
       <div className="flex flex-wrap items-center justify-between gap-3 mt-3">
         <label className="flex items-center gap-2 s">Who got it
-          <select className="select !w-auto" value={whoVal} onChange={(e) => setWho(e.target.value)} data-testid="qe-who">
+          <NativeSelect className="!w-auto" value={whoVal} onChange={(e) => setWho(e.target.value)} data-testid="qe-who">
             {admins.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-          </select>
+          </NativeSelect>
         </label>
         <span className="s">{filled.length} {filled.length === 1 ? "line" : "lines"} · {formatCents(total)}</span>
         <span className="flex items-center gap-2">
-          <button type="button" className="btn outline" disabled={busy} onClick={() => void cancel()} data-testid="qe-cancel">Cancel</button>
+          <button type="button" className="btn ghost" disabled={busy} onClick={() => void cancel()} data-testid="qe-cancel">Cancel</button>
           <button type="button" className="btn acc" disabled={busy || filled.length === 0 || badAmount || missingWhat} onClick={() => void add()} data-testid="qe-add">
             Add {filled.length} {filled.length === 1 ? "line" : "lines"}
           </button>

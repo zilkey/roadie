@@ -1,6 +1,7 @@
 // Covers the pure tour Sheet tab builder (rows and CSV).
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { splitTourDays, tourDayNumber, tourDays } from "@/lib/tours";
 import { sheetCsv, tourSheet, type SheetEntry, type SheetPitch, type SheetShow } from "@/lib/tourSheet";
 
 const e = (id: string, kind: SheetEntry["kind"], date: string | undefined, position: number, more: Partial<SheetEntry> = {}): SheetEntry => ({ id, kind, date, position, visibility: kind === "option" ? "admins" : "band", ...more });
@@ -27,7 +28,7 @@ test("one row per day: the drive, the show with times, set, sound and contact, a
   const { rows, bucket } = tourSheet(tour, entries, shows, pitches, { band: false });
   assert.deepEqual(rows.map((r) => [r.date, r.n, r.of, r.town]), [["2027-03-09", 1, 4, "Fort Collins"], ["2027-03-10", 2, 4, "Fort Collins"], ["2027-03-11", 3, 4, "Fort Collins"], ["2027-03-12", 4, 4, "Boulder"]]);
   const [d1, d2, d3, d4] = rows;
-  assert.deepEqual(d1.drive, [{ text: "Boulder → Fort Collins", sub: "1 h 5 min · 64 mi · leave by 3:20 pm", link: { kind: "entry", id: "d1" } }]);
+  assert.deepEqual(d1.drive, [{ text: "Boulder → Fort Collins", sub: "65 min · 64 mi · leave by 3:20 pm", link: { kind: "entry", id: "d1" } }]);
   assert.deepEqual(d1.show, [{ text: "Washington's", sub: "Fort Collins", link: { kind: "show", id: "s1" } }]);
   assert.deepEqual(d1.times, ["Load in 5:00 pm · Doors 7:00 pm · Set starts 8:30 pm"]);
   assert.deepEqual(d1.set, ["1h 30m"]);
@@ -54,10 +55,36 @@ test("the CSV: a header, a row per day, several things in one cell on separate l
   const csv = sheetCsv(tourSheet(tour, entries, shows, pitches, { band: false }));
   const lines = csv.split("\r\n");
   assert.equal(lines[0], "Date,Day,Town,Drive,Show,Times,Set,Sound,Contact,Stay,Notes");
-  assert.equal(lines[1], "Tue Mar 9,1 of 4,Fort Collins,Boulder → Fort Collins · 1 h 5 min · 64 mi · leave by 3:20 pm,Washington's · Fort Collins,Load in 5:00 pm · Doors 7:00 pm · Set starts 8:30 pm,1h 30m,Venue · Two wedges,Sam · 970-555-0100,Airbnb · Fort Collins · 2 nights · check in 3:00 pm,");
+  assert.equal(lines[1], "Tue Mar 9,1 of 4,Fort Collins,Boulder → Fort Collins · 65 min · 64 mi · leave by 3:20 pm,Washington's · Fort Collins,Load in 5:00 pm · Doors 7:00 pm · Set starts 8:30 pm,1h 30m,Venue · Two wedges,Sam · 970-555-0100,Airbnb · Fort Collins · 2 nights · check in 3:00 pm,");
   assert.ok(lines[2].endsWith(",\"'=Day off, no formula\""), "a leading = is quoted as text");
   assert.ok(csv.includes("\"Open\nVelour · Option 1 of 2 · also Fri Mar 12\nMuse Music · Option 2 of 2\""));
   assert.ok(csv.includes("No date yet: The State Room"));
   const band = sheetCsv(tourSheet(tour, entries, shows, pitches, { band: true }));
   assert.ok(!band.includes("Velour") && !band.includes("No date yet"));
+});
+
+test("days outside the tour's dates go last on the Sheet, unnumbered, and only the tour's own days are counted (same split as the Plan)", () => {
+  const t = { startDate: "2027-03-22", endDate: "2027-03-29" };
+  const es = [e("a", "note", "2027-01-14", 1, { text: "early" }), e("b", "note", "2027-03-22", 1, { text: "first" }), e("c", "note", "2027-04-02", 1, { text: "late" })];
+  const rows = tourSheet(t, es, shows, pitches, { band: false }).rows;
+  assert.deepEqual(rows.map((r) => [r.date, r.n, r.of]), [
+    ...Array.from({ length: 8 }, (_, i) => [`2027-03-${22 + i}`, i + 1, 8]), ["2027-01-14", null, null], ["2027-04-02", null, null],
+  ]);
+  assert.equal(splitTourDays(t, tourDays(t, es).days).own[0].date, "2027-03-22");
+  assert.equal(tourDayNumber(t, es, "2027-01-14"), null);
+  assert.deepEqual(tourDayNumber(t, es, "2027-03-22"), { n: 1, of: 8 });
+});
+
+test("a day outside the tour's dates never borrows the tour's town: only its own drive, show or stay names one", () => {
+  const t = { startDate: "2027-03-22", endDate: "2027-03-23" };
+  const es = [
+    e("d", "drive", "2027-03-23", 1, { from: { name: "Denver", address: "Denver, CO" }, to: { name: "Boulder", address: "Boulder, CO" }, minutes: 26, miles: 18.4 }),
+    e("x", "note", "2027-01-14", 1, { text: "early" }),
+  ];
+  const rows = tourSheet(t, es, shows, pitches, { band: false }).rows;
+  const byDate = Object.fromEntries(rows.map((r) => [r.date, r]));
+  assert.equal(byDate["2027-03-23"].town, "Boulder");
+  assert.equal(byDate["2027-01-14"].town, "");
+  assert.deepEqual(byDate["2027-01-14"].drive, []);
+  assert.equal(byDate["2027-03-23"].drive[0].sub, "26 min · 18 mi");
 });

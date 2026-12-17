@@ -22,7 +22,7 @@ async function as(browser: Browser, key: string) {
 }
 async function openFans(page: Page) {
   await page.goto(A("/fans"));
-  await expect(page.getByTestId("page-title")).toHaveText("Fan Page");
+  await expect(page.getByTestId("page-title")).toHaveText("Fan page");
 }
 /** The people: the Email list page. The seeded band has no Kit connected, so it is the list Roadie keeps (with Kit: email-list.spec.ts). */
 async function openList(page: Page) {
@@ -61,7 +61,7 @@ test("admin sees the totals and counts by city and show on the Fan Page, and the
   await expect(rowOf(page, "dee@example.com").getByTestId("fan-cities")).toHaveText("No city");
 });
 
-test("admin adds a fan with Add (Cancel clears the draft), edits the first name in place, and deletes after confirming", async ({ page }) => {
+test("admin adds a fan with Add (Cancel clears the draft), edits the first name in place, and unsubscribes (never deletes) with an Undo toast", async ({ page }) => {
   const email = `paper-${uniq()}@example.com`;
   await signInAs(page, "rudy");
   await openList(page);
@@ -98,15 +98,72 @@ test("admin adds a fan with Add (Cancel clears the draft), edits the first name 
   await page.reload();
   await expect(rowOf(page, email).getByTestId("fan-first-name")).toHaveValue("Pat");
 
-  // Delete asks first: Cancel keeps them, OK removes them for good.
-  await rowOf(page, email).getByTestId("fan-delete").click();
-  await expect(page.getByTestId("fan-delete-dialog")).toBeVisible();
-  await page.getByTestId("fan-delete-cancel").click();
+  // Nobody is deleted: the row's ⋯ menu at the far right (named for the person) has Unsubscribe, and there is no Delete anywhere.
+  const more = rowOf(page, email).getByTestId("fan-menu");
+  await expect(more).toHaveText("");
+  await expect(more).toHaveAccessibleName(`Actions for ${email}`);
+  await expect(page.getByTestId("fan-delete")).toHaveCount(0);
+  const moreX = (await more.boundingBox())!.x;
+  for (const td of await rowOf(page, email).locator("td").all()) {
+    if (await td.getByTestId("fan-menu").count()) continue;
+    const b = await td.boundingBox();
+    if (b && b.width > 0) expect(b.x).toBeLessThan(moreX);
+  }
+
+  // Unsubscribe is immediate with an Undo toast; Undo brings the row back.
+  await more.click();
+  await expect(page.getByRole("menuitem", { name: "Delete" })).toHaveCount(0);
+  // It asks first (fans are the one exception to undo-instead-of-confirm): Cancel, and Escape, change nothing.
+  await page.getByTestId("fan-unsubscribe").click();
+  const ask = page.getByTestId("fan-unsub-confirm-dialog");
+  await expect(ask).toContainText(`Unsubscribe Pat (${email})?`);
+  await expect(ask).toContainText("Kit only lets them back in if they confirm by email");
+  await expect(page.getByTestId("fan-unsub-confirm-cancel")).toBeFocused();
+  await page.getByTestId("fan-unsub-confirm-cancel").click();
   await expect(rowOf(page, email)).toBeVisible();
-  await rowOf(page, email).getByTestId("fan-delete").click();
-  await page.getByTestId("fan-delete-ok").click();
+  await rowOf(page, email).getByTestId("fan-menu").click();
+  await page.getByTestId("fan-unsubscribe").click();
+  await page.keyboard.press("Escape");
+  await expect(ask).not.toBeVisible();
+  await expect(rowOf(page, email)).toBeVisible();
+  await expect(page.getByTestId("toast")).toHaveCount(0);
+  await rowOf(page, email).getByTestId("fan-menu").click();
+  await page.getByTestId("fan-unsubscribe").click();
+  await page.getByTestId("fan-unsub-confirm-ok").click();
   await expect(rowOf(page, email)).toHaveCount(0);
+  await expect(page.getByTestId("toast-text")).toContainText(`Unsubscribed ${email}`);
+  await page.getByTestId("undo-button").click();
+  await expect(rowOf(page, email)).toBeVisible();
+  await expect(rowOf(page, email).getByTestId("fan-first-name")).toHaveValue("Pat");
+
+  // Unsubscribed again, they are under the Unsubscribed filter: who did it, and Resubscribe, with its own Undo.
+  await rowOf(page, email).getByTestId("fan-menu").click();
+  await page.getByTestId("fan-unsubscribe").click();
+  await page.getByTestId("fan-unsub-confirm-ok").click();
+  await expect(rowOf(page, email)).toHaveCount(0);
+  await expect(page.getByTestId("fan-filter-unsubscribed")).toContainText("Unsubscribed · 1");
   await page.reload();
+  await expect(rowOf(page, email)).toHaveCount(0);
+  await page.getByTestId("fan-filter-unsubscribed").click();
+  const left = rowOf(page, email);
+  await expect(left).toBeVisible();
+  await expect(left.getByTestId("fan-sub")).toContainText("Unsubscribed");
+  await expect(left.getByTestId("fan-sub")).toContainText("in Roadie by Rudy");
+  await left.getByTestId("fan-menu").click();
+  await page.getByTestId("fan-resubscribe").click();
+  await expect(rowOf(page, email)).toHaveCount(0);
+  await expect(page.getByTestId("toast-text")).toContainText(`Resubscribed ${email}`);
+  await page.getByTestId("undo-button").click(); // Undo of the resubscribe: unsubscribed again
+  await expect(rowOf(page, email)).toBeVisible();
+  await rowOf(page, email).getByTestId("fan-menu").click();
+  await page.getByTestId("fan-resubscribe").click();
+  await expect(rowOf(page, email)).toHaveCount(0);
+  await page.getByTestId("fan-filter-subscribed").click();
+  await expect(rowOf(page, email)).toBeVisible();
+  // Left unsubscribed, so a later spec doesn't count them.
+  await rowOf(page, email).getByTestId("fan-menu").click();
+  await page.getByTestId("fan-unsubscribe").click();
+  await page.getByTestId("fan-unsub-confirm-ok").click();
   await expect(rowOf(page, email)).toHaveCount(0);
 });
 
@@ -174,7 +231,7 @@ test("Email list is in the main menu after Booking, with a badge of people not s
     await expect(box).toBeVisible();
     if ((await box.isChecked()) !== on) {
       await box.setChecked(on);
-      await expect(page.getByTestId("save-status").first()).toHaveText("Saved"); // a full page load right after would drop the pending save
+      await expect(page.getByTestId("save-status").first()).toHaveText(/^Saved/); // a full page load right after would drop the pending save
     }
     await expect(box).toBeChecked({ checked: on });
   };

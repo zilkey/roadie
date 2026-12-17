@@ -4,10 +4,14 @@
  */
 let stack: string[] = [];
 
-/** The stack after landing on `path`: unchanged for the same page, popped when it is the page before, else pushed. */
-export function nextStack(s: string[], path: string): string[] {
+/**
+ * The stack after landing on `path`: unchanged for the same page, popped when it is the page before and the browser stepped
+ * back to it (`traversed`), else pushed. A link to the page two entries back is a new history entry, not a step back: popping
+ * there made the stack think the page before was a crumb that history no longer had (song -> release was really song -> track).
+ */
+export function nextStack(s: string[], path: string, traversed = true): string[] {
   if (s[s.length - 1] === path) return s;
-  if (s.length >= 2 && s[s.length - 2] === path) return s.slice(0, -1);
+  if (traversed && s.length >= 2 && s[s.length - 2] === path) return s.slice(0, -1);
   return [...s, path].slice(-50);
 }
 
@@ -46,7 +50,7 @@ export function steppedBackDone() { popped = null; }
 /** Create forms (".../new") are never a place to go back to: they leave by router.replace, so they are not recorded. */
 export function recordPath(path: string) {
   if (popped !== null && popped !== path) popped = null;
-  if (!path.endsWith("/new")) stack = nextStack(stack, path);
+  if (!path.endsWith("/new")) stack = nextStack(stack, path, popped === path);
   listeners.forEach((l) => l());
 }
 const listeners = new Set<() => void>();

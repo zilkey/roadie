@@ -1,12 +1,13 @@
 "use client";
 import type { SaveState } from "@/lib/autosave";
+import { date } from "@/lib/format";
 
 function when(ms: number) {
   const mins = Math.round((Date.now() - ms) / 60000);
   if (mins < 1) return "just now";
   if (mins < 60) return `${mins} min ago`;
   if (mins < 60 * 24) return `${Math.round(mins / 60)} h ago`;
-  return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return date(ms);
 }
 
 /** Under a create form: draft status, and (when restored) a note with Start over. Pass the useDraft() result fields. */

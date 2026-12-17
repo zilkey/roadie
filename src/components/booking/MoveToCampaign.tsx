@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { Dialog, ErrorBox, useCommand } from "@/components/ui";
+import { Dialog, ErrorBox, useCommand, NativeSelect } from "@/components/ui";
 import { DialogClose } from "@/components/booking/AddContactDialog";
 import { NewCampaignDialog } from "@/components/booking/CampaignsIndex";
 import { ONGOING } from "@/lib/campaigns";
@@ -36,11 +36,11 @@ export function MoveToCampaignDialog({ open, onClose, pitchIds, from, onDone }: 
       <DialogClose onClose={onClose} testid="move-campaign-close" />
       <div className="grid gap-1" role="radiogroup" aria-label="Campaign">
         {choices.map((c) => (
-          <label key={c.key} className="flex min-h-10 items-center gap-2.5 rounded-lg px-2 font-semibold hover:bg-page">
+          <label key={c.key} className="flex min-h-10 items-center gap-3 rounded-control px-2 font-semibold hover:bg-page">
             <input type="radio" name="move-campaign" className="h-[18px] w-[18px]" checked={pick === c.key} onChange={() => setPick(c.key)} data-testid={`move-campaign-${c.key}`} />{c.label}
           </label>
         ))}
-        <label className="flex min-h-10 items-center gap-2.5 rounded-lg px-2 font-semibold hover:bg-page">
+        <label className="flex min-h-10 items-center gap-3 rounded-control px-2 font-semibold hover:bg-page">
           <input type="radio" name="move-campaign" className="h-[18px] w-[18px]" checked={pick === "new"} onChange={() => setPick("new")} data-testid="move-campaign-new" />New campaign…
         </label>
       </div>
@@ -65,15 +65,17 @@ export function PitchCampaignPicker({ pitchId, campaignId }: { pitchId: string; 
   const current = campaignId ? live.get(campaignId) : undefined;
   const value = current ? current.id : ONGOING;
   return (
-    <label className="grid gap-1.5" data-testid="pitch-campaign">
-      <span className="lbl">Campaign</span>
-      <select className="select" value={value} disabled={busy} aria-label="Campaign" data-testid="pitch-campaign-select"
-        onChange={(e) => void call("pitches.setCampaign", { ids: [pitchId], campaignId: e.target.value === ONGOING ? null : e.target.value })}>
-        <option value={ONGOING}>Ongoing (no campaign)</option>
-        {current && current.status === "closed" && <option value={current.id} disabled>{current.name} (closed)</option>}
-        {active.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-      </select>
-      <ErrorBox error={error} />
-    </label>
+    <div className="sf-row" data-testid="pitch-campaign">
+      <dt className="lbl"><label htmlFor="pitch-campaign-select">Campaign</label></dt>
+      <dd>
+        <NativeSelect id="pitch-campaign-select"  value={value} disabled={busy} aria-label="Campaign" data-testid="pitch-campaign-select"
+          onChange={(e) => void call("pitches.setCampaign", { ids: [pitchId], campaignId: e.target.value === ONGOING ? null : e.target.value })}>
+          <option value={ONGOING}>Ongoing (no campaign)</option>
+          {current && current.status === "closed" && <option value={current.id} disabled>{current.name} (closed)</option>}
+          {active.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </NativeSelect>
+        <ErrorBox error={error} />
+      </dd>
+    </div>
   );
 }

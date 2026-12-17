@@ -87,7 +87,6 @@ const RAW_ALLOWED: Record<string, string> = {
   "src/server/commands/posts.ts": "a no-history modifiedTime refresh on a post already loaded through the scoped Writer",
   "src/server/google/band.ts": "artistDoc(id): the artist's own doc by the id from the caller's ctx",
   "src/server/backup.ts": "whole-database backup and restore",
-  "src/server/fans.ts": "deleteFan's hard delete (recursiveDelete), after the scoped get found the fan in this artist",
   "src/server/sites/store.ts": "SiteStore: the site doc, sources, images and versions, written raw (never undone) under the ctx's own artist via pathOf; listAllSiteArtists for the refresh job",
   "src/server/commands/platform.ts": "Admin › Platform's list of every artist and Suspend: platform admins only (requirePlatformAdmin)",
 };

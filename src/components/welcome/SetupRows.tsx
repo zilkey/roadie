@@ -1,6 +1,7 @@
 "use client";
 import NextLink from "next/link";
 import { artistPath } from "@/lib/routes";
+import { Icon } from "@/components/ui/icons";
 
 /** One optional next step after starting a band. `href` is artist-relative. */
 export interface SetupRow { id: "people" | "links" | "google"; title: string; hint: string; href: string }
@@ -13,10 +14,10 @@ export const SETUP_ROWS: readonly SetupRow[] = [
 ];
 
 /** The rows as a list. `done` marks finished rows green with a check on the right; the rest show a chevron. */
-export function SetupRows({ slug, done = {} }: { slug: string; done?: Partial<Record<SetupRow["id"], boolean>> }) {
+export function SetupRows({ slug, done = {}, hideDone, compact }: { slug: string; done?: Partial<Record<SetupRow["id"], boolean>>; /** Leave finished rows out (Home). */ hideDone?: boolean; /** Tight rows: title and hint on one line (Home). */ compact?: boolean }) {
   return (
-    <ul className="m-0 grid list-none gap-2 p-0" data-testid="setup-rows">
-      {SETUP_ROWS.map((r) => {
+    <ul className={`m-0 grid list-none gap-2 p-0${compact ? " setup-compact" : ""}`} data-testid="setup-rows">
+      {SETUP_ROWS.filter((r) => !(hideDone && done[r.id])).map((r) => {
         const isDone = !!done[r.id];
         return (
           <li key={r.id}>
@@ -25,7 +26,7 @@ export function SetupRows({ slug, done = {} }: { slug: string; done?: Partial<Re
                 <b>{r.title}</b>
                 <span className="s">{r.hint}</span>
               </span>
-              {isDone ? <span className="setup-check" role="img" aria-label="Done">✓</span> : <span aria-hidden>›</span>}
+              {isDone ? <span className="setup-check" role="img" aria-label="Done">✓</span> : <span aria-hidden><Icon name="chevronRight" size={14} /></span>}
             </NextLink>
           </li>
         );

@@ -15,6 +15,7 @@ import { FIELD_ALTS, FIELD_BREAKS, FIELD_KEY, FIELD_LENGTH, FIELD_TEMPO, FIELD_T
 import { fmtChange, transitionAt } from "@/lib/transitions";
 import type { PartMusician } from "@/lib/parts";
 import type { SongPart } from "@/schema/songs";
+import { longDate } from "./format";
 
 export interface PrintSong { id: string; title: string; shortTitle?: string; key?: string; bpm?: number; lengthSec?: number; fields?: { fieldId: string; value: string }[]; parts?: SongPart[] }
 export interface PrintItem { type: "song" | "break"; songId?: string; title: string; lengthSec?: number; key?: string; note?: string; alts?: { songId: string; title: string }[]; transitionNote?: string; plays?: SongPart[]; transitionSec?: number }
@@ -69,7 +70,7 @@ export interface BuildResult { sheets: PrintSheet[]; layout: RowLayout; songCoun
 export function fmtSheetDate(d: string): string {
   const [y, m, day] = d.split("-").map(Number);
   if (!y || !m || !day) return d;
-  return new Date(Date.UTC(y, m - 1, day)).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }).replace(",", "");
+  return longDate(d).replace(",", "");
 }
 
 /** "1 h 44 min", "54 min", "2 h". */

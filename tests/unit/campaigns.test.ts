@@ -1,7 +1,7 @@
 /** Booking campaigns (#82): which pitches a campaign page lists (Ongoing is computed), counts, and listRows scoped before its per-place pick (M9). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { homeOf, inCampaign, inOngoing, liveCampaigns, ONGOING, sortCampaigns, statusCounts } from "@/lib/campaigns";
+import { campaignsSummary, homeOf, inCampaign, inOngoing, liveCampaigns, ONGOING, sortCampaigns, statusCounts } from "@/lib/campaigns";
 import { listRows } from "@/components/booking/listRows";
 
 const camps = liveCampaigns([
@@ -144,4 +144,12 @@ test("promoterShowTouches: the shows pitched at a promoter's rooms, all of them 
   assert.equal(t[2].text, "We'd love to open for Tin Cup Jane at Fox Theatre on Fri, Dec 18.");
   // one show: no "all" line
   assert.deepEqual(promoterShowTouches([{ id: "x", date: "2026-12-01", acts: [{ name: "Solo", role: "headliner" }], venueName: "Fox" }], "2026-11-22").map((x) => x.key), ["show:x"]);
+});
+
+test("The Campaigns subtitle reads naturally for 0, 1 and many pitches, with and without campaigns", () => {
+  assert.equal(campaignsSummary(0, 0), "No pitches yet.");
+  assert.equal(campaignsSummary(1, 0), "1 pitch, in Ongoing.");
+  assert.equal(campaignsSummary(10, 0), "10 pitches, all in Ongoing.");
+  assert.equal(campaignsSummary(1, 1), "1 pitch in 1 campaign and Ongoing. Every pitch is in exactly one.");
+  assert.equal(campaignsSummary(10, 2), "10 pitches in 2 campaigns and Ongoing. Every pitch is in exactly one.");
 });

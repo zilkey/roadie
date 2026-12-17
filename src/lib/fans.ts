@@ -56,3 +56,25 @@ export function haversineMiles(a: { lat: number; lng: number }, b: { lat: number
   const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2;
   return 2 * R_MILES * Math.asin(Math.min(1, Math.sqrt(h)));
 }
+
+/** What a fan's subscription is, from the Roadie mark (a band member unsubscribed them) and Kit's own state (webhooks). */
+export interface FanSubscription {
+  status: "subscribed" | "unsubscribed" | "bounced" | "complained";
+  /** Who ended it: "roadie" = a band member did, "fan" = they did (an unsubscribe link in Kit), null when subscribed, bounced or complained. */
+  by: "roadie" | "fan" | null;
+  at: string | null;
+  /** The band member's name, when `by` is "roadie". */
+  byName: string | null;
+}
+export function subscriptionOf(fan: object): FanSubscription {
+  const f = fan as { unsubscribed?: { at: string; by: string; byName?: string } | null; kit?: { state?: string | null; at?: string; by?: string } | null };
+  const kit = f.kit?.state;
+  if (kit === "complained") return { status: "complained", by: null, at: f.kit?.at ?? null, byName: null };
+  if (kit === "bounced") return { status: "bounced", by: null, at: f.kit?.at ?? null, byName: null };
+  if (f.unsubscribed) return { status: "unsubscribed", by: "roadie", at: f.unsubscribed.at, byName: f.unsubscribed.byName ?? null };
+  if (kit === "cancelled" && f.kit?.by === "roadie") return { status: "unsubscribed", by: "roadie", at: f.kit?.at ?? null, byName: null };
+  if (kit === "cancelled") return { status: "unsubscribed", by: "fan", at: f.kit?.at ?? null, byName: null };
+  return { status: "subscribed", by: null, at: null, byName: null };
+}
+/** Gets the band's emails: everyone but the unsubscribed, bounced and marked-as-spam. */
+export const isMailable = (f: object) => subscriptionOf(f).status === "subscribed";

@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { ErrorBox, useCommand } from "@/components/ui";
+import { ErrorBox, useCommand, TextArea, TextInput } from "@/components/ui";
 import { AddressAutocomplete, type Place } from "@/components/AddressAutocomplete";
 import { EditFoot, EditInput, ModalHead, MoneyDialog, MoneyOutModal } from "@/components/money/MoneyOutModal";
 import { MoneyInModal } from "@/components/money/MoneyInModal";
@@ -70,29 +70,29 @@ function NewEntry({ target, onClose }: { target: Extract<EntryTarget, { date: st
   return (
     <form onSubmit={add} data-testid={`entry-new-${k}`}>
       <ModalHead title={`Add a ${NOUN[k]}`} sub={dayLabel(target.date)} onClose={onClose} testid="entry-close" />
-      <div className="grid gap-4" style={{ padding: "18px 22px" }}>
+      <div className="grid gap-4" style={{ padding: "16px 24px" }}>
         {k === "drive" && <>
           <PlaceField label="From" value={from} onPick={setFrom} onClear={() => setFrom(null)} testid="entry-from" />
           <PlaceField label="To" value={to} onPick={setTo} onClear={() => setTo(null)} testid="entry-to" />
           <label className="grid gap-1"><span className="lbl">Leave by <i className="font-normal not-italic">(optional)</i></span>
-            <input className="input" type="time" value={leaveBy} onChange={(e) => setLeaveBy(e.target.value)} data-testid="entry-leave-by" /></label>
+            <TextInput type="time" value={leaveBy} onChange={(e) => setLeaveBy(e.target.value)} data-testid="entry-leave-by" /></label>
         </>}
         {k === "stay" && <>
           <label className="grid gap-1"><span className="lbl">Where</span>
-            <input className="input" value={name} placeholder="Airbnb, The van, a friend's place" autoFocus onChange={(e) => setName(e.target.value)} data-testid="entry-name" /></label>
+            <TextInput value={name} placeholder="Airbnb, The van, a friend's place" autoFocus onChange={(e) => setName(e.target.value)} data-testid="entry-name" /></label>
           <PlaceField label="Address" optional value={address} onPick={setAddress} onClear={() => setAddress(null)} testid="entry-address" />
-          <div className="grid grid-cols-2 gap-[14px]">
+          <div className="grid grid-cols-2 gap-4">
             <label className="grid gap-1"><span className="lbl">Nights</span>
-              <input className="input" inputMode="numeric" value={nights} onChange={(e) => setNights(e.target.value)} data-testid="entry-nights" /></label>
+              <TextInput inputMode="numeric" value={nights} onChange={(e) => setNights(e.target.value)} data-testid="entry-nights" /></label>
             <label className="grid gap-1"><span className="lbl">Check in <i className="font-normal not-italic">(optional)</i></span>
-              <input className="input" type="time" value={checkIn} onChange={(e) => setCheckIn(e.target.value)} data-testid="entry-check-in" /></label>
+              <TextInput type="time" value={checkIn} onChange={(e) => setCheckIn(e.target.value)} data-testid="entry-check-in" /></label>
           </div>
         </>}
         {k === "note" && <label className="grid gap-1"><span className="lbl">Note</span>
-          <textarea className="input" rows={3} value={text} autoFocus onChange={(e) => setText(e.target.value)} data-testid="entry-text" style={{ paddingTop: 10, paddingBottom: 10 }} /></label>}
+          <TextArea rows={3} value={text} autoFocus onChange={(e) => setText(e.target.value)} data-testid="entry-text" /></label>}
         <ErrorBox error={error} />
       </div>
-      <div className="flex justify-end border-t border-divider" style={{ padding: "14px 22px 20px" }}>
+      <div className="flex justify-end border-t border-divider" style={{ padding: "16px 24px 24px" }}>
         <button type="submit" className="btn acc" disabled={busy || !ok} data-testid="entry-add">Add {NOUN[k]}</button>
       </div>
     </form>
@@ -110,17 +110,17 @@ function EditEntry({ tourId, entry: e, admin, onClose }: { tourId: string; entry
   return (
     <div data-testid={`entry-edit-${k}`}>
       <ModalHead title={existingTitle(e)} sub={sub} onClose={onClose} testid="entry-close" />
-      <div className="grid gap-4" style={{ padding: "18px 22px" }}>
+      <div className="grid gap-4" style={{ padding: "16px 24px" }}>
         {k === "drive" && <>
           <PlaceField label="From" value={e.from ?? null} onPick={(p) => void save({ from: p }, "where the drive starts")} onClear={() => void save({ from: null }, "where the drive starts")} testid="entry-from" />
           <PlaceField label="To" value={e.to ?? null} onPick={(p) => void save({ to: p }, "where the drive goes")} onClear={() => void save({ to: null }, "where the drive goes")} testid="entry-to" />
           <TimeInput label="Leave by" value={e.leaveBy ?? ""} testid="entry-leave-by" onCommit={(v) => save({ leaveBy: v || null }, "leave by")} />
-          <span className="text-[0.875rem] text-muted" data-testid="entry-drive-facts">{facts || "Miles and drive time show once both ends are set."}</span>
+          <span className="text-sm text-muted" data-testid="entry-drive-facts">{facts || "Miles and drive time show once both ends are set."}</span>
         </>}
         {k === "stay" && <>
           <EditInput label="Where" value={e.name ?? ""} testid="entry-name" onCommit={(v) => save({ name: v.trim() || null }, "where you're staying")} />
           <PlaceField label="Address" value={e.address ?? null} onPick={(p) => void save({ address: p }, "the address")} onClear={() => void save({ address: null }, "the address")} testid="entry-address" />
-          <div className="grid grid-cols-2 gap-[14px]">
+          <div className="grid grid-cols-2 gap-4">
             <EditInput label="Nights" value={String(e.nights ?? 1)} testid="entry-nights"
               onCommit={(v) => { const n = Number(v); if (!Number.isInteger(n) || n < 1) { setBad("Nights is a whole number, 1 or more."); return false; } setBad(null); return save({ nights: n }, "nights"); }} />
             <TimeInput label="Check in" value={e.checkIn ?? ""} testid="entry-check-in" onCommit={(v) => save({ checkIn: v || null }, "check in")} />
@@ -129,7 +129,7 @@ function EditEntry({ tourId, entry: e, admin, onClose }: { tourId: string; entry
         {k === "note" && <NoteInput value={e.text ?? ""} onCommit={(v) => { if (!v.trim()) { setBad("A note needs some text. Use × on the plan to remove it."); return false; } setBad(null); return save({ text: v.trim() }, "the note"); }} />}
         {admin && k !== "note" && <EntryMoney tourId={tourId} entry={e} />}
       </div>
-      <EditFoot prefix="entry" status={s.status} error={s.error} bad={bad} onClose={onClose} />
+      <EditFoot prefix="entry" status={s.status} error={s.error} undoRunId={s.undoRunId} bad={bad} onClose={onClose} />
     </div>
   );
 }
@@ -150,7 +150,7 @@ function TimeInput({ label, value, onCommit, testid }: { label: string; value: s
   const [v, setV] = useState(value);
   return (
     <label className="grid gap-1"><span className="lbl">{label}</span>
-      <input className="input" type="time" value={v} onChange={(x) => setV(x.target.value)} onBlur={() => { if (v !== value) void onCommit(v); }} data-testid={testid} />
+      <TextInput type="time" value={v} onChange={(x) => setV(x.target.value)} onBlur={() => { if (v !== value) void onCommit(v); }} data-testid={testid} />
     </label>
   );
 }
@@ -159,7 +159,7 @@ function NoteInput({ value, onCommit }: { value: string; onCommit(v: string): bo
   const [v, setV] = useState(value);
   return (
     <label className="grid gap-1"><span className="lbl">Note</span>
-      <textarea className="input" rows={3} value={v} onChange={(x) => setV(x.target.value)} data-testid="entry-text" style={{ paddingTop: 10, paddingBottom: 10 }}
+      <TextArea rows={3} value={v} onChange={(x) => setV(x.target.value)} data-testid="entry-text"
         onBlur={async () => { if (v.trim() !== value.trim() && !(await onCommit(v))) setV(value); }} />
     </label>
   );
@@ -187,10 +187,10 @@ function EntryMoney({ tourId, entry }: { tourId: string; entry: Row<TourEntry> }
   return (
     <div className="grid gap-1 border-t border-divider pt-3" data-testid="entry-money">
       <span className="flex items-center gap-2">
-        <b>Money</b><span className="text-[0.75rem] font-bold" style={{ color: "var(--owed-text)" }}>Admins only</span>
+        <b>Money</b><span className="text-xs font-semibold" style={{ color: "var(--owed-text)" }}>Admins only</span>
         <button type="button" className="btn ghost sm ml-auto" disabled={!tour} onClick={() => open(true, { context, ...gas })} data-testid="entry-money-out">+ Money out</button>
       </span>
-      {lines.length === 0 && <span className="text-[0.875rem] text-muted">Nothing on this yet.</span>}
+      {lines.length === 0 && <span className="text-sm text-muted">Nothing on this yet.</span>}
       {lines.map((l) => (
         <button type="button" key={l.id} className="d-row cursor-pointer text-left hover:bg-soft" data-testid="entry-money-row" aria-label="Edit"
           onClick={() => open(l.kind !== "income", { context, edit: { kind: l.kind, id: l.id } })}>

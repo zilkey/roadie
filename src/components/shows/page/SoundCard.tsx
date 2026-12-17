@@ -1,6 +1,6 @@
 "use client";
 import { useRef, useState } from "react";
-import { ErrorBox, useCommand } from "@/components/ui";
+import { ErrorBox, Segmented, useCommand } from "@/components/ui";
 import type { ShowRow } from "../common";
 import { AutoGrowTextarea, ShowCard } from "./kit";
 
@@ -29,26 +29,19 @@ export function SoundCard({ show, admin }: { show: ShowRow; admin: boolean }) {
 
   return (
     <ShowCard title="Sound" testid="sound">
-      <div className="seg" role="radiogroup" aria-label="Who's handling sound">
-        {(Object.keys(PROVIDER_LABEL) as Provider[]).map((p) => (
-          <label key={p}>
-            <input type="radio" name={`sound-${show.id}`} checked={show.sound.provider === p} disabled={!admin || busy}
-              onChange={() => void save(withNotes(p, saved))} data-testid={`sound-${p}`} />
-            {PROVIDER_LABEL[p]}
-          </label>
-        ))}
-      </div>
+      <Segmented label="Who's handling sound" value={show.sound.provider} disabled={!admin || busy} onChange={(p) => void save(withNotes(p, saved))}
+        options={(Object.keys(PROVIDER_LABEL) as Provider[]).map((p) => ({ value: p, label: PROVIDER_LABEL[p], testid: `sound-${p}` }))} />
       {draft !== null ? (
-        <label className="grid gap-1.5">
+        <label className="grid gap-2">
           <span className="lbl">Notes</span>
           <AutoGrowTextarea autoFocus value={draft} onChange={setDraft} onBlur={() => void finish()} data-testid="sound-notes"
             onKeyDown={(e) => { if (e.key === "Escape") { escaped.current = true; setDraft(null); } }} />
         </label>
       ) : saved.trim() ? (
         admin
-          ? <button type="button" className="cursor-text rounded-lg text-left text-[0.9375rem] leading-relaxed whitespace-pre-line hover:bg-[var(--divider)]"
+          ? <button type="button" className="cursor-text rounded-control text-left text-base leading-relaxed whitespace-pre-line hover:bg-[var(--divider)]"
               aria-label="Edit sound notes" onClick={() => { escaped.current = false; setDraft(saved); }} data-testid="sound-notes-view">{saved}</button>
-          : <p className="m-0 whitespace-pre-line text-[0.9375rem] leading-relaxed" data-testid="sound-notes-view">{saved}</p>
+          : <p className="m-0 whitespace-pre-line text-base leading-relaxed" data-testid="sound-notes-view">{saved}</p>
       ) : admin && (
         <div><button type="button" className="btn ghost" onClick={() => { escaped.current = false; setDraft(""); }} data-testid="sound-add-notes">Add notes</button></div>
       )}

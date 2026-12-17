@@ -97,13 +97,15 @@ TEST_PORT_OFFSET=30 FIREBASE_TEST_CONFIG=firebase.worktree.json npm run e2e 2>&1
 
   The e2e shards use the claimed offset + 1000, 2000, 3000, 4000 (up to 5000 with `E2E_SHARDS=5`), so a worktree's
   claim keeps all of them clear of other worktrees.
-  For a single emulator test file, spell the command out (`tests/unit` files need no emulator: `tsx --test tests/unit/foo.test.ts`):
+  For a single emulator test file, name it (`tests/unit` files need no emulator: `tsx --test tests/unit/foo.test.ts`):
 
   ```sh
-  TEST_PORT_OFFSET=30 npx firebase emulators:exec --config firebase.worktree.json \
-    --only firestore,auth --project demo-band-tracker \
-    "tsx --test --import ./tests/emulator/setup.mjs tests/emulator/foo.test.ts"
+  npm run test:emulator -- tests/emulator/foo.test.ts
   ```
+
+  Never call `firebase emulators:exec` yourself: `npm run e2e` and `npm run test:emulator` check the ports first
+  (scripts/test-ports.ts). In a worktree they use its claim on their own and refuse any other offset or config, and
+  they refuse to run at all before the worktree has claimed. The prefix is optional; a wrong one fails fast.
 - Fix every failure, not only the ones your change caused (AGENTS.md rule 7). A failure that also fails on main,
   looks unrelated or looks flaky gets fixed here too, at its real cause, before you squash: a wrong or fragile test
   (a fixed date, the machine's timezone, data other specs change) is fixed in the test, a wrong app in the app. Never

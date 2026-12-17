@@ -19,3 +19,11 @@ export function onRoadieAsk(cb: (ask: RoadieAsk) => void): () => void {
   window.addEventListener(EVENT, h);
   return () => window.removeEventListener(EVENT, h);
 }
+
+const OPEN = "roadie:open";
+/** The phone's Ask tab: open Roadie's sheet. */
+export function openRoadie() { window.dispatchEvent(new Event(OPEN)); }
+export function onRoadieOpen(cb: () => void): () => void {
+  window.addEventListener(OPEN, cb);
+  return () => window.removeEventListener(OPEN, cb);
+}

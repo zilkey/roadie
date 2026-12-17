@@ -42,3 +42,11 @@ export function sortCampaigns<C extends CampaignLike>(cs: Iterable<C>): { active
   const all = [...cs].sort((a, b) => a.name.localeCompare(b.name));
   return { active: all.filter((c) => c.status === "active"), closed: all.filter((c) => c.status === "closed") };
 }
+
+/** The Campaigns page's subtitle: how many pitches there are and where they sit (0, 1 and many pitches; with or without active campaigns). */
+export function campaignsSummary(pitches: number, campaigns: number): string {
+  if (pitches === 0) return campaigns === 0 ? "No pitches yet." : `No pitches yet, in ${campaigns === 1 ? "1 campaign" : `${campaigns} campaigns`} and Ongoing.`;
+  const pitchWord = pitches === 1 ? "1 pitch" : `${pitches} pitches`;
+  if (campaigns === 0) return pitches === 1 ? "1 pitch, in Ongoing." : `${pitchWord}, all in Ongoing.`;
+  return `${pitchWord} in ${campaigns === 1 ? "1 campaign" : `${campaigns} campaigns`} and Ongoing. Every pitch is in exactly one.`;
+}

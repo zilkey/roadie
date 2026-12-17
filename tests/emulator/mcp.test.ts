@@ -93,7 +93,7 @@ const EXPECTED = [
   // availability: ask and read, not mark
   "availability.ask", "availability.remind", "availability.close", "availability.reopen",
   // fans: admins' list and export; counts for everyone
-  "fans.add", "fans.update", "fans.remove", "fans.list", "fans.counts", "fans.near", "fans.newSince", "fans.forExport", "fans.markSent",
+  "fans.add", "fans.update", "fans.unsubscribe", "fans.resubscribe", "fans.list", "fans.counts", "fans.near", "fans.newSince", "fans.forExport", "fans.markSent",
   // songs, setlists, rehearsals, files
   "drive.search", "drive.fix", "files.attach", "files.update", "files.remove", "files.check", "files.shareWithBand", "files.copyToBand",
   "songs.create", "songs.merge", "songs.update", "setlistTemplates.create", "setlistTemplates.update", "setlists.printLink", "setlists.setItems", "setlists.seed",

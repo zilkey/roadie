@@ -9,8 +9,11 @@ import { nextSort, sortRows, type SheetSort } from "@/lib/sheet/sort";
 import { Sheet, type CellState, type GridColumn, type SheetItem } from "@/components/sheet/Sheet";
 import type { EditValue } from "@/components/sheet/CellEditor";
 import { toast, UNDO_MS } from "@/components/Toasts";
-import { Dialog, ErrorBox, PageTitle, useCommand } from "@/components/ui";
+import { ColumnsMenu, ConfirmDialog, Dialog, EmptyState, ErrorBox, ListToolbar, PageHeader, SearchBox, Segmented, useCommand, TextInput } from "@/components/ui";
+import { arrange, bandRows, dropKey, orderPatch, swapWithNeighbour } from "@/lib/listView";
+import { useListView } from "@/lib/useListViews";
 import { RoadieList } from "./RoadieList";
+import { date, monthLabel } from "@/lib/format";
 
 /**
  * The Email list page (/email-list, admins): everyone in the band's Kit account as a spreadsheet, read and written live
@@ -54,13 +57,14 @@ export function EmailListPage() {
   if (!doc) return null;
   const people = list?.connected ? list.people : null;
   const getting = people?.filter((p) => p.state === "active").length ?? 0;
+  const roadieList = role === "admin" && on && !!list && !list.connected; // RoadieList brings its own header, with the buttons
   return (
     <div className="grid gap-3" data-testid="email-list">
-      <PageTitle title="Email list" sub={people ? `${people.length} ${people.length === 1 ? "person" : "people"}, ${getting === people.length ? "all" : getting} getting your emails` : undefined} />
+      {!roadieList && <PageHeader title="Email list" center meta={people ? `${people.length} ${people.length === 1 ? "person" : "people"}, ${getting === people.length ? "all" : getting} getting your emails` : undefined} />}
       {role !== "admin" ? <div className="card"><span className="s">Only the band&apos;s admins see the email list.</span></div>
-        : !on ? <div className="card" data-testid="email-list-off"><span className="s">The fan list is turned off for this band. Turn on Fans in <Link href="/admin/artist" className="link">General Settings</Link>.</span></div>
+        : !on ? <div className="card" data-testid="email-list-off"><span className="s">The fan list is turned off for this band. Turn on Fans in <Link href="/admin/artist" className="link">General</Link>.</span></div>
         : <>
-          {error && <div className="flex flex-wrap items-center gap-3"><ErrorBox error={error} /><button type="button" className="btn outline sm" onClick={() => void load()} data-testid="email-list-retry">Try again</button></div>}
+          {error && <div className="flex flex-wrap items-center gap-3"><ErrorBox error={error} /><button type="button" className="btn ghost sm" onClick={() => void load()} data-testid="email-list-retry">Try again</button></div>}
           {!list ? !error && <span className="s">Loading…</span>
             : list.connected ? <KitList list={list} setList={setList} keep={keep} reload={load} /> : <RoadieList />}
         </>}
@@ -70,11 +74,14 @@ export function EmailListPage() {
 
 type Loaded = Extract<EmailList, { connected: true }>;
 type Edit = { id: number; col: string; value: string };
-const chipOf = (p: Person) => <span className={`chip ${p.state === "active" ? "g" : p.state === "inactive" ? "y" : ""}`}>{STATE_LABEL[p.state]}</span>;
-const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "");
+/** Unsubscribed says who did it: a band member in Roadie (by name), or they did, from an unsubscribe link in Kit. */
+const whoLeft = (p: Person) => (p.state !== "cancelled" ? "" : p.unsubscribedBy ? ` · by ${p.unsubscribedBy.name ?? "the band"}` : " · by them");
+const chipOf = (p: Person) => <span className={`chip ${p.state === "active" ? "g" : p.state === "inactive" ? "y" : ""}`}>{STATE_LABEL[p.state]}{whoLeft(p)}</span>;
+const day = (iso: string | null) => (iso ? date(iso, { year: true }) : "");
 const valueOf = (p: Person, col: string) => (col === "email" ? p.email : col === "firstName" ? p.firstName : p.fields[col.slice(2)] ?? "");
 const withValue = (p: Person, col: string, v: string): Person => (col === "email" ? { ...p, email: v } : col === "firstName" ? { ...p, firstName: v } : { ...p, fields: { ...p.fields, [col.slice(2)]: v } });
 
+/** The Kit list stays the spreadsheet Grid (not a DataTable): it is for bulk edits, every cell is a field, and changes save by themselves. */
 function KitList({ list, setList, keep, reload }: { list: Loaded; setList: (f: (l: EmailList | null) => EmailList | null) => void; keep(p: Person): void; reload(): Promise<void> }) {
   const zone = useZone();
   const { people, columns } = list;
@@ -98,9 +105,10 @@ function KitList({ list, setList, keep, reload }: { list: Loaded; setList: (f: (
   const choices = useMemo(() => new Map(columns.map((c) => [c.key, choicesOf(people.map((p) => p.fields[c.key] ?? ""))])), [columns, people]);
   // Widths come from what's there when the page opens or a column is added, so nothing jumps while typing.
   const widths = useMemo(() => new Map([["firstName", widthFor("First name", latest.current.map((p) => p.firstName))], ...columns.map((c): [string, number] => [c.key, widthFor(c.label, latest.current.map((p) => p.fields[c.key] ?? ""))])]), [columns]);
-  const [leaving, setLeaving] = useState<Person | null>(null);
+  const [back, setBack] = useState<Person | null>(null);
+  const [leaving, setLeaving] = useState<Person | null>(null); // Unsubscribe asks first: fans are the one exception to Undo-instead-of-confirm
   const [picked, setPicked] = useState<string[]>([]); // ⌘C copies picked rows
-  const cols = useMemo((): GridColumn<Person>[] => [
+  const allCols = useMemo((): GridColumn<Person>[] => [
     { key: "email", label: "Email", width: 236, clearable: false, text: (p) => p.email, edit: { kind: "text", value: (p) => p.email } },
     { key: "firstName", label: "First name", width: widths.get("firstName")!, text: (p) => p.firstName, edit: { kind: "text", value: (p) => p.firstName } },
     ...columns.map((c): GridColumn<Person> => {
@@ -111,16 +119,29 @@ function KitList({ list, setList, keep, reload }: { list: Loaded; setList: (f: (
         edit: opts.length ? { kind: "pick", free: true, options: [["", "(Blank)"], ...opts.map((o): [string, string] => [o, o])], value } : { kind: "text", value },
       };
     }),
-    { key: "state", label: "Status", width: 130, text: (p) => STATE_LABEL[p.state], render: chipOf },
+    { key: "state", label: "Status", width: 190, text: (p) => `${STATE_LABEL[p.state]}${whoLeft(p)}`, render: chipOf },
     { key: "addedAt", label: "Added", width: 120, text: (p) => day(p.addedAt) },
-    { key: "leave", label: "Remove", width: 110, text: (p) => (p.state === "cancelled" ? "" : "Unsubscribe"), link: (p) => (p.state === "cancelled" ? null : { onOpen: () => setLeaving(p) }) },
+    { key: "leave", label: "Subscription", width: 130, text: (p) => (p.state === "cancelled" ? "Resubscribe" : p.state === "bounced" || p.state === "complained" ? "" : "Unsubscribe"),
+      link: (p) => (p.state === "cancelled" ? { onOpen: () => setBack(p) } : p.state === "bounced" || p.state === "complained" ? null : { onOpen: () => setLeaving(p) }) },
   ], [columns, choices, widths]);
 
+  // The person's own arrangement of the columns and grouping (src/lib/listView.ts): Email stays first.
+  const lv = useListView("email-list");
+  const { shown: arranged, menu } = useMemo(() => arrange(allCols.map((c) => ({ ...c, fixed: c.key === "email" })), lv.prefs), [allCols, lv.prefs]);
+  const cols: GridColumn<Person>[] = arranged;
+  const menuKeys = menu.map((m) => m.col.key), onKeys = new Set(menu.filter((m) => m.on).map((m) => m.col.key));
+  const shownKeys = cols.map((c) => c.key).filter((k) => k !== "email");
+  const saveOrder = (keys: string[], on: ReadonlySet<string> = onKeys) => lv.set(orderPatch(keys, on));
+  const groupBy = lv.prefs.groupBy === "state" || lv.prefs.groupBy === "added" ? lv.prefs.groupBy : "none";
+
+  const [only, setOnly] = useState<"all" | "unsubscribed">("all");
   const shown = useMemo(() => {
     const value = (p: Person, key: string) => (key === "addedAt" ? p.addedAt : key === "state" ? STATE_LABEL[p.state] : valueOf(p, key));
-    return sortRows(people.filter((p) => matchesSearch(p, query)), sort ?? { key: "addedAt", dir: "desc" }, value, (key) => (key === "addedAt" ? "value" : "text"), (p) => p.email);
-  }, [people, query, sort]);
-  const items = useMemo((): SheetItem[] => shown.map((p) => ({ type: "row", id: String(p.id) })), [shown]);
+    return sortRows(people.filter((p) => (only === "all" || p.state === "cancelled" || p.state === "bounced" || p.state === "complained") && matchesSearch(p, query)), sort ?? { key: "addedAt", dir: "desc" }, value, (key) => (key === "addedAt" ? "value" : "text"), (p) => p.email);
+  }, [people, query, sort, only]);
+  const bands = useMemo(() => (groupBy === "none" ? [] : bandRows(shown, (p) => groupBy === "state" ? { key: p.state, label: STATE_LABEL[p.state] } : { key: (p.addedAt ?? "").slice(0, 7) || "none", label: p.addedAt ? monthLabel(p.addedAt.slice(0, 7)) : "No date" })), [shown, groupBy]);
+  const items = useMemo((): SheetItem[] => groupBy === "none" ? shown.map((p) => ({ type: "row", id: String(p.id) }))
+    : bands.flatMap((b) => [{ type: "band" as const, key: b.key }, ...b.rows.map((p) => ({ type: "row" as const, id: String(p.id) }))]), [shown, bands, groupBy]);
   const byId = useMemo(() => new Map(people.map((p) => [String(p.id), p])), [people]);
 
   // ---------- saving: each cell shows its new value at once; one person's saves go to Kit in the order they were made ----------
@@ -174,37 +195,63 @@ function KitList({ list, setList, keep, reload }: { list: Loaded; setList: (f: (
     // Show them: a new person is on top of the whole list, someone already there is the only row.
     setSort(null); setQuery(isNew ? "" : p.email); settle();
   };
-  const leave = useCommand();
-  async function unsubscribe() {
-    if (!leaving || !(await leave.call("emailList.unsubscribe", { id: leaving.id }))) return;
-    put(leaving.id, (p) => ({ ...p, state: "cancelled" }));
-    toast({ key: "email-list", text: `${leaving.email} won't get your emails any more.` });
-    setLeaving(null); settle();
+  // Unsubscribing is done at once, with Undo (nobody is deleted: they stay on the list, marked unsubscribed).
+  const resub = useCommand();
+  async function unsubscribe(p: Person) {
+    try { await runCommand("emailList.unsubscribe", { id: p.id }); } catch (e) { toast({ key: "email-list", text: `Couldn't unsubscribe ${p.email}: ${e instanceof Error ? e.message : "error"}`, ms: 6000 }); return; }
+    const me = p.unsubscribedBy ?? null;
+    put(p.id, (x) => ({ ...x, state: "cancelled", unsubscribedBy: me ?? { name: null, at: new Date().toISOString() } }));
+    toast({ key: "email-list", text: `Unsubscribed ${p.email}`, ms: UNDO_MS, onUndo: () => void putBack(p, true) });
+    settle();
+  }
+  /** `undoing`: right after Unsubscribe, Kit hasn't been told yet, so this just cancels it. Anything later goes through the dialog (Kit emails them). */
+  async function putBack(p: Person, undoing = false) {
+    try {
+      const r = await runCommand<{ resubscribed: boolean; kit: string; kitNote?: string; person: Person }>("emailList.resubscribe", { id: p.id, ...(back ? { confirmEmail: true } : {}) });
+      if (r.resubscribed) {
+        put(p.id, (x) => ({ ...x, state: r.person.state, unsubscribedBy: null }));
+        toast({ key: "email-list", text: r.kitNote ?? `Resubscribed ${p.email}`, ms: undoing ? 6000 : UNDO_MS, ...(undoing ? {} : { onUndo: () => void unsubscribe({ ...p, state: "active", unsubscribedBy: null }) }) });
+      } else toast({ key: "email-list", text: r.kitNote ?? `Kit didn't take ${p.email} back. Resubscribe them in Kit.`, ms: 10000 });
+      setBack(null); settle();
+    } catch (e) { resub.setError(e instanceof Error ? e.message : "error"); if (undoing) toast({ key: "email-list", text: `Couldn't resubscribe ${p.email}: ${e instanceof Error ? e.message : "error"}`, ms: 8000 }); }
   }
 
   return (
     <>
       <AddRow columns={columns} choices={choices} onAdded={added} />
       {list.waiting > 0 && <Waiting n={list.waiting} onSent={reload} />}
-      <div className="flex flex-wrap items-center gap-3">
-        <input className="input min-w-0 flex-[1_1_280px]" style={{ maxWidth: 480 }} type="search" placeholder="Search names, emails, notes, anything" aria-label="Search the email list" value={query}
-          onChange={(e) => { setQuery(e.target.value); settle(); }} data-testid="email-list-search" />
-        <span className="s" role="status" data-testid="email-list-count">{query.trim() ? `${shown.length} of ${people.length}` : ""}</span>
-        <NewColumn onAdded={(c) => setList((l) => (l?.connected && !l.columns.some((x) => x.key === c.key) ? { ...l, columns: [...l.columns, c] } : l))} />
-      </div>
-      <Sheet<Person> label="Email list" cols={cols} items={items} rows={byId} rowName={(p) => p.firstName || p.email} renderBand={() => null}
+      <ListToolbar
+        left={<>
+          <SearchBox value={query} onChange={(v) => { setQuery(v); settle(); }} placeholder="Search names, emails, notes, anything" label="Search the email list" testid="email-list-search" />
+          <Segmented label="Show" testid="email-list-filter" value={only} onChange={(v) => { setOnly(v); settle(); }} options={[{ value: "all", label: "Everyone", testid: "email-list-filter-all" }, { value: "unsubscribed", label: `Unsubscribed · ${people.filter((p) => p.state !== "active" && p.state !== "inactive").length}`, testid: "email-list-filter-unsubscribed" }]} />
+          <NewColumn onAdded={(c) => setList((l) => (l?.connected && !l.columns.some((x) => x.key === c.key) ? { ...l, columns: [...l.columns, c] } : l))} />
+        </>}
+        count={<span data-testid="email-list-count">{query.trim() ? `${shown.length} of ${people.length}` : `${people.length} ${people.length === 1 ? "person" : "people"}`}</span>}
+        group={{ groups: [{ key: "state", label: "Status" }, { key: "added", label: "Month added" }], value: groupBy, onChange: (k) => lv.set({ groupBy: k }) }}
+        columns={<ColumnsMenu menu={menu} onSave={saveOrder} />} />
+      <Sheet<Person> label="Email list" cols={cols} items={items} rows={byId} rowName={(p) => p.firstName || p.email} renderBand={(k) => { const b = bands.find((x) => x.key === k); return b ? <span className="band-row" data-testid={`band-${k}`}><b>{b.label}</b><span className="s">{b.rows.length} {b.rows.length === 1 ? "person" : "people"}</span></span> : null; }}
+        onReorder={(from, to) => saveOrder(dropKey(menuKeys, from, to))}
+        headerMenu={(k, close) => (<>
+          <button type="button" role="menuitem" disabled={shownKeys.indexOf(k) <= 0} onClick={() => { saveOrder(swapWithNeighbour(menuKeys, shownKeys, k, -1)); close(); }} data-testid={`col-left-${k}`}>Move left</button>
+          <button type="button" role="menuitem" disabled={shownKeys.indexOf(k) < 0 || shownKeys.indexOf(k) >= shownKeys.length - 1} onClick={() => { saveOrder(swapWithNeighbour(menuKeys, shownKeys, k, 1)); close(); }} data-testid={`col-right-${k}`}>Move right</button>
+          <button type="button" role="menuitem" onClick={() => { const n = new Set(onKeys); n.delete(k); saveOrder(menuKeys, n); close(); }} data-testid={`col-hide-${k}`}>Hide column</button>
+        </>)}
         sort={sort} onSort={(key) => { if (key !== "leave") { setSort(nextSort(sort, key)); settle(); } }} picked={picked} onPicked={setPicked}
         cellState={(id, col) => cells.get(cellKey(id, col))?.status} cellNote={cellNote} onCommit={commit}
         onRetry={(p, col) => { const e = failed.current.get(cellKey(p.id, col)); setCell(cellKey(p.id, col), null); if (e) save(e); }} onUndo={undo}
         onNavigate={() => {}} settleKey={settleKey} hiddenWhy="Doesn't match the search" parseDate={() => undefined} today={todayStr(zone)}
-        hint="Click a cell and type to change it. Changes save by themselves."
-        empty={<div className="empty" data-testid="email-list-empty"><span>{query.trim() ? `Nobody matches “${query.trim()}”.` : "Nobody is on the list yet. Add the first person above."}</span></div>} />
-      <Dialog open={!!leaving} onClose={() => setLeaving(null)} title={`Unsubscribe ${leaving?.email ?? ""}?`} testid="email-list-leave">
-        <p>They stop getting your emails. You can&apos;t undo this: only they can sign up again.</p>
-        <ErrorBox error={leave.error} />
+        empty={query.trim() ? <EmptyState compact testid="email-list-empty" title={`Nobody matches “${query.trim()}”.`} /> : <EmptyState testid="email-list-empty" title="Nobody is on the list yet." body="Add the first person above." />} />
+      <ConfirmDialog open={!!leaving} danger title={`Unsubscribe ${leaving?.firstName ? `${leaving.firstName} (${leaving.email})` : leaving?.email ?? ""}?`} confirmLabel="Unsubscribe" testid="email-list-leave"
+        body={<p>They&apos;ll stop getting your emails, and Kit only lets them back in if they confirm by email.</p>}
+        onCancel={() => setLeaving(null)} onConfirm={() => { const p = leaving; setLeaving(null); if (p) void unsubscribe(p); }} />
+      <Dialog open={!!back} onClose={() => { setBack(null); resub.setError(null); }} title={back?.unsubscribedBy ? `Resubscribe ${back.email}?` : `Send ${back?.email ?? ""} a confirm email?`} testid="email-list-resub">
+        {back?.unsubscribedBy
+          ? <p>{back.unsubscribedBy.name ?? "A band member"} unsubscribed them in Roadie. Kit puts them back on your list, and emails them a link to confirm if your signup form asks for one.</p>
+          : <p>They unsubscribed themselves, so they have to opt in again. Kit emails them a link to confirm, and they&apos;re only back on your list if they click it. Only send it if they asked you to.</p>}
+        <ErrorBox error={resub.error} />
         <div className="flex justify-end gap-2">
-          <button type="button" className="btn text" onClick={() => setLeaving(null)} data-testid="email-list-leave-cancel">Cancel</button>
-          <button type="button" className="btn danger" disabled={leave.busy} onClick={() => void unsubscribe()} data-testid="email-list-leave-ok">Unsubscribe</button>
+          <button type="button" className="btn quiet" onClick={() => { setBack(null); resub.setError(null); }} data-testid="email-list-resub-cancel">Cancel</button>
+          <button type="button" className="btn acc" onClick={() => back && void putBack(back)} data-testid="email-list-resub-ok">{back?.unsubscribedBy ? "Resubscribe" : "Send confirm email"}</button>
         </div>
       </Dialog>
     </>
@@ -236,17 +283,17 @@ function AddRow({ columns, choices, onAdded }: { columns: ListColumn[]; choices:
     } finally { setBusy(false); box.current?.focus(); }
   }
   return (
-    <form className="card" style={{ padding: "12px 16px", gap: 6 }} onSubmit={submit} noValidate autoComplete="off" data-testid="email-add">
+    <form className="card" style={{ padding: "12px 16px", gap: 8 }} onSubmit={submit} noValidate autoComplete="off" data-testid="email-add">
       <div className="flex flex-wrap items-end gap-2">
         <label className="grid min-w-0 flex-[3_1_170px] gap-1"><span className="lbl">Email</span>
-          <input ref={box} className="input min-w-0" type="email" value={email} aria-invalid={note?.bad || undefined} onChange={(e) => { setEmail(e.target.value); setNote(null); }} data-testid="email-add-email" /></label>
+          <TextInput ref={box} className="min-w-0" type="email" value={email} aria-invalid={note?.bad || undefined} onChange={(e) => { setEmail(e.target.value); setNote(null); }} data-testid="email-add-email" /></label>
         <label className="grid min-w-0 flex-[1_1_90px] gap-1"><span className="lbl">First name</span>
-          <input className="input min-w-0" value={firstName} maxLength={100} onChange={(e) => setFirstName(e.target.value)} data-testid="email-add-first-name" /></label>
+          <TextInput className="min-w-0" value={firstName} maxLength={100} onChange={(e) => setFirstName(e.target.value)} data-testid="email-add-first-name" /></label>
         {columns.map((c) => {
           const opts = choices.get(c.key) ?? [];
           return (
             <label key={c.key} className="grid min-w-0 flex-[1_1_90px] gap-1"><span className="lbl">{c.label}</span>
-              <input className="input min-w-0" value={fields[c.key] ?? ""} list={opts.length ? `email-add-${c.key}-list` : undefined} onChange={(e) => setFields({ ...fields, [c.key]: e.target.value })} data-testid={`email-add-${c.key}`} />
+              <TextInput className="min-w-0" value={fields[c.key] ?? ""} list={opts.length ? `email-add-${c.key}-list` : undefined} onChange={(e) => setFields({ ...fields, [c.key]: e.target.value })} data-testid={`email-add-${c.key}`} />
               {opts.length > 0 && <datalist id={`email-add-${c.key}-list`}>{opts.map((o) => <option key={o} value={o} />)}</datalist>}
             </label>
           );
@@ -269,10 +316,10 @@ function Waiting({ n, onSent }: { n: number; onSent(): Promise<void> }) {
     await onSent();
   }
   return (
-    <div className="card" style={{ padding: "10px 16px" }} data-testid="email-list-waiting">
+    <div className="card" style={{ padding: "12px 16px" }} data-testid="email-list-waiting">
       <div className="flex flex-wrap items-center gap-3">
         <span>{n} {n === 1 ? "person who signed up isn’t" : "people who signed up aren’t"} on this list yet. Kit emails them a link to confirm.</span>
-        <button type="button" className="btn outline sm" disabled={busy} onClick={() => void send()} data-testid="email-list-send">{busy ? "Sending…" : "Put them on the list"}</button>
+        <button type="button" className="btn ghost sm" disabled={busy} onClick={() => void send()} data-testid="email-list-send">{busy ? "Sending…" : "Put them on the list"}</button>
       </div>
       <ErrorBox error={error} />
     </div>
@@ -292,14 +339,14 @@ function NewColumn({ onAdded }: { onAdded(c: ListColumn): void }) {
   }
   return (
     <>
-      <button type="button" className="btn outline ml-auto" onClick={() => { setLabel(""); setError(null); setOpen(true); }} data-testid="email-list-new-column">+ New column</button>
+      <button type="button" className="btn ghost sm" onClick={() => { setLabel(""); setError(null); setOpen(true); }} data-testid="email-list-new-column">+ New column</button>
       <Dialog open={open} onClose={() => setOpen(false)} title="New column" testid="email-list-column">
         <form className="grid gap-3" onSubmit={submit}>
           <label className="grid gap-1"><span className="lbl">Name</span>
-            <input className="input" autoFocus value={label} maxLength={60} placeholder="Like Favorite song" onChange={(e) => setLabel(e.target.value)} data-testid="email-list-column-name" /></label>
+            <TextInput autoFocus value={label} maxLength={60} placeholder="Like Favorite song" onChange={(e) => setLabel(e.target.value)} data-testid="email-list-column-name" /></label>
           <ErrorBox error={error} />
           <div className="flex justify-end gap-2">
-            <button type="button" className="btn text" onClick={() => setOpen(false)}>Cancel</button>
+            <button type="button" className="btn quiet" onClick={() => setOpen(false)}>Cancel</button>
             <button className="btn acc" disabled={busy || !label.trim()} data-testid="email-list-column-ok">Add column</button>
           </div>
         </form>

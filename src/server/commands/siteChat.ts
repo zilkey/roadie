@@ -40,7 +40,7 @@ async function requireAdminOfSite(ctx: Ctx) {
 /** Where a person adds photos by hand: the Website page. */
 export async function uploadPage(ctx: Ctx): Promise<string> {
   const artist = await db.get(ctx, "artists", ctx.artistId);
-  return `${appUrl()}${artistPath(String(artist?.slug ?? ""), "/website")}#photos`;
+  return `${appUrl()}${artistPath(String(artist?.slug ?? ""), "/website")}?tab=photos`;
 }
 
 export const siteGuideCmd = defineCommand({

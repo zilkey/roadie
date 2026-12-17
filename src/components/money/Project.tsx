@@ -1,10 +1,10 @@
 "use client";
+import { MoneyNewMenu } from "./MoneyNewMenu";
 import Link, { useArtistRouter, useZone } from "@/lib/artist";
 import { Suspense, useCallback, useMemo, useState, useSyncExternalStore } from "react";
-import { ErrorBox, PageTitle, useCommand } from "@/components/ui";
+import { ErrorBox, PageHeader, StatusBadge, TabBar, useCommand, useTabParam, useUndo, DataTable, type DataColumn } from "@/components/ui";
 import { InlineValue } from "@/components/InlineValue";
 import { Menu } from "@/components/Menu";
-import { Tabs } from "@/components/booking/common";
 import { todayStr } from "@/lib/booking";
 import { useCollection, useDoc } from "@/lib/firestore-hooks";
 import { CATEGORY_LABEL, INCOME_LABEL, METHOD_LABEL, PAYOUT_KIND_LABEL, PROJECT_KIND_LABEL, byCategory, byMonth, byPayer, countsAsPaidOut, defaultProject, formatCents, incomeSoFar, isOwedBill, moneyRows, owesBack, parseDollars, projectOf, projectTotals, weOwe } from "@/lib/money";
@@ -16,8 +16,9 @@ import type { MoneyDefaults } from "./modals";
 import { showName } from "@/lib/shows";
 import { useAdmins } from "./MoneyNav";
 import type { Show, Release, Expense, Income, Musician, Payout, Project as ProjectDoc, User } from "@/schema";
+import { date, monthLabel } from "@/lib/format";
 
-const shortDate = (s: string) => new Date(s + "T00:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" });
+const shortDate = (d: string) => date(d);
 
 /**
  * One line of the money feed: any income, expense or payout, newest first. `name` is the editable title (who paid us / what
@@ -69,22 +70,23 @@ export function ledger(i: { income: readonly Income[]; expenses: readonly Expens
 }
 const EXP = (c: string) => CATEGORY_LABEL[c] ?? c;
 
-/** Money that came in is green; money that went out is yellow; what is still owed either way is the accent chip. */
-export function statusClass(status: string) {
-  return status === "Received" ? "chip g" : status === "Paid" || status === "Paid back" ? "chip y" : "chip a";
+/** A ledger line's status as a badge: settled (received, paid) is good; still owed either way is the owed tone. */
+export function LineBadge({ status, more }: { status: string; more?: boolean }) {
+  const settled = status === "Received" || status === "Paid" || status === "Paid back";
+  return <StatusBadge status={settled ? "paid" : "owed"} label={`${status}${more ? " ›" : ""}`} />;
 }
 
 /** The command that fixes a line of each kind; every one takes { id, patch }. */
 export const UPDATE_COMMAND: Record<LedgerLine["kind"], string> = { income: "income.update", expense: "expenses.update", payout: "payouts.update" };
 const NAME_FIELD: Record<LedgerLine["kind"], string> = { income: "from", expense: "what", payout: "what" };
 
-/** The status chip on a ledger line: a button that opens Mark paid while the line is still owed and may be settled. */
+/** The status badge on a ledger line: a button that opens Mark paid while the line is still owed and may be settled. */
 export function StatusChip({ line, canEdit, onMarkPaid }: { line: LedgerLine; canEdit: boolean; onMarkPaid(target: NonNullable<MoneyDefaults["markPaid"]>): void }) {
   if (line.markPaid && canEdit) {
     const t = line.markPaid;
-    return <button type="button" className={statusClass(line.status)} title="Mark paid" data-testid={`${line.key}-mark-paid`} onClick={() => onMarkPaid(t)}>{line.status} ›</button>;
+    return <button type="button" className="badge-btn" title="Mark paid" data-testid={`${line.key}-mark-paid`} onClick={() => onMarkPaid(t)}><LineBadge status={line.status} more /></button>;
   }
-  return <span className={statusClass(line.status)}>{line.status}</span>;
+  return <LineBadge status={line.status} />;
 }
 
 /** Open projects as select options, plus the line's own project when it is closed (so the select can still show it). */
@@ -97,7 +99,7 @@ export function Project({ id }: { id: string }) { return <Suspense><Page id={id}
 function Page({ id }: { id: string }) {
   const { doc: project, loading } = useDoc<ProjectDoc>("projects", id);
   if (loading) return null;
-  if (!project) return <div className="empty" data-testid="not-found"><span>That project isn&apos;t here any more.</span> <Link href="/money/projects" className="font-bold">Back to Projects</Link></div>;
+  if (!project) return <div className="empty" data-testid="not-found"><span>That project isn&apos;t here any more.</span> <Link href="/money/projects" className="font-semibold">Back to Projects</Link></div>;
   return <View project={project} />;
 }
 
@@ -105,7 +107,7 @@ type Tab = "overview" | "in" | "out";
 const TABS: Tab[] = ["overview", "in", "out"];
 
 /** Wide screens get the spreadsheets; phones get the cards. */
-const WIDE = "(min-width: 768px)";
+const WIDE = "(min-width: 720px)";
 function useWide() {
   return useSyncExternalStore(
     (cb) => { const m = window.matchMedia(WIDE); m.addEventListener("change", cb); return () => m.removeEventListener("change", cb); },
@@ -128,18 +130,7 @@ function View({ project }: { project: ProjectDoc & { id: string } }) {
   const { call, error, busy } = useCommand();
   const [modal, setModal] = useState<{ kind: "in" | "out"; defaults?: MoneyDefaults } | null>(null);
   // The tab lives in the address (?tab=in / ?tab=out; Overview is no tab), so a reload or a shared link opens on it.
-  const [tab, setTabState] = useState<Tab>(() => {
-    const t = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("tab");
-    return TABS.includes(t as Tab) ? (t as Tab) : "overview";
-  });
-  const setTab = (t: Tab) => {
-    setTabState(t);
-    const q = new URLSearchParams(window.location.search);
-    q.delete("sort");
-    if (t === "overview") q.delete("tab"); else q.set("tab", t);
-    const qs = q.toString();
-    window.history.replaceState(window.history.state, "", `${window.location.pathname}${qs ? `?${qs}` : ""}`);
-  };
+  const [tab, setTab] = useTabParam(TABS);
   const wide = useWide();
 
   const def = defaultProject(projects.rows ?? []);
@@ -170,9 +161,9 @@ function View({ project }: { project: ProjectDoc & { id: string } }) {
   const hasRecords = (income.rows ?? []).some((x) => x.projectId === project.id) || exp.length > 0 || pay.length > 0;
   const loadedAll = income.rows !== null && expenses.rows !== null && payouts.rows !== null && releases.rows !== null;
   const cantDelete = !loadedAll ? "Loading…" : project.isDefault ? "This is the default project: make another the default first" : hasRecords ? "It has money on it: close it instead" : release ? "A release is on it" : undefined;
+  const undo = useUndo();
   async function remove() {
-    if (!window.confirm(`Delete the project ${project.name}? Nothing is on it.`)) return;
-    if (await call("projects.remove", { id: project.id })) router.push("/money/projects");
+    if (await undo.run("projects.remove", { id: project.id }, { done: `Deleted ${project.name}` })) router.push("/money/projects");
   }
 
   const update = async (patch: Record<string, unknown>) => !!(await call("projects.update", { id: project.id, patch }));
@@ -197,58 +188,56 @@ function View({ project }: { project: ProjectDoc & { id: string } }) {
   const sheetProps = { personName, projectChoices, projectOf: lineProject, closed, onMarkPaid: markPaid, showOf, admins, people, today };
 
   return (
-    <div className="grid gap-5" data-testid="project-page">
-      <PageTitle
-        back={<Link href="/money/projects" className="back-link" data-testid="back">‹ Projects</Link>}
+    <div className="grid gap-6" data-testid="project-page">
+      <PageHeader
+        label={project.name}
+        parents={[{ label: "Projects", href: "/money/projects" }]}
         title={<InlineValue testid="project-name" label="Project name" kind="text" value={project.name} canEdit onSave={(v) => update({ name: v })} error={error} validate={(v) => (v ? null : "A project needs a name.")} />}
-        sub={<>{PROJECT_KIND_LABEL[project.kind] ?? project.kind} · <span data-testid="project-status">{closed ? "closed" : "open"}</span>{release && <> · <Link href={`/releases/${release.id}`} className="font-semibold" data-testid="project-release-link">Open release</Link></>}</>}
-        actions={
-          <>
-            <button className="btn acc" disabled={closed} data-testid="money-in-open" onClick={() => setModal({ kind: "in" })}>+ Money in</button>
-            <button className="btn acc" disabled={closed} data-testid="money-out-open" onClick={() => setModal({ kind: "out" })}>+ Money out</button>
-            <Menu label="More actions" testid="project" items={[
-              { key: "default", label: project.isDefault ? "This is the default project" : "Make default", testid: "project-make-default", disabled: busy || closed || !!project.isDefault, hint: closed ? "Reopen it first" : undefined, onSelect: () => void update({ isDefault: true }) },
-              closed
-                ? { key: "reopen", label: "Reopen project", testid: "project-reopen", disabled: busy, onSelect: () => void call("projects.reopen", { id: project.id }) }
-                : { key: "close", label: "Close project", testid: "project-close", danger: true, disabled: busy, onSelect: () => void call("projects.close", { id: project.id }) },
-              { key: "remove", label: "Delete project", testid: "project-remove", danger: true, disabled: busy || !!cantDelete, hint: cantDelete, onSelect: () => void remove() },
-            ]} />
-          </>
-        }
+        status={<StatusBadge status={closed ? "closed" : "open"} label={closed ? "closed" : "open"} testid="project-status" />}
+        meta={<>{PROJECT_KIND_LABEL[project.kind] ?? project.kind}{release && <> · <Link href={`/releases/${release.id}`} className="font-semibold" data-testid="project-release-link">Open release</Link></>}</>}
+        primary={<MoneyNewMenu disabled={closed} onIn={() => setModal({ kind: "in" })} onOut={() => setModal({ kind: "out" })} />}
+        menu={{ element:
+          <Menu label="More actions" testid="project" items={[
+            { key: "default", label: project.isDefault ? "This is the default project" : "Make default", testid: "project-make-default", disabled: busy || closed || !!project.isDefault, hint: closed ? "Reopen it first" : undefined, onSelect: () => void update({ isDefault: true }) },
+            closed
+              ? { key: "reopen", label: "Reopen project", testid: "project-reopen", disabled: busy, onSelect: () => void call("projects.reopen", { id: project.id }) }
+              : { key: "close", label: "Close project", testid: "project-close", danger: true, disabled: busy, onSelect: () => void call("projects.close", { id: project.id }) },
+            { key: "remove", label: "Delete project", testid: "project-remove", danger: true, disabled: busy || !!cantDelete, hint: cantDelete, onSelect: () => void remove() },
+          ]} /> }}
       />
-      <ErrorBox error={error} />
+      <ErrorBox error={error ?? undo.error} />
 
-      <Tabs<Tab> testid="project-tab" value={tab} onChange={setTab} options={[["overview", "Overview"], ["in", <>Money in <span className="s">{inLines.length}</span></>], ["out", <>Money out <span className="s">{outLines.length}</span></>]]} />
+      <TabBar<Tab> testid="project-tab" value={tab} onChange={setTab} options={[["overview", "Overview"], ["in", <>Money in <span className="s">{inLines.length}</span></>], ["out", <>Money out <span className="s">{outLines.length}</span></>]]} />
 
       {tab === "overview" && <>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" data-testid="project-totals">
+        <div className="grid gap-3 tablet:grid-cols-2 desk:grid-cols-4" data-testid="project-totals">
           <div className="card" data-testid="tile-in">
             <span className="lbl">In</span>
-            <b className="font-mono text-xl" data-testid="project-in">{formatCents(t.inReceived)}</b>
+            <b className="tabular-nums text-xl" data-testid="project-in">{formatCents(t.inReceived)}</b>
             <span className="s">{t.inOwed > 0 ? `${formatCents(t.inOwed)} owed to us` : "Nothing owed to us"}{expectedTotal > 0 && <span data-testid="project-expected"> · {formatCents(expectedTotal)} expected</span>}</span>
           </div>
           <div className="card" data-testid="tile-spent">
             <span className="lbl">Out</span>
-            <b className="font-mono text-xl" data-testid="project-spent">{formatCents(t.outPaid)}</b>
+            <b className="tabular-nums text-xl" data-testid="project-spent">{formatCents(t.outPaid)}</b>
             <span className="s">{t.outOwed > 0 ? `${formatCents(t.outOwed)} still owed` : "Nothing still owed"}</span>
           </div>
           <div className="card" data-testid="tile-net">
             <span className="lbl">Net</span>
-            <b className="font-mono text-xl" data-testid="project-net">{t.net < 0 ? "" : "+"}{formatCents(t.net)}</b>
+            <b className="tabular-nums text-xl" data-testid="project-net">{t.net < 0 ? "" : "+"}{formatCents(t.net)}</b>
             <span className="s" data-testid="project-net-settled">{t.netIfSettled === t.net ? "nothing owed either way" : `${t.netIfSettled < 0 ? "" : "+"}${formatCents(t.netIfSettled)} once everything settles`}</span>
           </div>
           <div className="card" data-testid="tile-owe">
             <span className="lbl">We owe</span>
-            <b className="font-mono text-xl" data-testid="project-owe">{formatCents(t.weOwe)}</b>
+            <b className="tabular-nums text-xl" data-testid="project-owe">{formatCents(t.weOwe)}</b>
             <span className="s">{owe[0] ? `most to ${owe[0].name}` : "Nobody"}</span>
           </div>
         </div>
-        <div className="grid gap-5 lg:grid-cols-2">
+        <div className="grid gap-6 desk:grid-cols-2">
           <div className="grid content-start gap-3">
             <MonthBars data={months} testid="project-by-month" />
             {months.length > 0 && <MonthTable months={months} />}
           </div>
-          <div className="grid content-start gap-5">
+          <div className="grid content-start gap-6">
             <HBars title="In by category" testid="project-in-by-category" rows={inCats.map((r) => ({ ...r, label: CATEGORY_LABEL[r.key] ?? r.key }))} />
             <HBars title="Spent by category" testid="project-by-category" spent rows={cats.map((r) => ({ ...r, label: CATEGORY_LABEL[r.key] ?? r.key }))} />
             <HBars title="Who paid" testid="project-by-payer" spent rows={payers.map((r) => ({ ...r, label: personName(r.key) }))} />
@@ -269,24 +258,14 @@ function View({ project }: { project: ProjectDoc & { id: string } }) {
 
 /** In, out and net for each month the project had money move, newest first. */
 function MonthTable({ months }: { months: { key: string; in: number; out: number; net: number }[] }) {
-  const label = (m: string) => new Date(m + "-01T00:00:00").toLocaleDateString("en-US", { month: "short", year: "numeric" });
-  return (
-    <div className="book-tw" data-testid="project-month-table">
-      <table className="book-table money-table">
-        <thead><tr><th>Month</th><th className="text-right">In</th><th className="text-right">Out</th><th className="text-right">Net</th></tr></thead>
-        <tbody>
-          {[...months].reverse().map((m) => (
-            <tr key={m.key} data-testid={`project-month-${m.key}`}>
-              <td>{label(m.key)}</td>
-              <td className="text-right font-mono">{m.in ? formatCents(m.in) : ""}</td>
-              <td className="text-right font-mono">{m.out ? `−${formatCents(m.out)}` : ""}</td>
-              <td className="text-right font-mono font-bold">{m.net < 0 ? "−" : "+"}{formatCents(Math.abs(m.net))}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
+  const rows = [...months].reverse();
+  const columns: DataColumn<(typeof months)[number]>[] = [
+    { key: "month", header: "Month", priority: "title", cell: (m) => monthLabel(m.key) },
+    { key: "in", header: "In", align: "end", priority: 1, cell: (m) => (m.in ? formatCents(m.in) : "") },
+    { key: "out", header: "Out", align: "end", priority: 2, cell: (m) => (m.out ? `−${formatCents(m.out)}` : "") },
+    { key: "net", header: "Net", align: "end", priority: "detail", className: "font-semibold", cell: (m) => `${m.net < 0 ? "−" : "+"}${formatCents(Math.abs(m.net))}` },
+  ];
+  return <DataTable label="Money by month" testid="project-month-table" rows={rows} rowKey={(m) => m.key} rowTestid={(m) => `project-month-${m.key}`} columns={columns} />;
 }
 
 /** The phone view of Money in / Money out: one card per line, each value editable in place. */
@@ -304,7 +283,7 @@ function LedgerCards({ lines, flow, closed, projects, def, error, call, onMarkPa
         return (
           <div key={l.key} className="flex items-center justify-between gap-3 border-t border-line py-2 first:border-t-0" data-testid={`project-record-${l.key}`}>
             <div className="min-w-0">
-              <div className="font-bold">
+              <div className="font-semibold">
                 {l.showId
                   ? <Link href={`/shows/${l.showId}`} data-testid={`${l.key}-show`} title="Open the show">{l.title} ›</Link>
                   : l.name !== undefined
@@ -321,7 +300,7 @@ function LedgerCards({ lines, flow, closed, projects, def, error, call, onMarkPa
             </div>
             <div className="flex shrink-0 items-center gap-2">
               <InlineValue testid={`${l.key}-amount`} label="Amount" kind="text" value={(l.amount / 100).toFixed(2)} display={`${l.sign > 0 ? "+" : "−"}${formatCents(l.amount)}`}
-                inputMode="decimal" className="font-mono font-bold" canEdit={canEdit} error={error}
+                inputMode="decimal" className="tabular-nums font-semibold" canEdit={canEdit} error={error}
                 validate={(v) => ((parseDollars(v) ?? 0) > 0 ? null : "Needs a dollar amount.")} onSave={(v) => fix(l, { amount: parseDollars(v) })} />
               <StatusChip line={l} canEdit={!closed} onMarkPaid={onMarkPaid} />
             </div>

@@ -41,7 +41,7 @@ export async function ensureBandsintownItem(ctx: Ctx, showId: string): Promise<v
   try {
     await run(ctx, async (w) => {
       const show = await w.get("shows", showId);
-      if (!show || !bandsintownEligible(show as never, dateInZone(await zoneOf(ctx), w.now.toDate()))) return;
+      if (!show || show.draft || !bandsintownEligible(show as never, dateInZone(await zoneOf(ctx), w.now.toDate()))) return;
       const lists = (show.checklists ?? []) as ChecklistLike[];
       if (hasItem(lists)) return;
       const promos = (await w.query("checklistTemplates"))

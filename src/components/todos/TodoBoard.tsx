@@ -10,7 +10,7 @@ import { useDragReorder } from "@/lib/drag-reorder";
 import { applyOrder, buildBoard, columnCount, dismissedLists, movedOrder, type AddTarget, type BoardColumn, type BoardGroup, type BoardItem, type PitchLike, type ReleaseLike, type ShowLike, type SongLike, type TodoLike } from "@/lib/todos";
 import type { ChecklistLike } from "@/lib/shows";
 import type { Musician } from "@/schema";
-import { PageTitle } from "@/components/ui";
+import { Button, PageHeader, Segmented, TableLoading, NativeSelect, TextInput } from "@/components/ui";
 import { toast, UNDO_MS } from "@/components/Toasts";
 import { confetti } from "@/components/Celebrate";
 import { PinIcon } from "@/components/shows/checklists/ChecklistItem";
@@ -20,6 +20,7 @@ import { Menu } from "@/components/Menu";
 import { InlineValue } from "@/components/InlineValue";
 import { templateKind } from "@/lib/shows";
 import { nameOf } from "@/components/shows/common";
+import { Icon } from "@/components/ui/icons";
 
 /** Run a command; say so in a toast (with Undo when `undo` is given), or say what went wrong. */
 async function act(name: string, input: unknown, ok?: { text: string; undo?: boolean }) {
@@ -92,17 +93,15 @@ export function TodoBoard() {
 
   return (
     <div className="grid gap-4" data-testid="todos-page">
-      <PageTitle title="To Dos" center
-        actions={<>
+      <PageHeader title="To-dos" center
+        primary={<>
           <label className="inline-flex min-h-10 items-center gap-2 font-semibold">
             <input type="checkbox" className="h-[18px] w-[18px]" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} data-testid="todos-show-done" />Show done
           </label>
-          <button type="button" className="btn sm ghost" aria-expanded={openDismissed} onClick={() => setOpenDismissed((o) => !o)} data-testid="todos-dismissed">Dismissed ({gone.length})</button>
+          <Button size="sm" aria-expanded={openDismissed} onClick={() => setOpenDismissed((o) => !o)} testid="todos-dismissed">Dismissed ({gone.length})</Button>
           {/* Everyone / Mine at the top right of the title row (Jeff, 2026-11-12). */}
-          <div className="seg" role="radiogroup" aria-label="Whose">
-            <label><input type="radio" name="todos-whose" checked={!mine} onChange={() => setMine(false)} data-testid="todos-everyone" />Everyone</label>
-            <label><input type="radio" name="todos-whose" checked={mine} onChange={() => setMine(true)} data-testid="todos-mine" />Mine</label>
-          </div>
+          <Segmented<"all" | "mine"> label="Whose" value={mine ? "mine" : "all"} onChange={(v) => setMine(v === "mine")}
+            options={[{ value: "all", label: "Everyone", testid: "todos-everyone" }, { value: "mine", label: "Mine", testid: "todos-mine" }]} />
         </>} />
 
       {openDismissed && (
@@ -112,7 +111,7 @@ export function TodoBoard() {
               <span className="font-semibold">{d.title}</span>
               <button type="button" className="btn sm ghost" data-testid={`todos-undismiss-${d.key}`} onClick={() => act("todos.undismiss", { key: d.key })}>Show again</button>
             </div>
-          )) : <p className="s m-0">Nothing dismissed. Dismiss a checklist to hide it from your To Dos; it stays on its show, release or song.</p>}
+          )) : <p className="s m-0">Nothing dismissed. Dismiss a checklist to hide it from your To-dos; it stays on its show, release or song.</p>}
         </div>
       )}
 
@@ -124,7 +123,7 @@ export function TodoBoard() {
         ))}
       </div>
 
-      {loading ? <p className="s">Loading…</p> : (
+      {loading ? <TableLoading testid="todos-loading" /> : (
         <div className="td-board" data-focus={focused ? "" : undefined}>
           {shown.map((c) => {
             const i = cols.indexOf(c);
@@ -152,7 +151,7 @@ function Column({ col, on, musicians, onOrder, artistId, folds, focused, onFocus
           data-testid={`todos-focus-${col.key}`} onClick={onFocus}>{focused ? "Show all" : "Focus"}</button>
       </div>
       {col.caption && <p className="td-cs">{col.caption}</p>}
-      {empty && col.key !== "our" && <p className="td-none">{col.key === "pinned" ? "Nothing pinned. Pin an item on any checklist to see it here." : "Nothing to do here."}</p>}
+      {empty && col.key !== "our" && <div className="empty">{col.key === "pinned" ? "Nothing pinned. Pin an item on any checklist to see it here." : "Nothing to do here."}</div>}
       {col.groups.map((g, gi) => <Group key={g.key ?? gi} col={col} g={g} gi={gi} musicians={musicians} onOrder={onOrder} folds={folds} />)}
       {col.newList && <AddList newList={col.newList} artistId={artistId} testid={`todos-add-list-${col.key}`} />}
       {col.key === "booking" && <p className="td-tip">Ticking a next step marks it done on the pitch. Ticking a quiet pitch logs a follow up today, so it leaves until it goes quiet again.</p>}
@@ -172,7 +171,7 @@ function Group({ col, g, gi, musicians, onOrder, folds }: { col: BoardColumn; g:
       {g.title && (
         <div className="td-grp" data-testid={`todos-group-${g.key}`}>
           {g.key && <button type="button" className="td-fold" aria-expanded={!shut} aria-label={`${shut ? "Show" : "Hide"} ${g.title}`} data-testid={`todos-fold-${g.key}`}
-            onClick={() => folds.toggle(g.key!)}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden style={{ transform: shut ? "rotate(-90deg)" : undefined }}><path d="M6 9l6 6 6-6" /></svg></button>}
+            onClick={() => folds.toggle(g.key!)}><Icon name="chevronDown" size={14} style={{ transform: shut ? "rotate(-90deg)" : undefined }} /></button>}
           <h3>{g.titleLink ? <><Link href={g.titleLink.href}>{g.titleLink.text}</Link> › {g.title}</> : g.title}</h3>
           <span className="td-cnt">{g.done} of {g.total}</span>
           {g.key && <button type="button" className="td-dis" aria-label={`Dismiss ${g.title}`} data-testid={`todos-dismiss-${g.key}`}
@@ -194,17 +193,17 @@ function Group({ col, g, gi, musicians, onOrder, folds }: { col: BoardColumn; g:
 
 const Grip = (props: object) => (
   <span className="td-grip" aria-hidden {...props}>
-    <svg width="14" height="20" viewBox="0 0 14 20" fill="currentColor"><circle cx="4" cy="4" r="1.5" /><circle cx="10" cy="4" r="1.5" /><circle cx="4" cy="10" r="1.5" /><circle cx="10" cy="10" r="1.5" /><circle cx="4" cy="16" r="1.5" /><circle cx="10" cy="16" r="1.5" /></svg>
+    <Icon name="grip" size={18} weight={3.2} />
   </span>
 );
-const Arrow = ({ d }: { d: string }) => <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={d} /></svg>;
+const Arrow = ({ up }: { up?: boolean }) => <Icon name={up ? "chevronUp" : "chevronDown"} size={14} />;
 
 /** The phone's way to move a card: up and down buttons (drag needs a mouse). */
 function MoveButtons({ label, onUp, onDown }: { label: string; onUp?(): void; onDown?(): void }) {
   return (
     <span className="td-mv">
-      <button type="button" aria-label={`Move ${label} up`} disabled={!onUp} onClick={onUp}><Arrow d="M6 15l6-6 6 6" /></button>
-      <button type="button" aria-label={`Move ${label} down`} disabled={!onDown} onClick={onDown}><Arrow d="M6 9l6 6 6-6" /></button>
+      <button type="button" aria-label={`Move ${label} up`} disabled={!onUp} onClick={onUp}><Arrow up /></button>
+      <button type="button" aria-label={`Move ${label} down`} disabled={!onDown} onClick={onDown}><Arrow /></button>
     </span>
   );
 }
@@ -217,7 +216,7 @@ function tick(item: BoardItem, done: boolean) {
   if (!done) return;
   // A due next step is done: clear it on the pitch. A quiet pitch: log a follow up today, so it leaves until it goes quiet again.
   if (a.due) return act("pitches.update", { id: a.id, patch: { nextStep: null } }, { text: `Next step done: ${item.label}`, undo: true });
-  return act("pitches.log", { id: a.id, type: "email", text: "Followed up (ticked on To Dos)" }, { text: "Logged a follow up today", undo: true });
+  return act("pitches.log", { id: a.id, type: "email", text: "Followed up (ticked on To-dos)" }, { text: "Logged a follow up today", undo: true });
 }
 
 function Card({ item, musicians, grip, onUp, onDown }: { item: BoardItem; musicians: Row<Musician>[]; grip: object; onUp?(): void; onDown?(): void }) {
@@ -245,7 +244,7 @@ function Card({ item, musicians, grip, onUp, onDown }: { item: BoardItem; musici
           </div>
         </div>
         <button type="button" className="td-pin" aria-label={`Remove ${item.label}`} title="Remove" data-testid={`todos-remove-${a.id}`} onClick={() => void remove()}>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden><path d="M18 6L6 18M6 6l12 12" /></svg>
+          <Icon name="close" size={14} />
         </button>
         {!item.done && <PinButton item={item} onPin={(pinned) => act("todos.pin", { id: a.id, pinned })} />}
         <MoveButtons label={item.label} onUp={onUp} onDown={onDown} />
@@ -317,7 +316,7 @@ function AddForm({ open: openLabel, placeholder, testid, className, onAdd, start
   return (
     <form className={`td-addform ${className ?? ""}`} data-testid={`${testid}-form`} onSubmit={(e) => { e.preventDefault(); void add(); }}
       onKeyDown={(e) => { if (e.key === "Escape") cancel(); }}>
-      <input className="input" autoFocus placeholder={placeholder} aria-label={placeholder} value={text} onChange={(e) => setText(e.target.value)} data-testid={`${testid}-input`} />
+      <TextInput autoFocus placeholder={placeholder} aria-label={placeholder} value={text} onChange={(e) => setText(e.target.value)} data-testid={`${testid}-input`} />
       <div className="flex gap-2">
         <button type="submit" className="btn sm" disabled={busy || !text.trim()} data-testid={`${testid}-add`}>Add</button>
         <button type="button" className="btn sm ghost" onClick={cancel} data-testid={`${testid}-cancel`}>Cancel</button>
@@ -351,10 +350,10 @@ function AddList({ newList, artistId, testid }: { newList: NonNullable<BoardColu
   return (
     <div className="td-addlist" data-testid={testid}>
       {newList.targets.length > 1 && (
-        <select className="select !w-auto max-w-full" value={target} onChange={(e) => setTarget(e.target.value)} aria-label="Add a list to which one" data-testid={`${testid}-target`}>
+        <NativeSelect className="!w-auto max-w-full" value={target} onChange={(e) => setTarget(e.target.value)} aria-label="Add a list to which one" data-testid={`${testid}-target`}>
           <option value="">Add a list to…</option>
           {newList.targets.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
-        </select>
+        </NativeSelect>
       )}
       {target && <Menu label="Add list" testid={`${testid}-menu`} triggerClass="td-addbtn" trigger={<><span aria-hidden>+</span> Add list</>} items={[
         ...templates.map((t) => ({ key: `template-${t.id}`, label: t.name, onSelect: () => void act("checklists.add", { ...at, templateId: t.id }, { text: `Added ${t.name} to ${label}` }) })),

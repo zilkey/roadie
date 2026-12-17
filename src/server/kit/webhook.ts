@@ -45,7 +45,8 @@ async function apply(ctx: Ctx, e: KitEvent): Promise<boolean> {
     if (had?.at && had.at > at) return false;
     if (had?.at === at && had.state === state && !had.error) return false;
     const kitId = e.data?.subscriber?.id ?? had?.id;
-    await w.update("fans", id, { kit: { state, at, ...(kitId ? { id: kitId } : {}) }, ...(cur.sentAt ? {} : { sentAt: w.now }) });
+    // Active again (they confirmed, or someone put them back in Kit): a Roadie unsubscribe no longer stands.
+    await w.update("fans", id, { kit: { state, at, ...(kitId ? { id: kitId } : {}), ...(state === "cancelled" && (had as { by?: string } | undefined)?.by ? { by: "roadie" } : {}) }, ...(state === "active" && cur.unsubscribed ? { unsubscribed: null } : {}), ...(cur.sentAt ? {} : { sentAt: w.now }) });
     return true;
   });
 }

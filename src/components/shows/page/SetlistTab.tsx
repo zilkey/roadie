@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Dialog, ErrorBox, Select, useCommand } from "@/components/ui";
 import { CloseIcon } from "@/components/Sheet";
 import { Menu, type MenuItem } from "@/components/Menu";
+import { useArtistRouter } from "@/lib/artist";
 import { SaveStatus } from "@/components/SaveStatus";
 import type { SaveState } from "@/lib/autosave";
 import { fmtDay, useMusic } from "@/components/music/common";
@@ -27,6 +28,7 @@ const songCount = (items: SetlistItemT[]) => items.filter((i) => i.type === "son
  * sends the latest list (one request at a time) and feeds the same SaveStatus label.
  */
 export function SetlistTab({ show, admin }: { show: ShowRow; admin: boolean }) {
+  const router = useArtistRouter();
   const m = useMusic();
   const { call, error, busy } = useCommand();
   const sl = m.setlists.find((s) => s.id === show.id);
@@ -90,18 +92,18 @@ export function SetlistTab({ show, admin }: { show: ShowRow; admin: boolean }) {
       key: s.id, label: `${showName(sh)} · ${fmtDay(sh.date)} · ${plural(songCount(s.items))}`,
       onSelect: () => pick({ kind: "show", id: s.id }, `${showName(sh)} ${fmtDay(sh.date)}`),
     }));
-  const none = (label: string): MenuItem[] => [{ key: "none", label, disabled: true, onSelect: () => undefined }];
+  const none = (label: string, make?: MenuItem): MenuItem[] => [{ key: "none", label, disabled: true, onSelect: () => undefined }, ...(make ? [make] : [])];
 
   return (
     <div className="grid gap-3" data-testid="setlist-tab">
       {(admin || songCount(items) > 0) && (
         <div className="flex flex-wrap items-center gap-2">
-          {songCount(items) > 0 && <button type="button" className="btn outline" data-testid="print-setlist" onClick={() => setPrinting(true)}><PrintIcon />Print</button>}
+          {songCount(items) > 0 && <button type="button" className="btn ghost" data-testid="print-setlist" onClick={() => setPrinting(true)}><PrintIcon />Print</button>}
           {songCount(items) > 0 && <SetlistPdfButton showId={show.id} />}
           {admin && <>
-          <Menu label="Seed from template" testid="seed-template" trigger={<span className="px-2 text-sm font-semibold">Seed from template ▾</span>}
-            items={templateItems.length ? templateItems : none("No templates yet")} />
-          <Menu label="Copy from another show" testid="seed-show" trigger={<span className="px-2 text-sm font-semibold">Copy from another show ▾</span>}
+          <Menu label="Seed from template" testid="seed-template" align="left" trigger={<span className="px-2 text-sm font-semibold">Seed from template ▾</span>}
+            items={templateItems.length ? templateItems : none("No templates yet", { key: "make", label: "Create a template", onSelect: () => router.push("/setlists") })} />
+          <Menu label="Copy from another show" testid="seed-show" align="left" trigger={<span className="px-2 text-sm font-semibold">Copy from another show ▾</span>}
             items={showItems.length ? showItems : none("No other show has a setlist")} />
           <SaveStatus status={status} error={saveErr} />
           </>}
@@ -111,10 +113,10 @@ export function SetlistTab({ show, admin }: { show: ShowRow; admin: boolean }) {
 
       <div className={`card ${over ? "" : slack != null ? "hi" : ""}`} data-testid="setlist-total" data-over={over ? "1" : "0"}>
         <div className="flex items-baseline justify-between gap-2">
-          <b className="font-mono text-xl" style={over ? { color: "var(--danger)" } : undefined} data-testid="total-time">{fmtLen(total)}{setLen ? ` of ${fmtLen(setLen)}` : ""}</b>
+          <b className="tabular-nums text-xl" style={over ? { color: "var(--danger)" } : undefined} data-testid="total-time">{fmtLen(total)}{setLen ? ` of ${fmtLen(setLen)}` : ""}</b>
           {slack != null && <span className={`chip ${over ? "" : "g"}`} style={over ? { background: "var(--danger-soft)", color: "var(--danger)" } : undefined} data-testid="fit">{over ? `${fmtLen(-slack)} over` : "Fits"}</span>}
         </div>
-        <span className="s" data-testid="total-parts">{plural(songCount(items))}{gaps ? ` · ${gaps} ${gaps === 1 ? "transition" : "transitions"} · ${fmtLen(transitionsTotal(items, transition))}` : ""}{!setLen ? " · the show has no set length yet" : ""}</span>
+        <span className="s" data-testid="total-parts">{plural(songCount(items))}{gaps ? ` · ${gaps} ${gaps === 1 ? "transition" : "transitions"}, ${fmtLen(transitionsTotal(items, transition))} between songs` : ""}{!setLen ? " · the show has no set length yet" : ""}</span>
         <BpmStrip items={items} songs={m.songs} />
         {admin && (
           <label className="flex items-center gap-2 text-sm">
@@ -147,14 +149,14 @@ function SeedForm({ label, count, busy, close, onConfirm }: { label: string; cou
       <div className="flex justify-end">
         <button type="button" className="icon-btn" aria-label="Close" data-testid="seed-close" onClick={close}><CloseIcon /></button>
       </div>
-      <fieldset className="grid gap-1.5">
+      <fieldset className="grid gap-2">
         <legend className="lbl">This show already has {plural(count)}. Bring in {label}:</legend>
-        <div className="flex flex-wrap gap-5">
-          <label className="flex min-h-11 items-center gap-2 text-sm">
+        <div className="flex flex-wrap gap-6">
+          <label className="flex min-h-control items-center gap-2 text-sm">
             <input type="radio" name={radioName} checked={mode === "append"} onChange={() => setMode("append")} data-testid="seed-mode-append" />
             Add to end
           </label>
-          <label className="flex min-h-11 items-center gap-2 text-sm">
+          <label className="flex min-h-control items-center gap-2 text-sm">
             <input type="radio" name={radioName} checked={mode === "replace"} onChange={() => setMode("replace")} data-testid="seed-mode-replace" />
             Replace list
           </label>

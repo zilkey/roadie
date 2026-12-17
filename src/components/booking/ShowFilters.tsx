@@ -12,6 +12,7 @@ import { CheckFilter } from "@/components/booking/CheckFilter";
 import { FlagIcon } from "@/components/booking/common";
 import { XIcon } from "@/components/booking/ActsTab";
 import { CALENDAR_WHEN, DEFAULT_SHOW_FILTER, readShowFilter, SHOW_CHANCE, type CalendarWhen, type ShowChance, type ShowFilter } from "@/lib/venueEvents";
+import { NativeSelect } from "@/components/ui";
 
 /** [filter, setFilter] for `name`: remembered per signed-in viewer on this device (read after mount, so the first render matches the server). */
 export function useShowFilter<X extends object>(name: string, extra: X, base: ShowFilter = DEFAULT_SHOW_FILTER): [ShowFilter & X, (f: ShowFilter & X) => void] {
@@ -46,17 +47,17 @@ export function ShowFilterBar({ f, onChange, genres, canTake, testid, children, 
   const toOption = (g: string) => ({ key: g, label: g });
   return (
     <div className="filter-bar show-filters" role="group" aria-label="Filter shows" data-testid={testid}>
-      <select className="select" value={f.show} onChange={(e) => onChange({ show: e.target.value as ShowChance })} aria-label="Which shows"
+      <NativeSelect value={f.show} onChange={(e) => onChange({ show: e.target.value as ShowChance })} aria-label="Which shows"
         data-on={f.show !== defaults.show ? "1" : undefined} data-testid={`${testid}-show`}>
         {SHOW_CHANCE.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
-      </select>
+      </NativeSelect>
       <CheckFilter label="Main act's genre" all="Any genre" noun="genres" value={f.genres} onChange={(v) => onChange({ genres: v })} testid={`${testid}-genre`}
         groups={[{ label: genres.ours.length ? "Our genres" : undefined, options: genres.ours.map(toOption) }, { label: genres.ours.length ? "Other genres" : undefined, options: genres.rest.map(toOption) }]} />
       {children}
-      <select className="select" value={f.when} onChange={(e) => onChange({ when: e.target.value as CalendarWhen })} aria-label="When"
+      <NativeSelect value={f.when} onChange={(e) => onChange({ when: e.target.value as CalendarWhen })} aria-label="When"
         data-on={f.when !== defaults.when ? "1" : undefined} data-testid={`${testid}-when`}>
         {CALENDAR_WHEN.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
-      </select>
+      </NativeSelect>
       {canTake && (
         <span className="hide-group" role="group" aria-label="Hide">
           <span className="hide-label">Hide</span>

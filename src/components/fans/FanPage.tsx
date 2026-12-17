@@ -1,9 +1,8 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
 import QRCode from "qrcode";
-import Link, { useArtist, useArtistRouter, useZone } from "@/lib/artist";
-import { ErrorBox, PageTitle } from "@/components/ui";
+import Link, { useArtist, useZone } from "@/lib/artist";
+import { ErrorBox, PageHeader, TabBar, useTabParam, TextInput } from "@/components/ui";
 import { Icons } from "@/components/people/shared";
 import { SaveStatus } from "@/components/SaveStatus";
 import { useAutosave } from "@/lib/autosave";
@@ -13,15 +12,19 @@ import { moved } from "@/components/shows/checklists/shared";
 import { money, parsePrice } from "@/lib/merch";
 import { fmtLong, publicShowName } from "@/lib/shows";
 import { dateInZone } from "@/lib/timezone";
-import { FanLink, MAX_LOGO_CHARS, paymentAppOf, type Artist, type FanPageStyle, type MerchItem } from "@/schema/artists";
+import { DEFAULT_LIST_WORDING } from "@/lib/fans";
+import { ARTIST_LINKS, FanLink, MAX_LOGO_CHARS, normalizeInstagramUrl, paymentAppOf, type Artist, type FanPageStyle, type MerchItem } from "@/schema/artists";
 import { FAN_PAGE_BUTTONS } from "@/schema/shows";
 import { fanPreviewHref } from "@/components/shows/page/FanPageCard";
 import type { Show } from "@/schema";
 import { FansTab } from "./FansPage";
+import { Icon } from "@/components/ui/icons";
+import { withScheme } from "@/lib/links";
+import { FanPageView, type FanPageData } from "@/app/f/[slug]/FanList";
 
 /** The Fan Page's tabs, in order: [?tab= value, label, admins only]. */
 export const FAN_PAGE_TABS = [
-  ["price", "Merch Prices", true], ["money", "Money", true], ["qr", "QR code", true],
+  ["price", "Merch prices", true], ["money", "Money", true], ["qr", "QR code", true],
   ["links", "Links", true], ["settings", "Settings", true], ["fans", "Signups", false],
 ] as const;
 export type FanPageTab = (typeof FAN_PAGE_TABS)[number][0];
@@ -30,9 +33,7 @@ const newId = () => Math.random().toString(36).slice(2, 10);
 const priceText = (cents: number) => money(cents).slice(1);
 
 const Grip = () => (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-    <circle cx="9" cy="6" r="1.6" /><circle cx="15" cy="6" r="1.6" /><circle cx="9" cy="12" r="1.6" /><circle cx="15" cy="12" r="1.6" /><circle cx="9" cy="18" r="1.6" /><circle cx="15" cy="18" r="1.6" />
-  </svg>
+  <Icon name="grip" size={18} weight={3.2} />
 );
 
 /** One column of a ListEditor row: the text as typed, and whether it is good enough to save. */
@@ -49,16 +50,16 @@ function ListEditor({ testid, lines, cols, empty, onChange }: { testid: string; 
   const set = (i: number, patch: Partial<Line>) => onChange(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   const canAdd = cols.every((c) => c.ok(fresh[c.key]));
   const input = (c: Col, value: string, onValue: (v: string) => void, label: string, tid: string, bad = false) => (
-    <span className={`flex items-center gap-1 ${c.className}`}>
+    <span key={c.key} className={`flex items-center gap-1 ${c.className}`}>
       {c.prefix && <span className="text-muted">{c.prefix}</span>}
-      <input className="input min-w-0 flex-1" aria-label={label} placeholder={c.placeholder} inputMode={c.inputMode} value={value} aria-invalid={bad || undefined}
+      <TextInput className="min-w-0 flex-1" aria-label={label} placeholder={c.placeholder} inputMode={c.inputMode} value={value} aria-invalid={bad || undefined}
         onChange={(e) => onValue(e.target.value)} data-testid={tid} />
     </span>
   );
   return (
     <div className="grid gap-2" data-testid={testid}>
       {lines.length ? (
-        <ul className="m-0 grid list-none gap-1.5 p-0">
+        <ul className="m-0 grid list-none gap-2 p-0">
           {lines.map((l, i) => (
             <li key={l.id} className="flex flex-wrap items-center gap-2" data-testid={`${testid}-item`} {...dr.row(i)}>
               <span className="flex w-6 shrink-0 cursor-grab select-none justify-center text-muted" {...dr.handle(i)} aria-hidden="true" data-testid={`${testid}-grip`}><Grip /></span>
@@ -100,7 +101,7 @@ function QrTab({ url, name }: { url: string; name: string }) {
     const w = window.open("", "_blank", "width=600,height=800");
     if (!img || !w) return;
     const esc = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]!);
-    w.document.write(`<!doctype html><title>${esc(name)}</title><style>body{font-family:system-ui,sans-serif;text-align:center;margin:40px}img{width:4in;height:4in}h1{font-size:32px;margin:0 0 8px;text-transform:uppercase}p{font-size:20px;margin:8px 0}</style>
+    w.document.write(`<!doctype html><title>${esc(name)}</title><style>body{font-family:system-ui,sans-serif;text-align:center;margin: 48px}img{width:4in;height:4in}h1{font-size:32px;margin:0 0 8px;text-transform:uppercase}p{font-size:20px;margin:8px 0}</style>
 <h1>${esc(name)}</h1><p>Scan to join the list &amp; buy merch</p><img src="${img}" alt=""><p style="font-size:14px;color:#555">${esc(url)}</p>
 <script>window.onload=()=>{window.print()}</script>`);
     w.document.close();
@@ -109,15 +110,15 @@ function QrTab({ url, name }: { url: string; name: string }) {
     <section className="card" data-testid="merch-qr">
       <p className="s">Scanning it opens the fan page. Put it on the merch table.</p>
       <div className="flex flex-wrap items-start gap-4">
-        <canvas ref={canvas} className="h-44 w-44 rounded-lg border border-divider bg-white" aria-label={`QR code for ${url}`} data-testid="merch-qr-canvas" />
+        <canvas ref={canvas} className="aspect-square h-auto! w-[min(100%,18rem)]! rounded-control border border-divider bg-white" aria-label={`QR code for ${url}`} data-testid="merch-qr-canvas" />
         <div className="grid min-w-0 gap-2">
           <a className="link break-all text-sm" href={url} target="_blank" rel="noopener noreferrer" data-testid="merch-fan-url">{url}</a>
           <div className="flex flex-wrap gap-2">
             <button type="button" className="btn acc" onClick={() => void copyImage()} data-testid="merch-qr-copy">Copy QR code</button>
-            <a className="btn outline" href="#" download="fan-page-qr.png"
+            <a className="btn ghost" href="#" download="fan-page-qr.png"
               onClick={(e) => { const c = canvas.current; if (c) e.currentTarget.href = c.toDataURL("image/png"); }} data-testid="merch-qr-download">Download</a>
-            <button type="button" className="btn outline" onClick={print} data-testid="merch-qr-print">Print</button>
-            <button type="button" className="btn outline" onClick={() => void copyLink()} data-testid="merch-link-copy">Copy link</button>
+            <button type="button" className="btn ghost" onClick={print} data-testid="merch-qr-print">Print</button>
+            <button type="button" className="btn ghost" onClick={() => void copyLink()} data-testid="merch-link-copy">Copy link</button>
           </div>
           {note && <span className="s" role="status" data-testid="merch-qr-note">{note}</span>}
         </div>
@@ -150,15 +151,13 @@ async function shrinkImage(file: File): Promise<string | null> {
 /** Accent swatches offered on the Settings tab, besides any color picked by hand. */
 const SWATCHES = ["#5561e8", "#e8590c", "#d6336c", "#2f9e44", "#f0b400", "#111111"];
 
-/** The Fan Page (/fans): Merch Prices, Money (tips and show lines), QR code, links and settings of /f/{slug} for admins; Signups (counts) for everyone. */
+/** The Fan Page (/fans): Merch prices, Money (tips and show lines), QR code, links and settings of /f/{slug} for admins; Signups (counts) for everyone. */
 export function FanPage() {
   const ctx = useArtist();
   const artist = ctx.doc ?? undefined;
   const admin = ctx.role === "admin";
-  const router = useArtistRouter();
-  const asked = useSearchParams().get("tab");
   const tabs = FAN_PAGE_TABS.filter(([, , adminOnly]) => admin || !adminOnly);
-  const tab: FanPageTab = tabs.find(([k]) => k === asked)?.[0] ?? tabs[0][0];
+  const [tab, setTab] = useTabParam<FanPageTab>(tabs.map(([k]) => k));
 
   // Everything but the Signups tab is one autosaving edit of the artist.
   const [items, setItems] = useState<Line[]>([]);
@@ -187,10 +186,32 @@ export function FanPage() {
     return (shows.rows ?? []).filter((s) => s.fanPage?.on && s.date >= today && s.status !== "canceled" && s.status !== "dropped").sort((a, b) => a.date.localeCompare(b.date));
   }, [shows.rows, zone]);
 
+  /** The public page as the settings on this screen would make it right now: the real FanPageView, fed this state instead of a fetch. */
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const preview = useMemo<FanPageData | null>(() => {
+    if (!artist) return null;
+    const pay = artist.paymentUrl ? paymentAppOf(artist.paymentUrl) : null;
+    const venmoOn = pay?.app === "venmo";
+    const goodItems = items.flatMap((l) => { const cents = parsePrice(l.b); return l.a.trim() && cents !== null ? [{ id: l.id, name: l.a.trim(), priceCents: cents }] : []; });
+    const goodLinks = links.flatMap((l) => { const o = { id: l.id, name: l.a.trim(), url: l.b.trim() }; return FanLink.safeParse(o).success ? [o] : []; });
+    const socials = ARTIST_LINKS.flatMap(([key, label]) => {
+      const v = artist.links?.[key]?.trim();
+      if (!v) return [];
+      const ig = key === "instagram" ? normalizeInstagramUrl(v) : null;
+      return [{ key, label, url: ig && "url" in ig ? ig.url : withScheme(v) }];
+    });
+    return {
+      artistName: publicName.trim() || artist.name, logo, wording: artist.listWording?.trim() || DEFAULT_LIST_WORDING, current: null,
+      merch: artist.features?.merch && venmoOn && goodItems.length ? { venmo: pay.handle, items: goodItems } : null,
+      shows: null, tip: venmoOn && !hideTips ? { venmo: pay.handle } : null, links: goodLinks, socials,
+      style: { theme: style.theme ?? "auto", accent: style.accent ?? null, look: style.look ?? "classic" },
+    };
+  }, [artist, items, links, publicName, logo, hideTips, style]);
+
   if (!artist) return null;
   const venmo = artist.paymentUrl ? paymentAppOf(artist.paymentUrl) : null;
   const fanUrl = origin ? `${origin}/f/${artist.slug}` : "";
-  const general = <Link href="/admin/artist" className="link">General Settings</Link>;
+  const general = <Link href="/admin/artist" className="link">General</Link>;
 
   function editItems(next: Line[]) {
     setItems(next);
@@ -220,39 +241,35 @@ export function FanPage() {
   function editStyle(next: FanPageStyle) { setStyle(next); as.patch({ fanPageStyle: next }); }
 
   const priceCols: [Col, Col] = [
-    { key: "a", label: "Name", placeholder: "New item, like T-Shirt", className: "min-w-40 flex-1", ok: (v) => !!v.trim() },
+    { key: "a", label: "Name", placeholder: "New item, like T-Shirt", className: "w-64", ok: (v) => !!v.trim() },
     { key: "b", label: "Price", placeholder: "25", prefix: "$", className: "w-28", inputMode: "decimal", ok: (v) => parsePrice(v) !== null },
   ];
   const linkCols: [Col, Col] = [
-    { key: "a", label: "Name", placeholder: "Link name, like New single", className: "min-w-40 flex-1", ok: (v) => !!v.trim() },
-    { key: "b", label: "URL", placeholder: "https://...", className: "min-w-56 flex-[2]", inputMode: "url", ok: (v) => FanLink.shape.url.safeParse(v.trim()).success },
+    { key: "a", label: "Name", placeholder: "Link name, like New single", className: "w-56", ok: (v) => !!v.trim() },
+    { key: "b", label: "URL", placeholder: "https://...", className: "w-full max-w-md flex-1", inputMode: "url", ok: (v) => FanLink.shape.url.safeParse(v.trim()).success },
   ];
 
   return (
-    <div className="grid gap-5" data-testid="fan-page" onBlur={() => admin && void as.flush()}>
-      <PageTitle title="Fan Page" sub="The page fans open from the QR code: signup, merch and links." actions={(
-        <>
+    <div className="grid gap-6" data-testid="fan-page" onBlur={() => admin && void as.flush()}>
+      <PageHeader title="Fan page" meta="The page fans open from the QR code: signup, merch and links."
+        primary={<>
           {admin && tab !== "fans" && <SaveStatus {...as.statusProps} />}
-          <a className="btn outline" href={`/f/${artist.slug}`} target="_blank" rel="noopener noreferrer" data-testid="fan-page-preview">Preview fan page</a>
-        </>
-      )} />
-      {tabs.length > 1 && (
-        <div className="tabs" role="tablist" aria-label="Fan Page" data-testid="fan-page-tabs">
-          {tabs.map(([k, label]) => (
-            <button key={k} type="button" role="tab" aria-selected={k === tab} data-testid={`fan-page-tab-${k}`}
-              onClick={() => router.replace(`/fans?tab=${k}`, { scroll: false })}>{label}</button>
-          ))}
-        </div>
-      )}
+          <button type="button" className="btn ghost fan-preview-toggle" aria-pressed={previewOpen} onClick={() => setPreviewOpen((o) => !o)} data-testid="fan-preview-toggle">{previewOpen ? "Hide preview" : "Preview"}</button>
+          <a className="btn ghost" href={`/f/${artist.slug}`} target="_blank" rel="noopener noreferrer" data-testid="fan-page-preview">Preview fan page</a>
+        </>} />
+      {tabs.length > 1 && <TabBar<FanPageTab> testid="fan-page-tab" label="Fan page" value={tab} onChange={setTab} options={tabs.map(([k, label]) => [k, label])} />}
+      <div className="fan-split" data-preview={previewOpen ? "open" : undefined}>
+      <div className="fan-main">
       {tab !== "fans" && <ErrorBox error={as.error ?? null} />}
 
       {tab === "fans" && <FansTab />}
 
       {tab === "price" && (
         <section className="card" data-testid="merch-price-list">
-          <p className="s">Drag to reorder. Fans tap + and − and Venmo opens with the total and what they picked.</p>
-          {!artist.features?.merch && <p className="s" data-testid="merch-off">Merch is off, so the fan page hides this list. Turn it on in {general}.</p>}
-          {!venmo && <p className="s" data-testid="merch-no-venmo">Add your Venmo link (Payment app) in {general} so the list gets a Pay button.</p>}
+          <p className="s">Drag to reorder. Fans tap + and − and Venmo opens with the total and what they picked.
+            {!artist.features?.merch && <span data-testid="merch-off"> Merch is off, so the fan page hides this list: turn it on in {general}.</span>}
+            {!venmo && <span data-testid="merch-no-venmo"> Add your Venmo link (Payment app) in {general} so the list gets a Pay button.</span>}
+          </p>
           <ListEditor testid="merch-item" lines={items} cols={priceCols} empty="No items yet." onChange={editItems} />
         </section>
       )}
@@ -279,7 +296,7 @@ export function FanPage() {
                     <span className="s">{fmtLong(s.date)} · {s.fanPage?.amountCents ? money(s.fanPage.amountCents) : "No amount yet"} · {FAN_PAGE_BUTTONS[s.fanPage?.button ?? "ticket"]}</span>
                   </span>
                   {s.fanPage?.amountCents
-                    ? <a className="btn outline sm" href={fanPreviewHref(artist.slug, s.id)} target="_blank" rel="noopener noreferrer" data-testid="donation-show-preview">Preview</a>
+                    ? <a className="btn ghost sm" href={fanPreviewHref(artist.slug, s.id)} target="_blank" rel="noopener noreferrer" data-testid="donation-show-preview">Preview</a>
                     : <span className="s">Add an amount to show it</span>}
                 </li>
               ))}
@@ -295,18 +312,28 @@ export function FanPage() {
           {!artist.features?.fans && <p className="s" data-testid="fans-page-off">The fan page is off, so its link shows “Not found”. Turn on Fans in {general}.</p>}
           <div className="grid gap-1"><span className="lbl">Logo</span>
             <span className="s">Shown instead of the name at the top of the page.</span>
-            {logo && <img src={logo} alt="Logo" className="max-h-28 w-fit max-w-full rounded-lg border border-divider bg-[var(--surface)] object-contain p-2" data-testid="logo-preview" />}
+            {logo && <img src={logo} alt="Logo" className="max-h-28 w-fit max-w-full rounded-control border border-divider bg-[var(--surface)] object-contain p-2" data-testid="logo-preview" />}
             <div className="flex flex-wrap gap-2">
-              <label className="btn outline cursor-pointer">{logo ? "Replace logo" : "Upload logo"}
+              <label className="btn ghost cursor-pointer">{logo ? "Replace logo" : "Upload logo"}
                 <input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" className="sr-only" onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ""; }} data-testid="logo-upload" /></label>
-              {logo && <button type="button" className="btn text" onClick={() => { setLogo(null); as.patch({ logo: null }); }} data-testid="logo-remove">Remove logo</button>}
+              {logo && <button type="button" className="btn quiet" onClick={() => { setLogo(null); as.patch({ logo: null }); }} data-testid="logo-remove">Remove logo</button>}
             </div>
             {logoError && <span className="err" data-testid="logo-error">{logoError}</span>}
           </div>
           <label className="grid gap-1"><span className="lbl">Name on the page</span>
-            <input className="input" value={publicName} placeholder={artist.name} onChange={(e) => { setPublicName(e.target.value); as.patch({ publicName: e.target.value.trim() || null }); }} data-testid="merch-public-name" />
+            <TextInput value={publicName} placeholder={artist.name} onChange={(e) => { setPublicName(e.target.value); as.patch({ publicName: e.target.value.trim() || null }); }} data-testid="merch-public-name" />
             <span className="s">{logo ? "With a logo, this is its alt text." : "Leave blank to use the artist name."}</span>
           </label>
+          <div className="grid gap-1"><span className="lbl">Look</span>
+            <div className="grid gap-2 sm:grid-cols-2" role="group" aria-label="Look">
+              {([["classic", "Classic", "The name in big letters"], ["stage", "Stage", "Stage lights and a tape label, like the Welcome screens"]] as const).map(([k, label, hint]) => (
+                <button key={k} type="button" className="fan-look" data-tile aria-pressed={(style.look ?? "classic") === k} onClick={() => editStyle({ ...style, look: k })} data-testid={`fan-look-${k}`}>
+                  <span className={`fan-look-art fan-look-${k}`} aria-hidden />
+                  <b>{label}</b><span className="s">{hint}</span>
+                </button>
+              ))}
+            </div>
+          </div>
           <div className="grid gap-1"><span className="lbl">Light or dark</span>
             <div className="flex flex-wrap gap-2" role="group" aria-label="Light or dark">
               {(["auto", "light", "dark"] as const).map((t) => (
@@ -330,6 +357,14 @@ export function FanPage() {
           <p className="s">Merch and donations are paid on Venmo{venmo ? <> to @{venmo.handle}</> : null}: Roadie doesn&apos;t see or record them yet.</p>
         </section>
       )}
+      </div>
+      <aside className="fan-preview" aria-label="Fan page preview" data-testid="fan-preview">
+        <div className="fan-preview-frame" data-tile data-testid="fan-preview-frame">
+          {preview && <FanPageView slug={artist.slug} view={preview} preview />}
+        </div>
+        <p className="s">Live preview of /f/{artist.slug}. Nothing is sent from here.</p>
+      </aside>
+      </div>
     </div>
   );
 }

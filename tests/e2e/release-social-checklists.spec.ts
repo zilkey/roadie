@@ -1,3 +1,4 @@
+import { newRelease } from "./create";
 import { test, expect, type Page } from "@playwright/test";
 import { A, openTab } from "./env";
 
@@ -28,11 +29,7 @@ async function addBlankList(page: Page, name: string) {
 test("an admin keeps a checklist on a release: a blank list, an item ticked off, another pinned to To Dos", async ({ page }) => {
   await signInAs(page, "rudy");
   await openTab(page, "releases");
-  await page.getByTestId("add-release-btn").click();
-  await expect(page.getByTestId("new-release")).toBeVisible();
-  await page.getByTestId("new-release").getByTestId("release-title").fill("Checklist Single");
-  await page.getByTestId("release-kind-single").check();
-  await page.getByTestId("create-release").click();
+  await newRelease(page, "Checklist Single", "single");
   await expect(page.getByTestId("release-page")).toBeVisible();
 
   const side = page.getByRole("complementary", { name: "Checklists" });
@@ -54,9 +51,9 @@ test("an admin keeps a checklist on a release: a blank list, an item ticked off,
   await expect(done).toBeChecked();
   await expect(c.getByTestId(`checklist-count-${id}`)).toHaveText("1 of 2");
 
-  await c.getByRole("button", { name: "Pin Pitch to playlists to To Dos" }).click();
-  await expect(c.getByRole("button", { name: "Unpin Pitch to playlists from To Dos" })).toBeVisible();
-  await expect(c.getByText("On To Dos")).toBeVisible();
+  await c.getByRole("button", { name: "Pin Pitch to playlists to To-dos" }).click();
+  await expect(c.getByRole("button", { name: "Unpin Pitch to playlists from To-dos" })).toBeVisible();
+  await expect(c.getByText("On To-dos")).toBeVisible();
 
   // the lists stay with the release, whichever tab is open
   await page.getByTestId("release-tab-files").click();
@@ -78,7 +75,7 @@ test("a Social Media list added on Posts is the same list on Photos", async ({ p
   await expect(c.getByTestId(`checklist-count-${id}`)).toHaveText("0 of 1");
 
   await page.getByTestId("posts-tab-photos").click();
-  await expect(page).toHaveURL(/\/posts\/photos/);
+  await expect(page).toHaveURL(/\/posts\?tab=photos/);
   const there = card(page, name);
   await expect(there).toBeVisible();
   await expect(there.getByText("Share the poster to Stories")).toBeVisible();

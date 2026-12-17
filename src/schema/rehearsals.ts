@@ -31,6 +31,8 @@ export const Rehearsal = entity({
   endTime: timeStr.optional(),
   /** Set by rehearsals.importSetlist: where the songs card says the list came from. Later edits don't touch the setlist. */
   fromSetlistId: id.optional(),
+  /** What fromSetlistId points at: a setlist template (missing = template, the older records) or a show (its setlist's id is the show's). */
+  fromSetlistKind: z.enum(["template", "show"]).optional(),
   personnel: z.array(id),
   songs: z.array(z.strictObject({ songId: id, title: z.string(), note: z.string().optional() })),
   /**

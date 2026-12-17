@@ -8,7 +8,7 @@ import { signUpBand } from "@/lib/sign-up";
 import { artistPath } from "@/lib/routes";
 import { useNoBand } from "@/components/welcome/useNoBand";
 import { AuthLoading } from "@/components/Guard";
-import { ErrorBox, Select } from "@/components/ui";
+import { ErrorBox, Select, TextInput } from "@/components/ui";
 import { DEFAULT_TIME_ZONE, browserTimeZone, zoneOptions } from "@/lib/timezone";
 import { artistSlug, parseInstruments, slugForArtist } from "@/schema";
 
@@ -67,13 +67,13 @@ export function StartBandForm({ termsUrl }: { termsUrl: string }) {
   }
 
   return (
-    <main className="mx-auto grid min-h-dvh max-w-md content-center gap-4 px-4 py-10">
+    <main className="mx-auto grid min-h-dvh max-w-md content-center gap-4 px-4 py-12">
       <form onSubmit={submit} noValidate className="grid gap-4" data-testid="start-band-form">
         <h1 className="page-title">Name your band</h1>
         <ErrorBox error={error} />
         <div className="grid gap-1">
           <label className="lbl" htmlFor="band-name">Band name</label>
-          <input id="band-name" className="input" data-testid="band-name" autoFocus autoComplete="off" value={name} placeholder="The Night Owls"
+          <TextInput id="band-name"  data-testid="band-name" autoFocus autoComplete="off" value={name} placeholder="The Night Owls"
             aria-invalid={!!errs.name} onChange={(e) => { setName(e.target.value); setErrs((x) => ({ ...x, name: "" })); }} />
           {errs.name && <p className="err" role="alert" data-testid="band-name-error">{errs.name}</p>}
           <p className="s" data-testid="band-url">
@@ -83,7 +83,7 @@ export function StartBandForm({ termsUrl }: { termsUrl: string }) {
           {changing && (
             <div className="grid gap-1">
               <label className="lbl" htmlFor="band-slug">Web address</label>
-              <input id="band-slug" className="input" data-testid="band-slug" autoComplete="off" value={custom ?? slug} aria-invalid={!!errs.slug}
+              <TextInput id="band-slug"  data-testid="band-slug" autoComplete="off" value={custom ?? slug} aria-invalid={!!errs.slug}
                 onChange={(e) => { setCustom(e.target.value.toLowerCase()); setErrs((x) => ({ ...x, slug: "" })); }} />
               {errs.slug && <p className="err" role="alert" data-testid="band-slug-error">{errs.slug}</p>}
             </div>
@@ -96,7 +96,7 @@ export function StartBandForm({ termsUrl }: { termsUrl: string }) {
         </div>
         <div className="grid gap-1">
           <label className="lbl" htmlFor="band-play">What do you play? <span className="font-normal">(optional)</span></label>
-          <input id="band-play" className="input" data-testid="band-play" autoComplete="off" value={play} placeholder="guitar, vocals" onChange={(e) => setPlay(e.target.value)} />
+          <TextInput id="band-play"  data-testid="band-play" autoComplete="off" value={play} placeholder="guitar, vocals" onChange={(e) => setPlay(e.target.value)} />
           <p className="s">Separate with commas. You&apos;ll be added to the band as a member.</p>
         </div>
         <button className="btn acc" data-testid="create-band" disabled={busy}>{busy ? "Starting…" : "Start a band"}</button>

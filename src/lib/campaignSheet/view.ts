@@ -6,9 +6,20 @@
 export type CampaignView = "list" | "sheet";
 const isView = (v: unknown): v is CampaignView => v === "list" || v === "sheet";
 
-export function pickView(saved: unknown, param: string | null): CampaignView {
+export function pickView(saved: unknown, param: string | null, fallback: CampaignView = "list", phone = false): CampaignView {
   if (isView(param)) return param;
-  return isView(saved) ? saved : "list";
+  // A phone has no room for a spreadsheet (only the Name column fits): it shows the cards, whatever a desktop saved.
+  if (phone) return "list";
+  return isView(saved) ? saved : fallback;
+}
+
+/**
+ * What a campaign page opens in until the person picks: the Spreadsheet on a desktop (like every list's grid), the List on a
+ * phone, or the person's "*" list choice (src/lib/listView.ts) when they made one: grid -> Spreadsheet, list -> List.
+ */
+export function defaultView(phone: boolean, any: "grid" | "list" | undefined): CampaignView {
+  if (any) return any === "grid" ? "sheet" : "list";
+  return phone ? "list" : "sheet";
 }
 
 /** The address when the view is switched: neither view's params carry over to the other; the search (`q`) and `?campaign=` do. */

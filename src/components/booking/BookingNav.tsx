@@ -1,33 +1,29 @@
 "use client";
-import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import NextLink from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { Link, useArtist, useHref } from "@/lib/artist";
+import { createContext, useContext, useMemo, useState } from "react";
+import { usePathname } from "next/navigation";
+import { useArtist, useHref } from "@/lib/artist";
 import { useCollection, useDoc } from "@/lib/firestore-hooks";
-import { previousPath, subscribeNav } from "@/lib/navHistory";
 import { ROUTES } from "@/lib/routes";
 import type { Campaign } from "@/schema";
 import { FlagCampaignProvider } from "@/components/booking/FlagCampaign";
 import { sortCampaigns } from "@/lib/campaigns";
 import { isActive } from "@/lib/booking";
 import { hrefFor } from "@/components/booking/common";
+import { SectionLayout, SectionNav, type SectionItem } from "@/components/ui/SectionNav";
+import { useCrumbs } from "@/components/ui/Breadcrumbs";
 
 /**
- * The Booking sub-nav (admins only): Pitches, Places, Discover, Set up. Beside the page on desktop; on a phone the same links
- * become one row that scrolls sideways above it. Members who open a venue page get the page alone.
+ * The Booking sub-nav (admins only): Campaigns, Places, Discover, Set up. Beside the page on desktop; on a phone a list of
+ * its own that the Booking tab opens (SectionNav). Members who open a venue page get the page alone.
  */
 export function BookingLayout({ children }: { children: React.ReactNode }) {
   const { role } = useArtist();
   const [q, setQ] = useState("");
-  const [trail, setTrail] = useState<string[]>([]);
   if (role !== "admin") return <>{children}</>;
   return (
-    <SearchContext.Provider value={{ q, setQ }}><TrailContext.Provider value={{ trail, setTrail }}><FlagCampaignProvider>
-      <div className="min-[900px]:flex min-[900px]:items-start min-[900px]:gap-6">
-        <BookingNav />
-        <div className="min-w-0 min-[900px]:flex-1">{children}</div>
-      </div>
-    </FlagCampaignProvider></TrailContext.Provider></SearchContext.Provider>
+    <SearchContext.Provider value={{ q, setQ }}><FlagCampaignProvider>
+      <SectionLayout title="Booking" nav={(phone) => <BookingNav phone={phone} />}>{children}</SectionLayout>
+    </FlagCampaignProvider></SearchContext.Provider>
   );
 }
 
@@ -37,12 +33,6 @@ export function BookingLayout({ children }: { children: React.ReactNode }) {
  */
 const SearchContext = createContext<{ q: string; setQ(q: string): void }>({ q: "", setQ: () => {} });
 export const useBookingSearch = () => useContext(SearchContext);
-
-/**
- * The links of the page's breadcrumbs, published by Crumbs. A page the sidebar has no link for (a pitch, an email, Search
- * Gmail) lights up the deepest crumb that is a sidebar link: the pitch's campaign, Ongoing, or the place's section.
- */
-const TrailContext = createContext<{ trail: string[]; setTrail(t: string[]): void }>({ trail: [], setTrail: () => {} });
 
 type Key = "campaigns" | "pitches" | "venues" | "festivals" | "promoters" | "contacts" | "calendars" | "acts" | "network" | "templates" | `campaign-${string}`;
 interface Item { key: Key; href: string; label: string; /** Paths under /booking that light this item up besides its own (record pages that belong to it). */ also?: string[]; /** Drawn under All campaigns, with tree lines (desktop). */ kid?: boolean; exact?: boolean }
@@ -72,12 +62,14 @@ const SECTIONS = GROUPS.flatMap((g) => g.items);
 /** The lists the search carries to (Contacts and Email templates have no Booking search). */
 const SEARCHABLE: Key[] = ["venues", "festivals", "promoters", "calendars", "acts"];
 
-function BookingNav() {
+function BookingNav({ phone }: { phone: boolean }) {
   const path = usePathname();
   const full = useHref();
   const { artistId } = useArtist();
   const { q } = useBookingSearch();
-  const { trail } = useContext(TrailContext);
+  // A page the sidebar has no link for (a pitch, an email, Search Gmail) lights up the deepest crumb of the way taken that is
+  // a sidebar link: the pitch's campaign, Ongoing, or the place's section.
+  const trail = useCrumbs().map((c) => c.href.split("?")[0]!);
   const campaigns = useCollection<Campaign>("campaigns", { where: [["artistId", "==", artistId]] });
   // Ongoing and each active campaign hang under All campaigns as a small tree (no counts: Jeff, 2026-11-12).
   const groups = useMemo(() => GROUPS.map((g, n) => n > 0 ? g : { ...g, items: [
@@ -89,78 +81,18 @@ function BookingNav() {
   // section the path is under.
   const items = groups.flatMap((g) => g.items);
   const current = items.find((i) => path === full(i.href))
-    ?? [...trail].reverse().map((h) => items.find((i) => i.href === h)).find(Boolean)
+    ?? [...trail].reverse().map((h) => items.find((i) => full(i.href) === h)).find(Boolean)
     ?? items.find((i) => (i.exact ? path === full(i.href) : under(i.href)) || (i.also ?? []).some((a) => under(a)));
-  const on = (i: Item) => i.key === current?.key;
-  const href = (i: Item) => SEARCHABLE.includes(i.key) && q.trim() ? `${i.href}?q=${encodeURIComponent(q)}` : i.href;
+  const href = (i: SectionItem) => SEARCHABLE.includes(i.key as Key) && q.trim() ? `${i.href}?q=${encodeURIComponent(q)}` : i.href;
   return (
-    <nav aria-label="Booking" data-testid="booking-nav"
-      className="-mx-4 mb-4 flex gap-1 overflow-x-auto border-b border-border px-4 pb-2 min-[900px]:sticky min-[900px]:top-6 min-[900px]:mx-0 min-[900px]:mb-0 min-[900px]:w-[220px] min-[900px]:shrink-0 min-[900px]:flex-col min-[900px]:gap-0 min-[900px]:overflow-visible min-[900px]:rounded-lg min-[900px]:border min-[900px]:bg-surface min-[900px]:p-2">
-      {groups.map((g) => (
-        <div key={g.head} className="contents min-[900px]:block">
-          <div className="hidden px-3 pb-1 pt-2 text-[0.6875rem] font-bold uppercase tracking-wide text-muted min-[900px]:block">{g.head}</div>
-          {g.items.map((i, k) => (
-            <Link key={i.key} href={href(i)} data-testid={`booking-seg-${i.key}`} aria-current={on(i) ? "page" : undefined}
-              data-last={i.kid && !g.items[k + 1]?.kid ? "1" : undefined}
-              className={`menu-item shrink-0 whitespace-nowrap${i.kid ? " nav-kid" : ""}${on(i) ? " bg-accent-soft text-accent" : ""}`}>
-              {i.label}
-            </Link>
-          ))}
-        </div>
-      ))}
-    </nav>
+    <SectionNav label="Booking" testid="booking-nav" itemTestid={(k) => `booking-seg-${k}`} groups={groups} current={phone ? undefined : current?.key} href={href} phone={phone} />
   );
 }
 
+/** A crumb as Booking's pages list them; the last one (the page itself) has no link. `parentsOf` turns a list into PageHeader's `parents`. */
 export interface Crumb { label: string; href?: string }
-
-/**
- * Where a Booking record page sits: Booking › section › record (› its page). Desktop and admins only: phones keep their back
- * button, and members (who only reach venue pages) keep `back`, which is also what narrow screens show instead of the trail.
- * A crumb for the page you just came from goes back through history, so a list comes back with its filters and scroll, as
- * BackLink's "back" mode does. Reached from another Booking list (a venue from Venue calendars), the section crumb is that list.
- */
-export function Crumbs({ items, back, fixed }: { items: Crumb[]; back?: React.ReactNode; /** Keep the trail as given: never swap the section for the list you came from (campaign pages: Booking › Campaigns › name). */ fixed?: boolean }) {
-  const { role } = useArtist();
-  const router = useRouter();
-  const full = useHref();
-  const prev = useSyncExternalStore(subscribeNav, previousPath, () => undefined);
-  const { setTrail } = useContext(TrailContext);
-  const from = prev && SECTIONS.find((i) => full(i.href) === prev);
-  const fromHref = from && from.href;
-  // A pitch's trail starts Campaigns › its campaign: only Ongoing (a section) gives way to the list you came from.
-  const lead = items[0]?.href === ROUTES.bookingCampaigns.path && items.length > 1 ? 1 : 0;
-  const isSection = SECTIONS.some((i) => i.href === items[lead]?.href) && fromHref !== items[lead]?.href && fromHref !== ROUTES.bookingCampaigns.path;
-  const head = !fixed && from && fromHref && isSection ? [{ label: from.label, href: fromHref }, ...items.slice(lead + 1)] : items;
-  const links = JSON.stringify(head.flatMap((c) => (c.href ? [c.href.split("?")[0]] : [])));
-  useEffect(() => { setTrail(JSON.parse(links)); return () => setTrail([]); }, [links, setTrail]);
-  if (role !== "admin") return <>{back}</>;
-  const trail = [{ label: ROUTES.booking.title, href: ROUTES.booking.path }, ...head];
-  return (
-    <>
-      {back && <span className="min-[900px]:hidden">{back}</span>}
-      <nav aria-label="Breadcrumb" data-testid="crumbs" className="hidden flex-wrap items-center gap-x-1.5 gap-y-1 text-sm font-semibold text-muted min-[900px]:flex">
-        {trail.map((c, n) => {
-          const last = n === trail.length - 1;
-          return (
-            <span key={n} className="flex items-center gap-1.5">
-              {last || !c.href ? <span aria-current={last ? "page" : undefined} className="text-ink" data-testid={last ? "crumb-current" : undefined}>{c.label}</span> : (
-                <NextLink href={full(c.href)} className="text-muted no-underline hover:text-accent hover:underline" data-testid={`crumb-${n}`}
-                  onClick={(e) => {
-                    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-                    if (c.href!.includes("?") || previousPath() !== full(c.href!)) return;
-                    e.preventDefault();
-                    router.back();
-                  }}>{c.label}</NextLink>
-              )}
-              {!last && <span aria-hidden>›</span>}
-            </span>
-          );
-        })}
-      </nav>
-    </>
-  );
-}
+/** The linked crumbs, for PageHeader `parents` (the fixed trail a page with no history falls back on, e.g. a shared link). */
+export const parentsOf = (items: Crumb[]): { label: string; href: string }[] => items.flatMap((c) => c.href ? [{ label: c.label, href: c.href }] : []);
 
 type PlaceKind = Parameters<typeof hrefFor>[0];
 const SECTION: Record<PlaceKind, { title: string; path: string }> = {

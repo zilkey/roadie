@@ -71,10 +71,11 @@ test("setlist: a part change shows in its own transition box; a Parts override a
   await page.getByTestId("show-transitions").check();
   const tr = page.getByTestId("item-1").getByTestId("item-transition");
   await expect(tr.getByTestId("transition-change")).toHaveText(["Benno: Keys → Bass"]);
-  await expect(page.getByTestId("total-parts")).toContainText("1 transition · 0:30");
+  await expect(page.getByTestId("total-parts")).toContainText("1 transition, 0:30 between songs");
 
   // this list only: Benno stays on Keys for Bravo
-  await page.getByTestId("item-1").getByTestId("item-parts").click();
+  await page.getByTestId("item-1").getByTestId("item-actions").click();
+  await page.getByTestId("item-parts").click();
   const row = page.getByTestId("parts-dialog").locator('[data-testid="parts-row"][data-musician="Benno Wp"]');
   await row.getByTestId("parts-chip").filter({ hasText: "Keys" }).click();
   await page.getByTestId("parts-done").click();
@@ -86,7 +87,7 @@ test("setlist: a part change shows in its own transition box; a Parts override a
   await tr.getByTestId("transition-time").click();
   await tr.getByTestId("transition-time-input").fill("1:15");
   await tr.getByTestId("transition-time-input").press("Enter");
-  await expect(page.getByTestId("total-parts")).toContainText("1 transition · 1:15");
+  await expect(page.getByTestId("total-parts")).toContainText("1 transition, 1:15 between songs");
   await expect(page.getByTestId("total-time")).toHaveText("7:55");
 
   await expect.poll(async () => (await cmd<{ items: { plays?: unknown; transitionSec?: number }[] }>("records.get", { kind: "setlistTemplates", id: template })).items[1])
@@ -107,13 +108,17 @@ test("song page: Who plays saves the song's parts", async ({ page }) => {
   await expect.poll(async () => (await partsOf(songB)).find((p) => p.musicianId === ana)?.instruments).toEqual([]);
 });
 
-test("People: renaming an instrument chip renames it in every song's parts", async ({ page }) => {
+test("People: renaming an instrument in its cell renames it in every song's parts", async ({ page }) => {
   await signInAs(page, "rudy");
   await page.goto(A("/admin/people"));
-  const chips = page.getByRole("row").filter({ hasText: "Anaxa Wp" }).getByTestId("instrument-chips");
-  await chips.getByRole("button", { name: "Acoustic", exact: true }).click();
-  await chips.getByTestId("instrument-rename-input").fill("Nylon");
-  await chips.getByTestId("instrument-rename-input").press("Enter");
-  await expect(chips.getByTestId("instrument-chip").first()).toContainText("Nylon");
+  await page.getByTestId("list-view-grid").click();
+  const cell = page.getByRole("row").filter({ hasText: "Anaxa Wp" }).locator('[data-testid$="-instruments"]');
+  const was = (await cell.textContent()) ?? "";
+  expect(was).toContain("Acoustic");
+  const now = was.replace("Acoustic", "Nylon"); // changing one name in the list is a rename
+  await cell.dblclick();
+  await page.getByTestId("cell-editor-input").fill(now);
+  await page.getByTestId("cell-editor-input").press("Enter");
+  await expect(cell).toHaveText(now);
   await expect.poll(async () => (await partsOf(songA)).find((p) => p.musicianId === ana)?.instruments).toEqual(["Nylon"]);
 });

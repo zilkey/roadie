@@ -14,7 +14,7 @@ async function openShow(page: Page, venue: string, date: string) {
 /** Puts the hold back as the seed has it, so a retry after a half-done attempt starts clean. */
 async function reset(page: Page) {
   await page.getByTestId("sound-venueProvided").click();
-  await expect(page.getByTestId("sound-venueProvided")).toBeChecked();
+  await expect(page.getByTestId("sound-venueProvided")).toHaveAttribute("aria-pressed", "true");
   if (await page.getByTestId("sound-notes-view").isVisible()) {
     await page.getByTestId("sound-notes-view").click();
     await page.getByTestId("sound-notes").fill("");
@@ -50,9 +50,9 @@ test("Sound and Promotion cards edit and save on a private hold", async ({ page 
   const sound = page.getByTestId("sound");
   await expect(sound.getByTestId("sound-edit")).toHaveCount(0);
   await sound.getByTestId("sound-bandProvided").click();
-  await expect(sound.getByTestId("sound-bandProvided")).toBeChecked();
+  await expect(sound.getByTestId("sound-bandProvided")).toHaveAttribute("aria-pressed", "true");
   await page.reload();
-  await expect(page.getByTestId("sound-bandProvided")).toBeChecked();
+  await expect(page.getByTestId("sound-bandProvided")).toHaveAttribute("aria-pressed", "true");
   await page.getByTestId("sound-add-notes").click();
   await page.getByTestId("sound-notes").fill("We run our own PA.\nBring the long snake.");
   await page.keyboard.press("Tab");
@@ -111,7 +111,7 @@ test("Sound and Promotion cards edit and save on a private hold", async ({ page 
   await expect(page.getByTestId("posters-none")).toBeVisible();
   await page.getByTestId("show-tab-details").click();
   await page.getByTestId("sound-venueProvided").click();
-  await expect(page.getByTestId("sound-venueProvided")).toBeChecked();
+  await expect(page.getByTestId("sound-venueProvided")).toHaveAttribute("aria-pressed", "true");
   await page.getByTestId("sound-notes-view").click();
   await page.getByTestId("sound-notes").fill("");
   await page.keyboard.press("Tab");

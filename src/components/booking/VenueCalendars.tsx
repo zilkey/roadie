@@ -19,7 +19,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link, { useArtist, useZone } from "@/lib/artist";
 import { useCollection } from "@/lib/firestore-hooks";
 import { runCommand } from "@/lib/commands";
-import { ErrorBox } from "@/components/ui";
+import { EmptyState, ErrorBox, ListToolbar, TableLoading, NativeSelect } from "@/components/ui";
 import { hrefFor, useBooking } from "@/components/booking/common";
 import { ActLinksLine, EventActs, EventBadges, EventPoster, OpenerNote, ShowActions, ShowNote, TicketLink, type LineupAct } from "@/components/booking/VenueEventBits";
 import { useOurGenres } from "@/components/booking/useOurGenres";
@@ -123,23 +123,25 @@ export function VenueCalendars() {
     window.history.replaceState(null, "", `${window.location.pathname}${qs ? `?${qs}` : ""}`);
   };
 
+  const filterBar = (
+      <ShowFilterBar f={f} onChange={change} genres={genreChoices} canTake testid="calendar-filter" trailing={<FlagCampaignSelect quiet />}>
+        <NativeSelect value={f.region} onChange={(e) => change({ region: e.target.value as Region | "" })} aria-label="Region" data-testid="calendar-filter-region">
+          <option value="">Anywhere</option>
+          {(Object.keys(REGION_LABEL) as Region[]).map((r) => <option key={r} value={r}>{REGION_LABEL[r]}</option>)}
+        </NativeSelect>
+      </ShowFilterBar>
+  );
+
   return (
     <div className="grid min-w-0 gap-3" data-testid="venue-calendars">
-      <div className="grid gap-1.5">
-        <ShowFilterBar f={f} onChange={change} genres={genreChoices} canTake testid="calendar-filter" trailing={<FlagCampaignSelect quiet />}>
-          <select className="select" value={f.region} onChange={(e) => change({ region: e.target.value as Region | "" })} aria-label="Region" data-testid="calendar-filter-region">
-            <option value="">Anywhere</option>
-            {(Object.keys(REGION_LABEL) as Region[]).map((r) => <option key={r} value={r}>{REGION_LABEL[r]}</option>)}
-          </select>
-        </ShowFilterBar>
-      </div>
       <ErrorBox error={events.error ?? acts.error} />
-      {raw && readAll && upcoming.length === 0 && f.when === "any" && <div className="empty" data-testid="venue-calendars-empty"><span>No upcoming shows on any venue&apos;s calendar yet. Set a venue&apos;s calendar up on its Events tab.</span></div>}
-      {raw && readAll && !filling && rows.length === 0 && (upcoming.length > 0 || f.when !== "any") && <div className="empty" data-testid="venue-calendars-none"><span>No upcoming shows match these filters.</span></div>}
+      {raw && readAll && upcoming.length === 0 && f.when === "any" && <EmptyState testid="venue-calendars-empty" title="No upcoming shows on any venue's calendar yet." body="Set a venue's calendar up on its Events tab." />}
+      {raw && readAll && !filling && rows.length === 0 && (upcoming.length > 0 || f.when !== "any") && <EmptyState compact testid="venue-calendars-none" title="No upcoming shows match these filters." />}
+      {(shown.length === 0 || settling) && <ListToolbar left={filterBar} />}
       {shown.length > 0 && !settling && (
-        <CalendarShowsTable shows={shown} venues={venues} takes={takes} pitches={b.pitches} today={today} actGenres={actGenres} actLinks={actLinks} actLineups={actLineups} since={since} />
+        <CalendarShowsTable toolbar={filterBar} shows={shown} venues={venues} takes={takes} pitches={b.pitches} today={today} actGenres={actGenres} actLinks={actLinks} actLineups={actLineups} since={since} />
       )}
-      {(!raw || filling) && !events.error && <span className="s" data-testid="venue-calendars-loading">Loading…</span>}
+      {(!raw || filling) && !events.error && <TableLoading testid="venue-calendars-loading" />}
       <OpenerNote />
       {shown.length > 0 && !settling && <p className="s" data-testid="table-caption">Every venue&apos;s upcoming shows, furthest out first, read from its own calendar. A venue&apos;s name opens its Events tab, where Refresh reads the calendar again.</p>}
       {hasMore && !filling && (

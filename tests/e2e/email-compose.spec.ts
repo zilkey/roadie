@@ -184,8 +184,9 @@ test("compose: ⌘/Ctrl+B, I, U and K format the message like Gmail", async ({ p
   await page.keyboard.type(" see roadie");
   // select "roadie" and link it with ⌘K
   for (let i = 0; i < 6; i++) await page.keyboard.press("Shift+ArrowLeft");
-  page.once("dialog", (d) => d.accept("myroadie.online"));
   await page.keyboard.press("ControlOrMeta+k");
+  await page.getByTestId("rte-link-input").fill("myroadie.online");
+  await page.getByTestId("rte-link-ok").click();
   await expect(body.locator("b, strong")).toHaveText("loud");
   await expect(body.locator("i, em")).toHaveText("lean");
   await expect(body.locator("u")).toHaveText("under");

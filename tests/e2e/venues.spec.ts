@@ -36,10 +36,9 @@ test("a member opens the venue from a show, sees the address but no notes, and f
   await expect(page.getByTestId("venue-page")).toBeVisible();
   await expect(page.getByTestId("page-title")).toHaveText("Deep End");
   await expect(page.getByTestId("room-address")).toContainText("7 S Broadway");
-  // no Booking sub-nav or trail for a member: the page alone, with its way back to Shows
+  // no Booking sub-nav for a member: the page alone, with its way back to Shows as its one crumb
   await expect(page.getByTestId("booking-nav")).toHaveCount(0);
-  await expect(page.getByTestId("crumbs")).toHaveCount(0);
-  await expect(page.getByTestId("back")).toHaveAttribute("href", /\/shows$/);
+  await expect(page.getByTestId("breadcrumbs-0")).toHaveAttribute("href", /\/shows$/);
   // the band's private notes are not there for a member: no notes form, no contacts, no merge, no archive
   await expect(page.getByTestId("venue-loadin")).toHaveCount(0);
   await expect(page.getByTestId("notes-private")).toHaveCount(0);
@@ -54,12 +53,12 @@ test("a member opens the venue from a show, sees the address but no notes, and f
   await expect(page.getByTestId("room-card")).toContainText("Every band on Roadie sees these details.");
   await expect(page.getByTestId("room-edit")).toHaveCount(0);
   await page.getByTestId("room-capacity").fill(capacity);
-  await expect(page.getByTestId("save-status")).toHaveText("Saved");
+  await expect(page.getByTestId("save-status")).toHaveText(/^Saved/);
   // the room's own phone line (typed any way, shown formatted) and its submission form link
   const line = `30355501${String(STAMP % 100).padStart(2, "0")}`, shown = `(303) 555-01${line.slice(-2)}`, formLink = `https://ogden.example/play-${STAMP}`;
   await page.getByTestId("room-phone").fill(line);
   await page.getByTestId("room-submissionForm").fill(formLink);
-  await expect(page.getByTestId("save-status")).toHaveText("Saved");
+  await expect(page.getByTestId("save-status")).toHaveText(/^Saved/);
   await page.getByTestId("room-save").click(); // Done
   await expect(page.getByTestId("room-form")).toHaveCount(0);
   await expect(page.getByTestId("room-capacity")).toHaveText(capacity);
@@ -120,12 +119,15 @@ test("venue contacts: Booking and Day-of chips toggle on tap, no Edit on the car
   await page.reload();
   await expect(booking).toHaveAttribute("aria-pressed", "true");
   await expect(dayOf).toHaveAttribute("aria-pressed", "false");
-  await expect(page.getByTestId("contacts-foot")).toHaveText("Tap a role to turn it on or off. × takes the person off this venue; they stay in Contacts.");
+  // the same compact grid as a pitch's Contacts: mail and copy icons beside the email, a trash icon at the far right, no Email / Copy email buttons
+  await expect(desmond.getByTestId("copy-email")).toHaveText("");
+  await expect(desmond.getByTestId("contact-remove-Desmond Webb")).toHaveAccessibleName("Remove Desmond Webb from this venue");
+  await expect(page.getByTestId("contacts-panel").getByRole("button", { name: "Copy email" })).toHaveCount(0);
 });
 
 test("venue contacts: the plus adds someone already in Contacts or a new person (kept as a draft until Add contact); × takes them off the venue only", async ({ page }) => {
   await signInAs(page, "rudy");
-  await openVenue(page, A, "marisol", "Marisol' Other Side");
+  await openVenue(page, A, "marisol", "Marisol's Other Side");
   const panel = page.getByTestId("contacts-panel");
   const dialog = page.getByTestId("contact-add-dialog");
   // (a retry finds the people the first attempt left on the venue: take them off first)
@@ -137,8 +139,8 @@ test("venue contacts: the plus adds someone already in Contacts or a new person 
   // Already in Contacts: find Anika by where she works, pick her, Add to venue (Booking is ticked by default)
   await page.getByTestId("contact-add").click();
   await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText("To Marisol' Other Side");
-  await expect(page.getByTestId("contact-add-exist")).toBeChecked();
+  await expect(dialog).toContainText("To Marisol's Other Side");
+  await expect(page.getByTestId("contact-add-exist")).toHaveAttribute("aria-pressed", "true");
   await page.getByTestId("contact-find").fill("rmffest");
   await page.getByTestId(/^contact-hit-/).filter({ hasText: "Anika Shah" }).click();
   await expect(page.getByTestId("contact-add-booking")).toBeChecked();
@@ -149,17 +151,28 @@ test("venue contacts: the plus adds someone already in Contacts or a new person 
   const anika = panel.getByTestId("contact-Anika Shah");
   await expect(anika.getByTestId("contact-role-booking")).toHaveAttribute("aria-pressed", "true");
 
-  // New person: half-finished, Cancel closes and the draft stays; the next visit opens the dialog on it
+  // New person: half-finished, Cancel discards the draft (Undo restores it); a restored draft opens the dialog on the next visit
   const name = `Day Of ${STAMP}`;
   await page.getByTestId("contact-add").click();
-  await page.getByTestId("contact-add-new").check();
+  await page.getByTestId("contact-add-new").click();
+  await page.getByTestId("contact-form-name").fill(name);
+  await expect(page.getByTestId("draft-status")).toHaveText("Draft saved");
+  await page.getByTestId("contact-add-cancel").click(); // Cancel discards the draft (with Undo)...
+  await expect(dialog).toBeHidden();
+  await page.reload();
+  await expect(panel).toBeVisible();
+  await expect(dialog).toBeHidden(); // ...so the dialog does not reopen on load
+  await page.getByTestId("contact-add").click();
+  await page.getByTestId("contact-add-new").click();
+  await expect(page.getByTestId("contact-form-name")).toHaveValue("");
   await page.getByTestId("contact-form-name").fill(name);
   await expect(page.getByTestId("draft-status")).toHaveText("Draft saved");
   await page.getByTestId("contact-add-cancel").click();
   await expect(dialog).toBeHidden();
+  await page.getByRole("button", { name: "Undo" }).click(); // Undo brings the draft back
   await page.reload();
   await expect(dialog).toBeVisible();
-  await expect(page.getByTestId("contact-add-new")).toBeChecked();
+  await expect(page.getByTestId("contact-add-new")).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByTestId("contact-form-name")).toHaveValue(name);
   await page.getByTestId("contact-form-emails").fill(`dayof${STAMP}@marisol.example`);
   await page.getByTestId("contact-add-booking").uncheck();
@@ -197,7 +210,8 @@ test("a venue is one page with tabs (#82): Pitch shows the active pitch, or Star
 
   await openDeepEndVenueFromShow(page);
   await page.getByTestId("venue-tab-pitch").click();
-  await expect(page.getByTestId("venue-no-pitch")).toContainText("Start a pitch");
+  // its pitch became the show, so the tab leads with the booked show and offers a new pitch
+  await expect(page.getByTestId("venue-booked")).toContainText("Start a new pitch");
   await expect(page.getByTestId("venue-past-pitches")).toBeVisible(); // what came before, each opening its own pitch
   await expect(page.getByTestId(/^venue-past-pitch-/).first()).toBeVisible();
 });

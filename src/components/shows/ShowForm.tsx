@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { ErrorBox, PickChip, Select } from "@/components/ui";
+import { ErrorBox, PickChip, Select, NativeSelect, TextInput } from "@/components/ui";
 import { dollarsToCents } from "@/lib/money";
 import { describeDuration, endsAt, parseDuration } from "@/lib/duration";
 import type { Row } from "@/lib/firestore-hooks";
@@ -80,24 +80,24 @@ export function ShowForm({ value, onChange, venues, contacts, editions, artist, 
         </label>
         {value.where === "venue" ? (
           <label className="grid gap-1"><L>Venue</L>
-            <select className="select" value={value.venueId} data-testid="show-venue" required={!value.editionId}
+            <NativeSelect value={value.venueId} data-testid="show-venue" required={!value.editionId}
               onChange={(e) => {
                 const v = venues.find((x) => x.id === e.target.value);
                 set({ venueId: e.target.value, ...(!soundTouched && v?.sound ? { soundProvider: v.sound.provider, soundNotes: v.sound.notes ?? "" } : {}) });
               }}>
               <option value="">{value.editionId ? "Venue TBD" : "Choose a venue…"}</option>
               {[...venues].sort((a, b) => a.name.localeCompare(b.name)).map((v) => <option key={v.id} value={v.id}>{v.name} · {v.address.city}</option>)}
-            </select>
+            </NativeSelect>
           </label>
         ) : (
           <HostFields value={value} set={set} contacts={contacts} />
         )}
         <label className="grid gap-1"><L>Part of a festival</L>
-          <select className="select" value={value.editionId} data-testid="show-edition" onChange={(e) => set({ editionId: e.target.value })}>
+          <NativeSelect value={value.editionId} data-testid="show-edition" onChange={(e) => set({ editionId: e.target.value })}>
             <option value="">No</option>
             {[...editions].sort((a, b) => `${a.festivalName} ${a.label}`.localeCompare(`${b.festivalName} ${b.label}`))
               .map((e) => <option key={e.id} value={e.id}>{e.festivalName} {e.label}</option>)}
-          </select>
+          </NativeSelect>
         </label>
         {dateSlot ?? field("date", "Date", "date")}
         <label className="grid gap-1"><L>Status</L>
@@ -110,7 +110,7 @@ export function ShowForm({ value, onChange, venues, contacts, editions, artist, 
           {field("set", "Set starts", "time")}
         </div>
         <label className="grid gap-1"><L>Set length</L>
-          <input className="input" value={value.setLength} placeholder="2h, 2:30, 90m" onChange={(e) => set({ setLength: e.target.value })} data-testid="show-length" aria-invalid={lengthBad} />
+          <TextInput value={value.setLength} placeholder="2h, 2:30, 90m" onChange={(e) => set({ setLength: e.target.value })} data-testid="show-length" aria-invalid={lengthBad} />
         </label>
         {lengthBad && <span className="text-sm text-red-600" role="alert" data-testid="show-length-error">Couldn&apos;t read that. Try 2h, 2:30 or 90m.</span>}
         {lengthSec !== null && <span className="s" data-testid="show-length-says">{describeDuration(lengthSec)}{value.set ? ` · ends at ${endsAt(value.set, lengthSec)}` : ""}</span>}
@@ -118,17 +118,17 @@ export function ShowForm({ value, onChange, venues, contacts, editions, artist, 
 
       <div className="card">
         <label className="grid gap-1"><L>Billed as</L>
-          <select className="select" value={value.billedAs} data-testid="billed-as"
+          <NativeSelect value={value.billedAs} data-testid="billed-as"
             onChange={(e) => {
               const c = artist?.configurations.find((x) => x.id === e.target.value);
               set({ billedAs: e.target.value, ...(c ? { personnel: c.musicianIds } : {}) });
             }}>
             <option value="">Not set</option>
             {artist?.configurations.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
+          </NativeSelect>
         </label>
         <L>Who&apos;s playing</L>
-        <div className="flex flex-wrap gap-1.5" data-testid="personnel">
+        <div className="flex flex-wrap gap-2" data-testid="personnel">
           {musicians.filter((m) => m.active || value.personnel.includes(m.id)).sort((a, b) => a.name.localeCompare(b.name)).map((m) => {
             const on = value.personnel.includes(m.id);
             return <PickChip key={m.id} on={on} testid={`play-${m.name}`}
@@ -154,9 +154,9 @@ export function ShowForm({ value, onChange, venues, contacts, editions, artist, 
 
       <div className="card" data-testid="deal-fields">
         <L>Deal (only admins see this)</L>
-        <select className="select" value={value.dealType} onChange={(e) => set({ dealType: e.target.value as ShowFormState["dealType"] })} data-testid="deal-type">
+        <NativeSelect value={value.dealType} onChange={(e) => set({ dealType: e.target.value as ShowFormState["dealType"] })} data-testid="deal-type">
           <option value="guarantee">Guarantee</option><option value="doorSplit">Door split</option><option value="flat">Flat fee</option><option value="tips">Tips</option><option value="free">Free</option>
-        </select>
+        </NativeSelect>
         {value.dealType === "guarantee" && field("guarantee", "Guarantee ($)", "number", "deal-guarantee")}
         {value.dealType === "doorSplit" && field("doorSplitPct", "Our share of the door (%)", "number", "deal-split")}
         {(value.dealType === "doorSplit") && field("ticketPrice", "Ticket price ($)", "number", "deal-ticket")}
@@ -180,22 +180,22 @@ function HostFields({ value, set, contacts }: { value: ShowFormState; set(p: Par
   return (
     <>
       <L>Hosts</L>
-      <div className="flex flex-wrap gap-1.5" data-testid="show-hosts">
+      <div className="flex flex-wrap gap-2" data-testid="show-hosts">
         {hosts.map((c) => (
           <button key={c.id} type="button" className="btn sm acc" data-testid={`host-${c.id}`} aria-label={`Remove ${c.name}`}
             onClick={() => set({ hostContactIds: value.hostContactIds.filter((x) => x !== c.id) })}>{c.name} ×</button>
         ))}
         {!hosts.length && <span className="s">No host yet.</span>}
       </div>
-      <select className="select" value="" data-testid="show-host-add" onChange={(e) => e.target.value && set({ hostContactIds: [...value.hostContactIds, e.target.value] })}>
+      <NativeSelect value="" data-testid="show-host-add" onChange={(e) => e.target.value && set({ hostContactIds: [...value.hostContactIds, e.target.value] })}>
         <option value="">Add a host from contacts…</option>
         {others.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-      </select>
+      </NativeSelect>
       <div className="grid grid-cols-2 gap-2">
         <label className="grid gap-1"><L>City</L>
-          <input className="input" value={value.city} onChange={(e) => set({ city: e.target.value })} data-testid="show-city" required /></label>
+          <TextInput value={value.city} onChange={(e) => set({ city: e.target.value })} data-testid="show-city" required /></label>
         <label className="grid gap-1"><L>Address (band only)</L>
-          <input className="input" value={value.address} onChange={(e) => set({ address: e.target.value })} data-testid="show-address-input" /></label>
+          <TextInput value={value.address} onChange={(e) => set({ address: e.target.value })} data-testid="show-address-input" /></label>
       </div>
     </>
   );

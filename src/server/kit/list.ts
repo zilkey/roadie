@@ -4,13 +4,20 @@
  * Kit has no history to undo from; the page undoes an edit by writing the old value back.
  */
 import { db, run } from "../db";
+import { fanId } from "../fans";
+import { resubscribeInKit } from "./resubscribe";
 import type { Ctx } from "../ctx";
 import { AppError } from "../errors";
 import { IntegrationError } from "../integrations/http";
 import type { KitState, KitSubscriber } from "../integrations/kit";
-import { kitFor } from "./connection";
+import { cancelQueuedUnsubscribe, kitFor, queueUnsubscribe } from "./connection";
+import { UNSUBSCRIBE_WINDOW_MS } from "./unsubscribe";
 
-export interface Person { id: number; email: string; firstName: string; state: KitState; addedAt: string | null; fields: Record<string, string> }
+export interface Person {
+  id: number; email: string; firstName: string; state: KitState; addedAt: string | null; fields: Record<string, string>;
+  /** Who unsubscribed them, when a band member did it in Roadie (read by emailList.get); null for anyone else, who unsubscribed themselves. */
+  unsubscribedBy?: { name: string | null; at: string } | null;
+}
 export interface Column { key: string; label: string }
 
 const person = (s: KitSubscriber): Person => ({
@@ -82,9 +89,52 @@ export async function updatePerson(ctx: Ctx, id: number, patch: PersonPatch): Pr
   });
 }
 
-export async function unsubscribePerson(ctx: Ctx, id: number): Promise<void> {
+/**
+ * Unsubscribe someone: they read as unsubscribed at once, and Kit is told after the Undo window (unsubscribe.ts), so an Undo never
+ * reaches Kit. If they are one of Roadie's fans, the fan is marked as unsubscribed by this person too.
+ */
+export async function unsubscribePerson(ctx: Ctx, id: number): Promise<{ by: string | null }> {
   const kit = await client(ctx);
-  await ask(() => kit.unsubscribe(id));
+  const sub = await ask(() => kit.subscriber(id));
+  await queueUnsubscribe(ctx.artistId, sub.email_address, new Date(Date.now() + UNSUBSCRIBE_WINDOW_MS));
+  const fid = fanId(ctx.artistId, sub.email_address);
+  const fan = await db.get(ctx, "fans", fid);
+  if (!fan || fan.deletedAt || fan.unsubscribed) return { by: null };
+  const byName = ((await db.get(ctx, "users", ctx.uid))?.name as string | undefined)?.slice(0, 100);
+  const at = new Date().toISOString();
+  await run(ctx, async (w) => {
+    await w.update("fans", fid, { unsubscribed: { at, by: ctx.uid, ...(byName ? { byName } : {}) } });
+  });
+  return { by: byName ?? ctx.uid };
+}
+
+/**
+ * Put someone back. Inside the Undo window Kit was never told, so this just cancels the queued unsubscribe. Once Kit has them as
+ * unsubscribed it goes through the signup form (resubscribe.ts), which makes Kit email them a link: `confirmEmail` must say the
+ * admin agreed to that, for anyone, whether the band or they unsubscribed them.
+ */
+export async function resubscribePerson(ctx: Ctx, id: number, confirmEmail: boolean): Promise<{ resubscribed: boolean; kit: string; kitNote?: string; person: Person }> {
+  const kit = await client(ctx);
+  const sub = await ask(() => kit.subscriber(id));
+  const fid = fanId(ctx.artistId, sub.email_address);
+  const fan = await db.get(ctx, "fans", fid);
+  if (await cancelQueuedUnsubscribe(ctx.artistId, sub.email_address)) {
+    if (fan && !fan.deletedAt && fan.unsubscribed) await run(ctx, async (w) => { await w.update("fans", fid, { unsubscribed: null }); });
+    return { resubscribed: true, kit: "not_told", person: person(sub) };
+  }
+  if (sub.state === "bounced" || sub.state === "complained") throw new AppError("invalid_input", sub.state === "bounced" ? "Emails to them bounced, so they can't be resubscribed. Check the address with them." : "They marked one of your emails as spam, so they can't be resubscribed. Only they can sign up again.", 400);
+  if (sub.state !== "cancelled") return { resubscribed: true, kit: sub.state === "active" ? "active" : "confirm_sent", person: person(sub) };
+  if (!confirmEmail) throw new AppError("invalid_input", "Kit has them as unsubscribed, so putting them back means Kit emails them a link to confirm. Send it only once an admin agrees (confirmEmail true).", 400);
+  const out = await resubscribeInKit(ctx, sub.email_address, sub.first_name ?? undefined, true);
+  if (out.kit === "not_reactivated" || out.kit === "not_connected" || out.kit === "needs_confirm") return { resubscribed: false, kit: "not_reactivated", kitNote: `Kit didn't put ${sub.email_address} back on the list. Resubscribe them in Kit.`, person: person(sub) };
+  if (fan && !fan.deletedAt) {
+    const at = new Date().toISOString();
+    await run(ctx, async (w) => { await w.update("fans", fid, { unsubscribed: null, kit: { state: out.state, id, at } }); });
+  }
+  return {
+    resubscribed: true, kit: out.kit, person: person({ ...sub, state: out.state }),
+    ...(out.kit === "confirm_sent" ? { kitNote: `Kit emailed ${sub.email_address} a link to confirm. They're back on the list when they click it.` } : {}),
+  };
 }
 
 export async function addColumn(ctx: Ctx, label: string): Promise<Column> {

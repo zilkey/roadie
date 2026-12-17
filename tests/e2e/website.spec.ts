@@ -25,6 +25,7 @@ test("preview the draft, publish to staging, promote, roll back", async ({ page 
   await page.getByTestId("site-page-about").click();
   await expect(frame.locator("h1")).toHaveText("About");
 
+  await page.getByTestId("site-actions").click();
   await page.getByTestId("site-publish-staging").click();
   await expect(page.getByTestId("site-confirm")).toBeVisible();
   await page.getByTestId("site-note").fill("First look");
@@ -34,6 +35,7 @@ test("preview the draft, publish to staging, promote, roll back", async ({ page 
   await page.getByTestId("site-view-staging").click();
   await expect(frame.locator("h1")).toHaveText("About");
 
+  await page.getByTestId("site-actions").click();
   await page.getByTestId("site-promote").click();
   await page.getByTestId("site-confirm-go").click();
   await expect(page.getByTestId("site-done")).toContainText("is live on the live site");
@@ -44,6 +46,7 @@ test("preview the draft, publish to staging, promote, roll back", async ({ page 
   await page.getByTestId("site-confirm-go").click();
   await expect(page.getByTestId("site-done")).toContainText("is live on the live site");
 
+  await page.getByTestId("site-actions").click();
   await page.getByTestId("site-history").click();
   const promote = page.getByTestId("site-versions").locator("li", { hasText: "Promote staging" }).first();
   await expect(promote).toBeVisible();
@@ -57,6 +60,7 @@ test("forms: where contact mail goes saves as you leave the box; a pasted provid
   await signInAs(page, "rudy");
   await page.getByTestId("more-toggle").click();
   await page.getByTestId("more-website").click();
+  await page.getByTestId("site-tab-forms").click();
   const forms = page.getByTestId("site-forms");
   await expect(forms).toBeVisible();
   await page.getByTestId("site-contact-email").fill("booking@example.com");
@@ -75,6 +79,7 @@ test("forms: connecting Kit with an API key shows the account, the confirming fo
   await signInAs(page, "rudy");
   await page.getByTestId("more-toggle").click();
   await page.getByTestId("more-website").click();
+  await page.getByTestId("site-tab-forms").click();
   await page.getByTestId("site-kit-key").fill("kit_e2e_key_123");
   await page.getByTestId("site-kit-connect").click();
   await expect(page.getByTestId("site-kit")).toContainText("Connected to Kit: Fake Kit account");
@@ -146,8 +151,8 @@ test("a website message whose email failed: admins see a banner when they open t
   await nora.getByTestId("site-messages-link").click();
   await expect(nora.getByTestId("site-messages")).toContainText(words);
   // and she can delete it
-  nora.once("dialog", (d) => void d.accept());
   await nora.getByTestId("site-messages").locator("li", { hasText: words }).getByTestId("site-message-delete").click();
+  await nora.getByTestId("site-delete-confirm-ok").click();
   await expect(nora.getByText("Deleted 1 message.")).toBeVisible();
   await expect(nora.getByText(words)).toHaveCount(0);
   await hers.close();
@@ -171,6 +176,7 @@ test("photos: add on the Website page by picking or dragging, then remove one", 
   await signInAs(page, "rudy");
   await page.getByTestId("more-toggle").click();
   await page.getByTestId("more-website").click();
+  await page.getByTestId("site-tab-photos").click();
   await page.getByTestId("site-photo-input").setInputFiles(photo("Picked Porch.jpg"));
   await expect(page.getByTestId("site-photo-picked-porch.jpg")).toContainText("Not used yet");
   await dropFile(page, "site-photos", "Dragged Stage.jpg", readFileSync("tests/fixtures/photo-rotated.jpg"));
@@ -186,6 +192,7 @@ test("photos: drag one into Roadie and it is added to the website", async ({ pag
   await signInAs(page, "rudy");
   await page.getByTestId("more-toggle").click();
   await page.getByTestId("more-website").click();
+  await page.getByTestId("site-tab-photos").click();
   await expect(page.getByTestId("site-photos")).toBeVisible();
   await expect(page.getByTestId("roadie-input")).toBeVisible();
   await dropFile(page, "roadie-chat", "Into Roadie.jpg", readFileSync("tests/fixtures/photo-rotated.jpg"));

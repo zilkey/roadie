@@ -33,7 +33,11 @@ test("admin: phone layout uses bottom tabs", async ({ page }) => {
   // the phone bar has no band menu: an admin reaches Artist settings from the three-dot menu
   await page.getByTestId("account-menu-mobile").click();
   await page.getByTestId("artist-settings-mobile").click();
-  await expect(page).toHaveURL(new RegExp(`${A("/admin/artist")}$`));
+  await expect(page).toHaveURL(new RegExp(`${A("/admin/artist")}\\?menu=1$`)); // the phone's list of settings pages
+  await expect(page.getByTestId("section-title")).toHaveText("Settings");
+  await page.getByTestId("settings-nav-people").click();
+  await expect(page).toHaveURL(new RegExp(`${A("/admin/people")}$`));
+  await expect(page.getByTestId("section-title")).toHaveText("People");
 });
 
 test("member sees Tours and Rehearsals, 'My money' in More, and cannot open /booking or admin pages", async ({ page }) => {

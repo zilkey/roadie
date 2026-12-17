@@ -19,7 +19,7 @@ export default function NoBand() {
   }
 
   return (
-    <main className="mx-auto grid min-h-dvh max-w-md content-center gap-4 px-4 py-10" data-testid="no-band">
+    <main className="mx-auto grid min-h-dvh max-w-md content-center gap-4 px-4 py-12" data-testid="no-band">
       <h1 className="page-title">No band yet</h1>
       <p>Signed in as <b data-testid="no-band-email">{me.email}</b>. That email isn&apos;t on a band&apos;s list yet.</p>
       <Link href="/start-band" className="btn acc" data-testid="start-band">Start a band</Link>

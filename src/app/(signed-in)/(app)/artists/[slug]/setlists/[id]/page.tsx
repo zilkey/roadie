@@ -1,15 +1,14 @@
 "use client";
-import { BackLink } from "@/components/BackLink";
-import Link, { useArtistRouter as useRouter } from "@/lib/artist";
+import { plural } from "@/lib/format";
+import { useArtistRouter as useRouter } from "@/lib/artist";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ErrorBox, PageTitle, useCommand } from "@/components/ui";
+import { Button, ErrorBox, PageHeader, useCommand, useUndo, TextInput } from "@/components/ui";
 import { useProfile } from "@/lib/auth";
 import { DEFAULT_TRANSITION_SEC, fmtLen, setlistTotal, transitionCount, transitionsTotal } from "@/lib/music";
 import { bandMembers } from "@/lib/parts";
 import { SaveStatus } from "@/components/SaveStatus";
 import { useAutosave } from "@/lib/autosave";
-import { Menu } from "@/components/Menu";
 import { Missing, useMusic } from "@/components/music/common";
 import { PrintDialog, PrintIcon } from "@/components/print/PrintDialog";
 import { SetlistPdfButton } from "@/components/print/SetlistPdfButton";
@@ -30,7 +29,7 @@ function View({ t, m }: { t: ReturnType<typeof useMusic>["templates"][number]; m
   const admin = useProfile().role === "admin";
   const router = useRouter();
   const [printing, setPrinting] = useState(false);
-  const { call, error, busy } = useCommand();
+  const undo = useUndo();
   // Existing record = autosave through setlistTemplates.update: the name saves as you type, list changes save at once (status + Undo toast).
   const as = useAutosave({ command: "setlistTemplates.update", id: t.id, rev: t.rev, title: t.name });
   const [items, setItems] = useState<SetlistItemT[]>(t.items);
@@ -41,16 +40,16 @@ function View({ t, m }: { t: ReturnType<typeof useMusic>["templates"][number]; m
   const save = (next: SetlistItemT[]) => { setItems(next); as.patch({ items: itemsPayload(next) }, { now: true }); };
 
   return (
-    <div className="grid gap-5" data-testid="setlist-page">
-      <PageTitle
-        back={<BackLink href="/setlists" label="All setlist templates" />}
-        title={t.name}
-        actions={<>
-          <button type="button" className="btn outline" data-testid="print-setlist" onClick={() => setPrinting(true)}><PrintIcon />Print</button>
+    <div className="grid gap-6" data-testid="setlist-page">
+      <PageHeader title={t.name} center parents={[{ label: "Setlist templates", href: "/setlists" }]}
+        primary={<>
+          <Button icon={<PrintIcon />} testid="print-setlist" onClick={() => setPrinting(true)}>Print</Button>
           {items.some((i) => i.type === "song") && <SetlistPdfButton setlistId={t.id} />}
-          {admin && <Menu label="More actions" testid="setlist" trigger={<span className="px-2 text-sm font-semibold">More ▾</span>}
-            items={[{ key: "archive", label: "Archive template", danger: true, disabled: busy, onSelect: async () => { if (confirm(`Archive ${t.name}?`) && (await call("setlistTemplates.remove", { id: t.id }))) router.push("/setlists"); } }]} />}
-        </>} />
+        </>}
+        menu={admin ? { label: "More actions", testid: "setlist-actions", listTestid: "setlist-menu", items: (
+          <button type="button" role="menuitem" className="menu-item danger" disabled={undo.busy} data-testid="setlist-menu-archive"
+            onClick={() => void (async () => { if (await undo.run("setlistTemplates.remove", { id: t.id }, { done: `Archived ${t.name}`, key: `archive:${t.id}` })) router.push("/setlists"); })()}>Archive template</button>
+        ) } : undefined} />
       <div className="cols">
         <div className="col-main">
           <SetlistItemsEditor items={items} onChange={save} songs={m.songs} admin={admin} empty="Nothing in this template yet."
@@ -58,21 +57,21 @@ function View({ t, m }: { t: ReturnType<typeof useMusic>["templates"][number]; m
         </div>
         <div className="col-side">
           <div className="card" data-testid="setlist-total">
-            <b className="font-mono text-xl" data-testid="total-time">{fmtLen(setlistTotal(items, DEFAULT_TRANSITION_SEC))}</b>
-            <span className="s" data-testid="total-parts">{items.filter((i) => i.type === "song").length} songs{gaps ? ` · ${gaps} ${gaps === 1 ? "transition" : "transitions"} · ${fmtLen(transitionsTotal(items, DEFAULT_TRANSITION_SEC))}` : ""}</span>
+            <b className="tabular-nums text-xl" data-testid="total-time">{fmtLen(setlistTotal(items, DEFAULT_TRANSITION_SEC))}</b>
+            <span className="s" data-testid="total-parts">{plural(items.filter((i) => i.type === "song").length, "song")}{gaps ? ` · ${gaps} ${gaps === 1 ? "transition" : "transitions"}, ${fmtLen(transitionsTotal(items, DEFAULT_TRANSITION_SEC))} between songs` : ""}</span>
             <BpmStrip items={items} songs={m.songs} />
           </div>
           {admin && (
             <div className="card">
               <div className="flex items-center gap-2">
-                <input className="input" aria-label="Template name" data-testid="setlist-name" {...as.bind("name", t.name, { toPatch: (v) => v.trim() })} />
+                <TextInput aria-label="Template name" data-testid="setlist-name" {...as.bind("name", t.name, { toPatch: (v) => v.trim() })} />
                 <SaveStatus {...as.statusProps} />
               </div>
             </div>
           )}
         </div>
       </div>
-      <ErrorBox error={error} />
+      <ErrorBox error={undo.error} />
       {printing && <PrintDialog setlistId={t.id} onClose={() => setPrinting(false)} />}
     </div>
   );

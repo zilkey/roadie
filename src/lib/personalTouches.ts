@@ -5,6 +5,7 @@
  * (actNotes: "open for" acts and our note), and our own notes on the venue.
  */
 import { fmtPitchDate } from "./booking";
+import { date } from "./format";
 
 export interface Touch { key: string; label: string; text: string }
 
@@ -20,7 +21,7 @@ export interface TouchInput {
   venueNote?: string;
 }
 
-const longDate = (d: string) => new Date(d + "T00:00:00").toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+const longDate = (d: string) => date(d, { month: "long", year: true });
 
 export function personalTouches(i: TouchInput): Touch[] {
   const out: Touch[] = [];

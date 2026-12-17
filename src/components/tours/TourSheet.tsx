@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import Link from "@/lib/artist";
-import { ErrorBox, useCommand } from "@/components/ui";
+import { ConfirmDialog, ErrorBox, useCommand } from "@/components/ui";
 import { DetailCard } from "@/components/booking/DetailCards";
 import { useBooking } from "@/components/booking/common";
 import { toast } from "@/components/Toasts";
@@ -36,8 +36,10 @@ export function TourSheet({ tour, admin }: { tour: TourRow; admin: boolean }) {
   const ready = !!status?.driveReady;
   const linked = tour.sheet;
 
+  // Updating overwrites a Google Sheet outside Roadie, so it asks first.
+  const [asking, setAsking] = useState(false);
   async function copy() {
-    if (linked && !confirm(`Update the ${tour.name} sheet? This replaces everything in it with what's here, including changes made in Google Sheets.`)) return;
+    setAsking(false);
     const r = await call<{ url: string; made: boolean }>("tours.sheet", { id: tour.id });
     if (r) toast({ key: `tour-sheet:${tour.id}`, text: r.made ? "Copied to Google Sheets" : "Updated the Google Sheet" });
   }
@@ -50,21 +52,24 @@ export function TourSheet({ tour, admin }: { tour: TourRow; admin: boolean }) {
 
   const actions = (
     <div className="flex flex-wrap items-center gap-2">
-      {linked && <a href={linked.url} target="_blank" rel="noreferrer" className="btn outline sm" data-testid="sheet-open">Open in Google Sheets ›</a>}
-      {admin && <button type="button" className="btn ghost sm" disabled={busy || !ready} onClick={() => void copy()} data-testid="sheet-copy">{linked ? "Update sheet" : "Copy to Google Sheets"}</button>}
-      <button type="button" className="btn text sm" onClick={download} data-testid="sheet-csv">Download CSV</button>
+      {linked && <a href={linked.url} target="_blank" rel="noreferrer" className="btn ghost sm" data-testid="sheet-open">Open in Google Sheets ›</a>}
+      {admin && <button type="button" className="btn ghost sm" disabled={busy || !ready} onClick={() => (linked ? setAsking(true) : void copy())} data-testid="sheet-copy">{linked ? "Update sheet" : "Copy to Google Sheets"}</button>}
+      <button type="button" className="btn quiet sm" onClick={download} data-testid="sheet-csv">Download CSV</button>
     </div>
   );
 
   return (
     <DetailCard private title="Sheet" testid="tour-sheet" headerExtra={actions}>
+      <ConfirmDialog open={asking} title={`Update the ${tour.name} sheet?`} confirmLabel="Update sheet" busy={busy} testid="sheet-update-confirm"
+        body={<p>This replaces everything in it with what&apos;s here, including changes made in Google Sheets.</p>}
+        onConfirm={() => void copy()} onCancel={() => setAsking(false)} />
       {linked && (
-        <span className="text-[0.875rem] text-muted" data-testid="sheet-linked">
+        <span className="text-sm text-muted" data-testid="sheet-linked">
           Google Sheet &ldquo;{tour.name}&rdquo; in the band folder · updated {fmtLong(linked.updatedAt.slice(0, 10))} by {linked.updatedBy} · the band version (no options or open dates)
         </span>
       )}
       {admin && status && !ready && (
-        <span className="text-[0.875rem] text-muted" data-testid="sheet-no-google">Copy to Google Sheets needs the band&apos;s Google account: connect it on <Link href="/admin/google" className="underline">Settings &gt; Google</Link>.</span>
+        <span className="text-sm text-muted" data-testid="sheet-no-google">Copy to Google Sheets needs the band&apos;s Google account: connect it on <Link href="/admin/google" className="underline">Settings &gt; Google</Link>.</span>
       )}
       <ErrorBox error={error} />
       {sheet.rows.length === 0
@@ -76,7 +81,7 @@ export function TourSheet({ tour, admin }: { tour: TourRow; admin: boolean }) {
               <tbody>
                 {sheet.rows.map((r) => (
                   <tr key={r.date} data-testid={`sheet-row-${r.date}`}>
-                    <td className="ts-date"><b>{r.label}</b><span>Day {r.n} of {r.of}</span></td>
+                    <td className="ts-date"><b>{r.label}</b><span>{r.n ? `Day ${r.n} of ${r.of}` : "Outside the tour dates"}</span></td>
                     <td>{r.town || <Dash />}</td>
                     <td><Cells cells={r.drive} admin={admin} onEntry={setOpen} /></td>
                     <td data-testid="sheet-show">
@@ -101,7 +106,7 @@ export function TourSheet({ tour, admin }: { tour: TourRow; admin: boolean }) {
           </div>
         )}
       {sheet.bucket.length > 0 && (
-        <div className="text-[0.875rem] text-muted" data-testid="sheet-bucket">
+        <div className="text-sm text-muted" data-testid="sheet-bucket">
           <b className="text-ink">No date yet:</b>{" "}
           {sheet.bucket.map((c, i) => <span key={c.link!.id}>{i > 0 && ", "}<Link href={`/booking/pitches/${c.link!.id}`}>{c.text}</Link></span>)}
         </div>

@@ -5,8 +5,7 @@ import { validatePerson } from "@/schema";
 import { newMutationId } from "@/lib/commands";
 import { useDraft } from "@/lib/drafts";
 import { DraftNote } from "@/components/drafts/UnfinishedCard";
-import { CloseIcon } from "@/components/Sheet";
-import { ErrorBox } from "@/components/ui";
+import { Drawer, ErrorBox } from "@/components/ui";
 import { FieldError, TextField, invalid, useAct } from "./shared";
 
 const blank = { name: "", bandMember: false, team: false, instruments: "", email: "", role: "member", mcpAccess: false };
@@ -43,15 +42,12 @@ export function AddPerson({ onClose }: { onClose(): void }) {
       : await act("musicians.create", { name, instruments }, meta);
     if (r) { await d.clear({ reset: true }); mutationId.current = newMutationId(); onClose(); }
   }
-  async function cancel() { await d.clear({ reset: true }); onClose(); }
+  async function cancel() { await d.discard(); onClose(); }
 
   if (!d.ready) return null;
   return (
-    <form onSubmit={submit} noValidate className="card" style={{ maxWidth: 760 }} data-testid="add-user" aria-labelledby="add-title">
-      <div className="flex items-center justify-between gap-2">
-        <h2 id="add-title" className="text-lg">New person</h2>
-        <button type="button" className="icon-btn" aria-label="Close" onClick={onClose} data-testid="user-close"><CloseIcon /></button>
-      </div>
+    <Drawer open onClose={() => void cancel()} title="New person" header={<b>New person</b>} testid="add-user-drawer">
+    <form onSubmit={submit} noValidate className="grid gap-4 p-4" data-testid="add-user" aria-label="New person">
       <ErrorBox error={error} />
       <TextField id="add-name" label="Name" value={f.name} onChange={(v) => set({ name: v }, ["name"])} error={errs.name} field="name" testid="user-name" />
 
@@ -86,7 +82,7 @@ export function AddPerson({ onClose }: { onClose(): void }) {
                 </label>
                 <FieldError id="add-role" field="role" error={errs.role} />
                 {f.role === "admin" && (
-                  <label className="check ml-7">
+                  <label className="check ml-8">
                     <input type="checkbox" checked={f.mcpAccess} onChange={(e) => set({ mcpAccess: e.target.checked }, ["mcpAccess"])} data-testid="user-mcp" {...invalid("add-mcp", errs.mcpAccess)} id="add-mcp" />
                     <span className="grid"><b>AI (MCP) access</b><span className="s">Lets this Admin connect an AI assistant to the band&apos;s data and see Roadie. Admins only.</span></span>
                   </label>
@@ -101,9 +97,10 @@ export function AddPerson({ onClose }: { onClose(): void }) {
 
       <DraftNote restoredAt={d.restoredAt} status={d.status} onStartOver={() => { void d.clear({ reset: true }); setLocal({}); reset(); }} />
       <div className="flex items-center gap-3">
-        <button className="btn acc" disabled={busy} data-testid="user-add">Create person</button>
-        <button type="button" className="btn text" onClick={() => void cancel()} data-testid="user-cancel">Cancel</button>
+        <button className="btn acc" disabled={busy} data-testid="user-add">Save</button>
+        <button type="button" className="btn quiet" onClick={() => void cancel()} data-testid="user-cancel">Cancel</button>
       </div>
     </form>
+    </Drawer>
   );
 }

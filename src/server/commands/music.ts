@@ -630,24 +630,24 @@ export const rehearsalsSetLocation = defineCommand({
 export const rehearsalsImportSetlist = defineCommand({
   name: "rehearsals.importSetlist",
   roles: ["admin", "mcp"],
-  description: "Copy songs from a setlist template into a rehearsal (titles and song ids; breaks are skipped). songIds picks which; " +
-    'mode "append" adds them to the end (default), "replace" swaps the whole list. Sets fromSetlistId; later edits to either side don\'t touch the other.',
+  description: "Copy songs from a setlist into a rehearsal (titles and song ids; breaks are skipped): a setlist template (templateId) or a show's own setlist (showId; the show's id is its setlist's id). Give exactly one. songIds picks which; " +
+    'mode "append" adds them to the end (default), "replace" swaps the whole list. Sets fromSetlistId and fromSetlistKind; later edits to either side don\'t touch the other.',
   input: z.strictObject({
-    id: z.string().min(1), templateId: z.string().min(1),
+    id: z.string().min(1), templateId: z.string().min(1).optional(), showId: z.string().min(1).optional(),
     songIds: z.array(z.string().min(1)).min(1), mode: z.enum(["append", "replace"]).default("append"),
-  }),
+  }).refine((i) => !!i.templateId !== !!i.showId, { message: "Give a templateId or a showId, not both", path: ["templateId"] }),
   // Returns { id, added, total }: how many songs came in and how long the rehearsal's list is now.
-  run: (ctx, { id, templateId, songIds, mode }): Promise<{ id: string; added: number; total: number }> => run(ctx, async (w) => {
+  run: (ctx, { id, templateId, showId, songIds, mode }): Promise<{ id: string; added: number; total: number }> => run(ctx, async (w) => {
     const reh = await w.get("rehearsals", id);
     if (!reh || reh.deletedAt) throw new AppError("not_found", "Rehearsal not found", 404);
-    const sl = await w.get("setlistTemplates", templateId);
-    if (!sl || sl.deletedAt) throw new AppError("not_found", "Setlist template not found", 404);
+    const sl = showId ? await w.get("setlists", showId) : await w.get("setlistTemplates", templateId!);
+    if (!sl || sl.deletedAt) throw new AppError("not_found", showId ? "Setlist not found" : "Setlist template not found", 404);
     const pick = new Set(songIds);
     const added = ((sl.items ?? []) as { type: string; songId?: string; title: string }[])
       .filter((x) => x.type === "song" && x.songId && pick.has(x.songId))
       .map((x) => ({ songId: x.songId as string, title: x.title }));
     const songs = mode === "replace" ? added : [...((reh.songs ?? []) as typeof added), ...added];
-    await w.update("rehearsals", id, { songs, fromSetlistId: templateId });
+    await w.update("rehearsals", id, { songs, fromSetlistId: showId ?? templateId, fromSetlistKind: showId ? "show" : "template" });
     return { id, added: added.length, total: songs.length };
   }),
 });

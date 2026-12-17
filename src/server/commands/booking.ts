@@ -449,7 +449,7 @@ export const pitchesMove = defineCommand({
         .find((o) => o.id !== p.id && !o.deletedAt && o.target.kind === p.target.kind && isActive(o.status));
       if (other) throw new AppError("conflict", `${p.target.name} already has an open pitch. Work on that one instead.`, 409);
     }
-    await w.update("pitches", i.id, { status: i.status, ...(["pitched", "talking"].includes(i.status) ? { lastContactAt: w.now } : {}) });
+    await w.update("pitches", i.id, { status: i.status, ...(["pitched", "talking"].includes(i.status) ? { lastContactAt: w.now } : {}), ...(i.status === "booked" && p.nextStep ? { nextStep: null } : {}) });
     await w.create(activityOf(w, i.id), { type: "status", fromStatus: p.status, toStatus: i.status, text: i.text });
     return { id: i.id, changed: true };
   }),

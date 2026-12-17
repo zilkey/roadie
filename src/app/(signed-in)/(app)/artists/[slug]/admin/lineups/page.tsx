@@ -2,7 +2,7 @@
 import { draftPath } from "@/schema/drafts";
 import { useEffect, useRef, useState } from "react";
 import { AdminOnly } from "@/components/Guard";
-import { ErrorBox, PageTitle, PickChip, useCommand } from "@/components/ui";
+import { DataTable, ErrorBox, PageHeader, PickChip, useCommand, TextInput } from "@/components/ui";
 import { Icons } from "@/components/people/shared";
 import { useCollection } from "@/lib/firestore-hooks";
 import { SaveStatus } from "@/components/SaveStatus";
@@ -12,6 +12,7 @@ import { useDraft } from "@/lib/drafts";
 import { newMutationId } from "@/lib/commands";
 import { useArtist } from "@/lib/artist";
 import type { Artist, Musician } from "@/schema";
+import { Icon } from "@/components/ui/icons";
 
 type Cfg = { id?: string; name: string; billingName: string; musicianIds: string[] };
 
@@ -80,8 +81,8 @@ function LineupsEditor() {
   const dv = cfgDraft.value;
   const fields = (p: string, v: { name: string; billingName: string }, set: (x: { name?: string; billingName?: string }) => void) => (
     <div className="cfg-fields">
-      <div><label htmlFor={`${p}-name`}>Name</label><input id={`${p}-name`} className="input" placeholder="e.g. Quartet" value={v.name} onChange={(e) => set({ name: e.target.value })} data-testid={`${p}-name`} /></div>
-      <div><label htmlFor={`${p}-billing`}>Billed as</label><input id={`${p}-billing`} className="input" placeholder={name} value={v.billingName} onChange={(e) => set({ billingName: e.target.value })} data-testid={`${p}-billing`} /></div>
+      <div><label htmlFor={`${p}-name`}>Name</label><TextInput id={`${p}-name`}  placeholder="e.g. Quartet" value={v.name} onChange={(e) => set({ name: e.target.value })} data-testid={`${p}-name`} /></div>
+      <div><label htmlFor={`${p}-billing`}>Billed as</label><TextInput id={`${p}-billing`}  placeholder={name} value={v.billingName} onChange={(e) => set({ billingName: e.target.value })} data-testid={`${p}-billing`} /></div>
     </div>
   );
   const members = (ids: string[], set: (ids: string[]) => void) => (
@@ -96,14 +97,14 @@ function LineupsEditor() {
   }
 
   return (
-    <div className="grid gap-5" onBlur={() => void as.flush()}>
-      <PageTitle title="Lineups" sub="The band configurations you book under. Each show uses one." actions={<SaveStatus {...as.statusProps} />} />
+    <div className="grid gap-6" onBlur={() => void as.flush()}>
+      <PageHeader title="Lineups" meta="The band configurations you book under. Each show uses one." status={<SaveStatus {...as.statusProps} />} />
       <ErrorBox error={error} />
       <section className="card" data-testid="configs" aria-labelledby="cfg-title">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <h2 id="cfg-title" className="text-lg font-bold">Band Configurations</h2>
+          <h2 id="cfg-title" className="text-lg font-extrabold">Lineups</h2>
           {!open && <button type="button" className="btn ghost" data-testid="add-config" onClick={() => setForm({ kind: "new" })}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg> New configuration</button>}
+            <Icon name="plus" size={16} /> New configuration</button>}
         </div>
         {cur?.kind === "new" && cfgDraft.ready && (
           <form className="cfg-form" data-testid="new-config" onSubmit={(e) => { e.preventDefault(); void addConfig(); }}>
@@ -112,7 +113,7 @@ function LineupsEditor() {
             {members(dv.musicianIds ?? [], (ids) => cfgDraft.setValue({ ...dv, musicianIds: ids }))}
             <DraftNote restoredAt={cfgDraft.restoredAt} status={cfgDraft.status} onStartOver={() => void cfgDraft.clear({ reset: true })} />
             <div className="cfg-actions">
-              <button type="button" className="btn text" data-testid="new-config-cancel" onClick={() => { void cfgDraft.clear({ reset: true }); setForm(null); }}>Cancel</button>
+              <button type="button" className="btn quiet" data-testid="new-config-cancel" onClick={() => { void cfgDraft.clear({ reset: true }); setForm(null); }}>Cancel</button>
               <button className="btn acc" disabled={busy || !dv.name.trim()} data-testid="new-config-add">Create configuration</button>
             </div>
           </form>
@@ -125,30 +126,28 @@ function LineupsEditor() {
             <div className="cfg-actions"><button className="btn acc" disabled={!editC.name.trim()} data-testid="edit-config-done">Done</button></div>
           </form>
         )}
-        {cfgs.length === 0 ? <p className="s text-center" data-testid="configs-empty">No configurations yet. Add one to start booking shows.</p> : (
-          <div className="cfg-scroll"><table className="cfg-table">
-            <thead><tr><th>Name</th><th>Billed as</th><th>Who&apos;s usually playing</th><th className="act"><span className="sr-only">Actions</span></th></tr></thead>
-            <tbody>{cfgs.map((c, i) => {
-              const key = keyOf(c, i), isEditing = editI === i;
+        <DataTable<Cfg> label="Lineups" testid="configs-table" rows={cfgs} rowKey={(c) => keyOf(c, cfgs.indexOf(c))} rowTestid={(c) => `config-${keyOf(c, cfgs.indexOf(c))}`}
+          rowAttrs={(c) => ({ "data-editing": editI === cfgs.indexOf(c) ? "1" : undefined })}
+          empty={<p className="s text-center" data-testid="configs-empty">No lineups yet. Add one to start booking shows.</p>}
+          columns={[
+            { key: "name", header: "Name", priority: "title", className: "nm", cell: (c) => c.name },
+            { key: "billed", header: "Billed as", priority: 1, cell: (c) => c.billingName },
+            { key: "who", header: "Who's usually playing", priority: 2, className: "mem", cell: (c) => {
               const found = c.musicianIds.map((id) => allMs.find((m) => m.id === id)).filter((m): m is Musician => !!m);
-              return (
-                <tr key={key} data-testid={`config-${key}`} data-editing={isEditing ? "1" : undefined}>
-                  <td className="nm">{c.name}</td>
-                  <td>{c.billingName}</td>
-                  <td className="mem">{found.length ? found.map((m) => <span key={m.id} className="chip a">{m.name}</span>) : <span className="s">No one yet</span>}</td>
-                  <td className="act">{confirmKey === key ? (
-                    <><span>Remove {c.name}?</span>
-                      <button type="button" className="btn danger sm" data-testid={`config-remove-yes-${key}`} onClick={() => { editCfgs(cfgs.filter((_, j) => j !== i)); setConfirmKey(null); if (isEditing) setForm(null); }}>Remove</button>{" "}
-                      <button type="button" className="btn text sm" data-testid={`config-remove-keep-${key}`} onClick={() => setConfirmKey(null)}>Keep</button></>
-                  ) : (
-                    <><button type="button" className="icon-btn" aria-label={`Edit ${c.name}`} data-testid={`config-edit-${key}`} onClick={() => { setConfirmKey(null); setForm({ kind: "edit", key }); }}>{Icons.edit}</button>
-                      <button type="button" className="icon-btn danger" aria-label={`Remove ${c.name}`} data-testid={`config-remove-${key}`} onClick={() => setConfirmKey(key)}>{Icons.trash}</button></>
-                  )}</td>
-                </tr>
+              return found.length ? <span className="inline-flex flex-wrap gap-1">{found.map((m) => <span key={m.id} className="chip a">{m.name}</span>)}</span> : <span className="s">No one yet</span>;
+            } },
+            { key: "act", header: "", label: "Actions", priority: "detail", className: "act", cell: (c) => {
+              const i = cfgs.indexOf(c), key = keyOf(c, i), isEditing = editI === i;
+              return confirmKey === key ? (
+                <><span>Remove {c.name}?</span>
+                  <button type="button" className="btn danger sm" data-testid={`config-remove-yes-${key}`} onClick={() => { editCfgs(cfgs.filter((_, j) => j !== i)); setConfirmKey(null); if (isEditing) setForm(null); }}>Remove</button>{" "}
+                  <button type="button" className="btn quiet sm" data-testid={`config-remove-keep-${key}`} onClick={() => setConfirmKey(null)}>Keep</button></>
+              ) : (
+                <><button type="button" className="icon-btn" aria-label={`Edit ${c.name}`} data-testid={`config-edit-${key}`} onClick={() => { setConfirmKey(null); setForm({ kind: "edit", key }); }}>{Icons.edit}</button>
+                  <button type="button" className="icon-btn danger" aria-label={`Remove ${c.name}`} data-testid={`config-remove-${key}`} onClick={() => setConfirmKey(key)}>{Icons.trash}</button></>
               );
-            })}</tbody>
-          </table></div>
-        )}
+            } },
+          ]} />
       </section>
     </div>
   );

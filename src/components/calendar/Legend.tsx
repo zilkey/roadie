@@ -12,7 +12,7 @@ const ROW: Record<CalendarKey, { label: string; swatch: React.ReactNode }> = {
   deadline: { label: "Deadline / pitch by", swatch: sw(s["k-deadline"]) },
   opens: { label: "Application opens", swatch: sw(s["k-opens"]) },
   seriesStart: { label: "Series starts", swatch: sw(s["k-seriesStart"]) },
-  festivalDay: { label: "Festival days", swatch: sw(s["k-festivalDay"], { background: "var(--accent-soft)" }) },
+  festivalDay: { label: "Festival days", swatch: sw(s["k-festivalDay"], { background: "transparent", borderColor: "var(--status-neutral-dot)" }) },
 };
 
 /**
@@ -43,7 +43,7 @@ export function Legend({ admin, on, counts, onToggle, tours, toursReady = true, 
         </li>
       </ul>
       <div className={s.lkey}>
-        <span>{sw("", { background: "color-mix(in srgb, #f08c00 18%, var(--panel))", borderColor: "#e8890c" })}Conflict</span>
+        <span>{sw("", { background: "var(--status-maybe-bg)", borderColor: "var(--status-maybe-dot)" })}Conflict</span>
         <span>{sw("", { background: "var(--accent)", borderRadius: 999 })}Today</span>
       </div>
     </section>

@@ -4,12 +4,11 @@ import { useArtist } from "@/lib/artist";
 import { useCollection } from "@/lib/firestore-hooks";
 import { ErrorBox, useCommand } from "@/components/ui";
 import { InlineValue } from "@/components/InlineValue";
-import { KV } from "@/components/booking/DetailCards";
 import { onPlanText } from "@/lib/tours";
 import type { Tour, TourEntry } from "@/schema";
 
 /**
- * The pitch page's Tour card: which tour the pitch is on (click to change; "No tour" takes it off) and the dates it is an option
+ * The pitch page's Tour rows (in its Status card): which tour the pitch is on (click to change; "No tour" takes it off) and the dates it is an option
  * on. The dates themselves live in the Dates card, so changing them moves it on the plan. Admins only (pitches are).
  */
 export function PitchTourCard({ pitchId, tourId }: { pitchId: string; tourId?: string }) {
@@ -28,19 +27,23 @@ export function PitchTourCard({ pitchId, tourId }: { pitchId: string; tourId?: s
   }
 
   return (
-    <section className="card" data-testid="pitch-tour-card">
-      <div className="card-head">
-        <h2>Tour</h2>
-        {tourId && <Link href={`/tours/${tourId}`} className="s font-semibold underline" data-testid="pitch-tour-open">Open tour ›</Link>}
+    <div className="contents" data-testid="pitch-tour-card">
+      <div className="sf-row">
+        <dt className="lbl">Tour</dt>
+        <dd className="inline">
+          <InlineValue testid="pitch-tour" label="Tour" kind="select" value={tourId ?? ""} canEdit onSave={pick}
+            display={current?.name ?? (tourId ? "Tour" : "No tour")}
+            options={[["", "No tour"], ...options.map((t) => [t.id, t.name] as const)]} emptyLabel="No tour" />
+          {tourId && <Link href={`/tours/${tourId}`} className="s font-semibold underline" data-testid="pitch-tour-open">Open tour ›</Link>}
+        </dd>
       </div>
-      <KV rows={[
-        ["Tour", <InlineValue key="t" testid="pitch-tour" label="Tour" kind="select" value={tourId ?? ""} canEdit onSave={pick}
-          display={current?.name ?? (tourId ? "Tour" : "No tour")}
-          options={[["", "No tour"], ...options.map((t) => [t.id, t.name] as const)]} emptyLabel="No tour" />],
-        ...(tourId ? [["On the plan", onPlanText(entries, pitchId) || "Not on the plan yet", "pitch-tour-plan"] as [string, string, string]] : []),
-      ]} />
-      {tourId && <p className="s m-0">Pick &quot;No tour&quot; to take it off. The dates themselves live in the Dates card above, so changing them moves it on the plan.</p>}
+      {tourId && (
+        <div className="sf-row">
+          <dt className="lbl">On the plan</dt>
+          <dd><span data-testid="pitch-tour-plan">{onPlanText(entries, pitchId) || "Not on the plan yet"}</span></dd>
+        </div>
+      )}
       <ErrorBox error={error} />
-    </section>
+    </div>
   );
 }

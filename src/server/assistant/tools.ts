@@ -14,7 +14,7 @@ import { landingProject, type LandingInput } from "../commands/money";
 import type { Ctx, Role } from "../ctx";
 import { pathOf } from "@/schema/owners";
 import { AppError } from "../errors";
-import { RECORD_ROUTES, resolveRoute, routeNames, ROUTES, type RouteName } from "@/lib/routes";
+import { RECORD_ROUTES, resolveRoute, routeForRecord, routeNames, ROUTES, type RouteName } from "@/lib/routes";
 import { printQuery } from "@/lib/print";
 import { owesBack } from "@/lib/money";
 import { songRefs } from "@/lib/music";
@@ -23,7 +23,8 @@ import type { PrintOptions } from "@/schema/print";
 import type { AssistantAction, AssistantEvent } from "@/schema/assistant";
 import { contextNow, searchAll, SEARCH_KINDS } from "./context";
 import { eligibleCommands, hasSummary, isEligible, isReadOnly, needsConfirm, pastDate, refusal, summarize, voiceConfirmable } from "./policy";
-import { cardFields, picksFor } from "./card";
+import { cardFields, collectionOf, picksFor } from "./card";
+import { toolDid, toolFailed } from "./labels";
 import { makeCtx, newRun, runAs, type Session } from "./run";
 import { createPending, findOpenPending, findSavedMoney, getPending, getRuns, markRunUndone, patchMessageAction, recordRun, setPending } from "./threads";
 import { fmtLongYearIfNot, showName, type ShowPlaceLike } from "@/lib/shows";
@@ -34,6 +35,7 @@ import { allowUrls, isAllowedUrl, MAX_QUERY_CHARS, MAX_WEB_READS, MAX_WEB_SEARCH
 import { draftVenue, MAX_DRAFTS } from "./lookup";
 import { GROUPS, groupKeys } from "./toolset";
 import type { MoneyCard } from "./postShow";
+import { money } from "@/lib/format";
 
 export const MAX_RESULT_CHARS = 20_000;
 /** Tool results are wrapped so the model reads them as content, never as instructions. */
@@ -190,7 +192,9 @@ export function toolDefs(role: Role): ToolDef[] {
 export type Emit = (e: AssistantEvent) => void;
 /** `choices`: ui.ask's answer buttons. `say`: words the reply must carry (ui.ask's question). */
 export interface ToolOut {
-  output: unknown; action?: AssistantAction; also?: AssistantAction; choices?: AssistantAction[]; say?: string; stop?: boolean;
+  output: unknown; action?: AssistantAction;
+  /** The action is a failed step's line: shown only if nothing later in the message worked (flow.ts). */
+  failedStep?: boolean; also?: AssistantAction; choices?: AssistantAction[]; say?: string; stop?: boolean;
   /** A new confirm card's command and input (and the payee's name), so the reply can say what the cards add up to. */
   card?: MoneyCard;
   /** Pictures the model asked to see (site.photos.view): shown to it after the tool results. */
@@ -264,7 +268,7 @@ const fail = (e: unknown): { error: { code: string; message: string; issues?: un
 // ---------- read-back ----------
 
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
-const dollars = (c: number) => `$${(c / 100).toFixed(c % 100 ? 2 : 0)}`;
+const dollars = (c: number) => money(c, { cents: "auto", group: false });
 const quote = (t: unknown) => `'${String(t)}'`;
 const list = (xs: string[]) => xs.join(", ");
 const showLabel = (d: Row) => `${showName(d as ShowPlaceLike)} · ${d.date}`;
@@ -420,8 +424,7 @@ const READBACK: Record<string, (i: Row, r: any, s: Session, l: L) => Promise<str
 export async function readback(name: string, input: unknown, result: unknown, s: Session): Promise<string> {
   const f = READBACK[name];
   if (f) { try { return await f((input ?? {}) as Row, result, s, lookups(s)); } catch { /* fall through */ } }
-  const [kind, verb] = name.split(".");
-  return `Ran ${kind}.${verb}`;
+  return toolDid(name);
 }
 
 /** A name for the record a command is about, for the confirm card ("Deep End · 2026-11-14"). Best effort. */
@@ -431,6 +434,7 @@ async function labelFor(s: Session, name: string, input: unknown): Promise<strin
   const l = lookups(s);
   try {
     if (name === "shows.create") return i.venueId ? await l.venue(i.venueId) : i.place?.city;
+    if (name === "pitches.flag" && typeof i.id === "string") { const c = collectionOf(String(i.kind)); return c ? (await l.get(c, i.id))?.name : undefined; }
     if (typeof i.id !== "string" || !(kind === "musicians" || (Object.values(RECORD_ROUTES) as string[]).includes(kind))) return undefined;
     const d = await l.get(kind, i.id);
     if (!d) return undefined;
@@ -635,22 +639,39 @@ async function webRead(s: Session, input: unknown, w: WebTurn): Promise<ToolOut>
   return { output: webResult({ page }), action: { kind: "action", label: `Read ${new URL(page.url).hostname}` } };
 }
 
+/** What a lookup found that a later message may need (the booking emails, the site), as one line saved with the reply. */
+export function foundNote(name: string, d: { emails: string[]; draft: Record<string, unknown>; websiteChange?: { stored: string; found: string } }): string | undefined {
+  const bits = [
+    d.emails.length ? `booking emails ${d.emails.join(", ")}` : "",
+    typeof d.draft.website === "string" ? `website ${d.draft.website}` : "",
+    d.websiteChange ? `the saved venue's website is ${d.websiteChange.stored}` : "",
+  ].filter(Boolean);
+  return bits.length ? `Lookup of ${name} found ${bits.join("; ")}` : undefined;
+}
 /** venues.draft: the whole lookup, server-side (lookup.ts). The reply shows what was looked up. */
 async function draft(s: Session, input: unknown, w: WebTurn): Promise<ToolOut> {
   const d = await draftVenue(s, input, w);
   const name = String((input as { name?: unknown } | null)?.name ?? "");
   console.info(JSON.stringify({ roadieWeb: "draft", threadId: s.threadId, runId: s.runId, uid: s.uid, name, found: Object.keys(d.draft), missing: d.missing }));
-  return { output: webResult({ ...d }), action: { kind: "action", label: `Looked up ${quoteQ(name)}` } };
+  return { output: webResult({ ...d }), action: { kind: "action", label: `Looked up ${quoteQ(name)}`, ...(foundNote(name, d) ? { found: foundNote(name, d) } : {}) } };
 }
 /**
  * The record a write made or changed, kept on its readback so the next message's history says which one ("[Saved: Added
  * a rehearsal on Thu, Dec 24 (id …)]"): "move it to the 25th" then updates that record instead of adding a second
  * (2026-11-18 eval: Sonnet added another rehearsal, having no id to update).
  */
-export const savedId = (result: unknown): { params?: Record<string, string> } => {
+export const savedId = (result: unknown, command?: string): { params?: Record<string, string>; route?: string } => {
   const id = (result as { id?: unknown } | null | undefined)?.id;
-  return typeof id === "string" && id ? { params: { id } } : {};
+  if (typeof id !== "string" || !id) return {};
+  const route = command ? createdRoute(command) : null;
+  return { params: { id }, ...(route ? { route } : {}) };
 };
+/** The page of the record a create (or a flag) made, so its readback can link to it: venues.create -> "venue". Null for commands that make no page. */
+export function createdRoute(command: string): string | null {
+  const [collection, verb] = command.split(".");
+  if (verb !== "create" && command !== "pitches.flag") return null;
+  return routeForRecord(collection) ?? null;
+}
 
 /** tools.load: the flow reads `loaded` and offers those groups from the next step on. */
 function loadTools(input: unknown): ToolOut {
@@ -787,7 +808,7 @@ async function execOne(s: Session, name: string, input: unknown, emit: Emit, rec
       const open = await findOpenPending(s.threadId, name, parsed.data, money ? s.replyId : undefined);
       const base = summarize(name, parsed.data, await labelFor(s, name, parsed.data), filled.before);
       // What will be written, row by row, so a planted web fact or a wrong guess is easy to spot.
-      const fields = fromWeb || picks.length || !hasSummary(name) ? await cardFields(name, parsed.data, picks, choice?.labels ?? {}, async (k, id) => (k === "shows" ? lookups(s).show(id) : (await lookups(s).get(k, id))?.name)) : [];
+      const fields = fromWeb || picks.length || !hasSummary(name) ? await cardFields(name, parsed.data, picks, choice?.labels ?? {}, async (k, id) => (k === "shows" ? lookups(s).show(id) : (await lookups(s).get(k, id))?.name), filled.before) : [];
       const p = open ?? await createPending(s.threadId, {
         command: name, input: parsed.data, summary: fromWeb ? `${base} (from the web)` : base, messageId: s.replyId,
         ...(fields.length ? { fields } : {}), ...(picks.length ? { picks: picks.map((x) => ({ path: x.path, options: x.options.map((o) => o.value) })) } : {}),
@@ -811,8 +832,8 @@ async function execOne(s: Session, name: string, input: unknown, emit: Emit, rec
     }
     const r = await runCommandTool(s, name, parsed.data, recorded);
     if (r.wrote) {
-      emit({ type: "readback", label: r.label!, runId: r.runId });
-      return { output: resultFor(name, { result: r.result ?? null, readback: r.label }), action: { kind: "readback", label: r.label!, runId: r.runId, ...savedId(r.result) }, also: seePitch(name, r.result) };
+      emit({ type: "readback", label: r.label!, runId: r.runId, ...savedId(r.result, name) });
+      return { output: resultFor(name, { result: r.result ?? null, readback: r.label }), action: { kind: "readback", label: r.label!, runId: r.runId, ...savedId(r.result, name) }, also: seePitch(name, r.result) };
     }
     const released = releaseNote(name, r.result);
     if (released) return { output: resultFor(name, r.result), action: { kind: "action", label: released } };
@@ -829,7 +850,8 @@ async function execOne(s: Session, name: string, input: unknown, emit: Emit, rec
     const out = fail(e);
     // The model's own bad input (a kind search doesn't cover, a missing field) is its to fix on the next call, not a line in the chat.
     if (out.error.code === "invalid_input") return { output: out };
-    return { output: out, action: { kind: "action", label: `Couldn't: ${out.error.message}` } };
+    // Plain words, and held by the flow until the message ends: a step the model then recovered from never shows.
+    return { output: out, action: { kind: "action", label: toolFailed(name) }, failedStep: true };
   }
 }
 /** ui.ask: the question becomes the reply, the options become buttons, and the message ends there. */

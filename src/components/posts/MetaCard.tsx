@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { ErrorBox, useCommand } from "@/components/ui";
+import { ConfirmDialog, ErrorBox, useCommand } from "@/components/ui";
 import { runCommand } from "@/lib/commands";
 import { fmtInstant } from "@/lib/timezone";
 import { useZone } from "@/lib/artist";
@@ -41,6 +41,7 @@ export function MetaCard() {
   const [status, setStatus] = useState<MetaStatus | null>(null);
   const { call, error, busy, setError } = useCommand();
   const [note, setNote] = useState<string | null>(null);
+  const [disconnecting, setDisconnecting] = useState(false);
   const started = useRef(false);
 
   useEffect(() => {
@@ -88,11 +89,14 @@ export function MetaCard() {
           <p className="m-0" data-testid="meta-none">Not connected. Connect the band&apos;s Instagram, so admins can post from Roadie. Log in with Instagram or Facebook, then pick the band&apos;s business portfolio and its Instagram (a Business or Creator account).</p>
         )}
       {note && <p className="s m-0" role="status" data-testid="meta-note">{note}</p>}
+      {c && <ConfirmDialog open={disconnecting} danger title={`Disconnect @${c.instagram.username}?`} confirmLabel="Disconnect" busy={busy}
+        body={<p>Admins can&apos;t post from Roadie until someone connects again.</p>}
+        onConfirm={() => { setDisconnecting(false); void disconnect(); }} onCancel={() => setDisconnecting(false)} testid="meta-disconnect-confirm" />}
       <ErrorBox error={error} />
       {status?.configured && (
         <div className="card-foot"><div className="end">
-          {c && <button type="button" className="btn text" disabled={busy}
-            onClick={() => confirm(`Disconnect @${c.instagram.username}? Admins can't post from Roadie until someone connects again.`) && void disconnect()} data-testid="meta-disconnect">Disconnect</button>}
+          {c && <button type="button" className="btn quiet" disabled={busy}
+            onClick={() => setDisconnecting(true)} data-testid="meta-disconnect">Disconnect</button>}
           {(!c || !check?.working) && <button type="button" className="btn acc" disabled={busy} onClick={() => void connect()} data-testid="meta-connect">
             {c ? "Connect again" : "Connect Instagram"}</button>}
         </div></div>

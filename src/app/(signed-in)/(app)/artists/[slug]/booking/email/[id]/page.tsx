@@ -1,14 +1,13 @@
 "use client";
-import { Crumbs, campaignCrumb, placeTrail, sectionCrumb, type Crumb } from "@/components/booking/BookingNav";
+import { campaignCrumb, parentsOf, placeTrail, sectionCrumb, type Crumb } from "@/components/booking/BookingNav";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useParams } from "next/navigation";
 import Link, { useArtist, useArtistRouter as useRouter, useHref, useZone } from "@/lib/artist";
 import { previousPath, subscribeNav } from "@/lib/navHistory";
 import { AdminOnly } from "@/components/Guard";
-import { ErrorBox, PageTitle, useCommand } from "@/components/ui";
+import { ErrorBox, PageHeader, Segmented, useCommand, useUndo, TextInput } from "@/components/ui";
 import { Menu } from "@/components/Menu";
 import { hrefFor, useBooking, useNotFound } from "@/components/booking/common";
-import { BackLink } from "@/components/BackLink";
 import { RichTextEditor } from "@/components/email/RichTextEditor";
 import { SignatureBlock, useSignature } from "@/components/email/SignatureBlock";
 import { useProfile } from "@/lib/auth";
@@ -18,17 +17,19 @@ import { htmlToText, sanitizeHtml } from "@/lib/email-html";
 import { initialsOf, paragraphsOf, previewOf, replyRecipients, splitQuoted } from "@/lib/email-text";
 import { pitchCellText } from "@/lib/booking";
 import { hasNewReply, threadPitchIds, type EmailThread } from "@/schema";
-import { StatusChip } from "@/components/booking/common";
+import { PitchStatus } from "@/components/booking/common";
 import { isActive, STATUS_LABEL } from "@/lib/booking";
 import { coverSuggestions } from "@/lib/coverSuggestions";
 import { PickDialog } from "@/components/booking/PickDialog";
 import { PlusButton } from "@/components/InlineValue";
+import { date } from "@/lib/format";
+import { Icon } from "@/components/ui/icons";
 
 type Message = { id: string; threadId: string; direction: "sent" | "received"; from: string; fromName: string; to: string[]; cc: string[]; subject: string; body: string; date: string;
   /** The message as formatted (sanitized on the server, quote split off); missing when the page shows the plain text. */ html?: string; quotedHtml?: string };
 
-const shortDate = (iso: string, zone: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: zone });
-const longDate = (iso: string, zone: string) => new Date(iso).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: zone });
+const shortDate = (iso: string, zone: string) => date(iso, { zone });
+const longDate = (iso: string, zone: string) => date(iso, { weekday: "short", year: true, time: true, zone });
 const EMAIL_RE = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/;
 
 export default function Page() {
@@ -44,6 +45,7 @@ function ThreadPage() {
   const artist = useArtist().doc;
   const profile = useProfile();
   const { call, error, busy } = useCommand();
+  const undo = useUndo();
   const full = useHref();
   const prev = useSyncExternalStore(subscribeNav, previousPath, () => undefined);
   const [messages, setMessages] = useState<Message[] | null>(null);
@@ -78,19 +80,19 @@ function ThreadPage() {
 
   return (
     <div className="show-page" data-testid="thread-page">
-      <PageTitle back={<Crumbs fixed items={[...trail, { label: "Email" }]} back={<BackLink href={parent.href!} label={parent.label} />} />} title="Email Thread"
-        sub={<>
-          <span className="flex min-w-0 items-baseline gap-1.5">
+      <PageHeader title="Email Thread" label="Email" parents={parentsOf(trail)}
+        meta={<>
+          <span className="flex min-w-0 items-baseline gap-2">
             <span className="min-w-0 truncate" title={subject} data-testid="thread-subject">{subject}</span>
             <span aria-hidden>·</span>
             <a className="shrink-0 whitespace-nowrap font-semibold underline" href={`https://mail.google.com/mail/u/0/#all/${encodeURIComponent(t.threadId)}`} target="_blank" rel="noopener noreferrer" data-testid="open-in-gmail">Open in Gmail ↗</a>
           </span>
           {pitch && cell && <Link href={`/booking/pitches/${pitch.id}`} className="s block font-semibold underline" data-testid="thread-pitch">Pitch: {cell.config}, {cell.dates}</Link>}
         </>}
-        actions={<Menu label="More actions" testid="thread" trigger={<span className="px-2 text-sm font-semibold">More ▾</span>} items={[{ key: "unlink", label: `Unlink from ${t.target.name}`, danger: true,
-          onSelect: async () => { if (confirm(`Take this thread off ${t.target.name}? The pitch's activity keeps its entries.`) && (await call("email.unlink", { id }))) router.replace(parent.href!); } }]} />} />
+        menu={{ element: <Menu label="More actions" testid="thread" items={[{ key: "unlink", label: `Unlink from ${t.target.name}`, danger: true,
+          onSelect: async () => { if (await undo.run("email.unlink", { id }, { done: `Thread taken off ${t.target.name}. The pitch's activity keeps its entries` })) router.replace(parent.href!); } }]} /> }} />
       <p className="s" data-testid="thread-private">Only {artist?.name ?? "your band"} sees this · sent and received from {t.account}</p>
-      <ErrorBox error={error} />
+      <ErrorBox error={error ?? undo.error} />
       <CoversCard t={t} />
       {messages !== null && (
         <div className="grid gap-3" data-testid="thread-messages">
@@ -203,7 +205,7 @@ function ReplyCard({ t, messages, nameOf, busy, onSent }: { t: Row<EmailThread>;
     else if (ok.length === parts.length) setValue("");
   }
   const input = (field: "to" | "cc", list: string[], set: (v: string[]) => void, value: string, setValue: (v: string) => void, testid: string) => (
-    <input className="to-input" placeholder="Add someone…" aria-label="Add someone" value={value} data-testid={testid}
+    <TextInput bare className="to-input" placeholder="Add someone…" aria-label="Add someone" value={value} data-testid={testid}
       onChange={(e) => { const v = e.target.value; setDup(null); if (v.endsWith(",")) add(field, list, set, v, setValue); else setValue(v); }}
       onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(field, list, set, value, setValue); } }}
       onBlur={() => add(field, list, set, value, setValue)} />
@@ -211,7 +213,7 @@ function ReplyCard({ t, messages, nameOf, busy, onSent }: { t: Row<EmailThread>;
   const chip = (a: string, remove: () => void, testid: string) => (
     <span key={a} className="chip w lg" data-testid={testid}>
       {nameOf(a) !== a ? <>{nameOf(a)}<span className="ml-1 font-normal text-[var(--muted)]">&lt;{a}&gt;</span></> : a}
-      <button type="button" aria-label={`Remove ${a}`} onClick={() => { setDup(null); remove(); }}>×</button>
+      <button type="button" aria-label={`Remove ${a}`} onClick={() => { setDup(null); remove(); }}><Icon name="close" size={16} /></button>
     </span>
   );
 
@@ -233,11 +235,9 @@ function ReplyCard({ t, messages, nameOf, busy, onSent }: { t: Row<EmailThread>;
   return (
     <section className="reply-card" data-testid="reply-card" aria-label="Reply">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-base font-bold">Reply</h2>
-        <div className="seg" role="radiogroup" aria-label="Who to reply to">
-          <label><input type="radio" name="reply-mode" checked={mode === "reply"} onChange={() => { setMode("reply"); setTo(null); }} data-testid="reply-mode-one" />Reply</label>
-          <label><input type="radio" name="reply-mode" checked={mode === "all"} onChange={() => { setMode("all"); setTo(null); }} data-testid="reply-mode-all" />Reply all</label>
-        </div>
+        <h2 className="text-base font-extrabold">Reply</h2>
+        <Segmented<"reply" | "all"> label="Who to reply to" value={mode} onChange={(v) => { setMode(v); setTo(null); }}
+          options={[{ value: "reply", label: "Reply", testid: "reply-mode-one" }, { value: "all", label: "Reply all", testid: "reply-mode-all" }]} />
       </div>
       <div className="to-row" data-testid="reply-to">
         <span className="lbl">To</span>
@@ -277,6 +277,7 @@ function ReplyCard({ t, messages, nameOf, busy, onSent }: { t: Row<EmailThread>;
 function CoversCard({ t }: { t: Row<EmailThread> }) {
   const b = useBooking();
   const { call, error, busy } = useCommand();
+  const undo = useUndo();
   const [picking, setPicking] = useState(false);
   const ids = threadPitchIds(t);
   const on = ids.map((id) => b.pitches.find((p) => p.id === id)).filter((p): p is NonNullable<typeof p> => !!p);
@@ -284,18 +285,18 @@ function CoversCard({ t }: { t: Row<EmailThread> }) {
     (s) => STATUS_LABEL[s as keyof typeof STATUS_LABEL] ?? s), [t, b]); // eslint-disable-line react-hooks/exhaustive-deps
   const target = { kind: t.target.kind === "act" ? "act" : t.target.kind, id: t.target.id } as { kind: "venue" | "promoter" | "festival" | "act"; id: string };
   async function remove(pitchId: string, name: string) {
-    if (confirm(`Take this email off ${name}? Its entries come off that pitch's timeline (a bounced send, say). It stays on ${t.target.name}.`)) await call("email.unlink", { id: t.id, pitchId });
+    await undo.run("email.unlink", { id: t.id, pitchId }, { done: `Email taken off ${name}. It stays on ${t.target.name}` });
   }
   return (
     <section className="card" data-testid="thread-covers">
       <div className="card-head"><h2>This email covers</h2><PlusButton label="Add a pitch this email covers" testid="thread-covers-add" onClick={() => setPicking(true)} /></div>
       {on.length === 0 ? <span className="s">No pitch yet.</span> : (
-        <ul className="grid gap-1.5" data-testid="thread-covers-list">
+        <ul className="grid gap-2" data-testid="thread-covers-list">
           {on.map((p) => (
             <li key={p.id} className="flex flex-wrap items-center gap-2" data-testid={`covers-${p.id}`}>
-              <Link href={`/booking/pitches/${p.id}`} className="font-semibold">{p.target.name}</Link><StatusChip status={p.status} />
+              <Link href={`/booking/pitches/${p.id}`} className="font-semibold">{p.target.name}</Link><PitchStatus status={p.status} />
               <button type="button" className="btn sm ghost" disabled={busy} aria-label={`Take this email off ${p.target.name}`} title={`Take this email off ${p.target.name}`} data-testid={`covers-remove-${p.id}`}
-                onClick={() => void remove(p.id, p.target.name)}>×</button>
+                onClick={() => void remove(p.id, p.target.name)}><Icon name="close" size={16} /></button>
             </li>
           ))}
         </ul>

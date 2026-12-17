@@ -1,21 +1,22 @@
 "use client";
-import { Crumbs, sectionCrumb } from "@/components/booking/BookingNav";
+import { parentsOf, sectionCrumb } from "@/components/booking/BookingNav";
 import { draftPath } from "@/schema/drafts";
 import Link, { useArtist, useArtistRouter as useRouter } from "@/lib/artist";
 import { useParams } from "next/navigation";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { AdminOnly } from "@/components/Guard";
-import { Dialog, ErrorBox, useCommand } from "@/components/ui";
+import { Dialog, ErrorBox, useCommand, useUndo } from "@/components/ui";
 import { Menu } from "@/components/Menu";
 import { useCollection, useDoc } from "@/lib/firestore-hooks";
 import { useDraft, useHasDraft } from "@/lib/drafts";
 import { newMutationId } from "@/lib/commands";
 import { DraftNote } from "@/components/drafts/UnfinishedCard";
 import {
-  BackLink, ContactsPanel, EntityForm, Flagged, FormFields, editionForm, festivalForm, hrefFor, useBooking, useNotFound, type Field, type Values,
+  EntityForm, Flagged, FormFields, editionForm, festivalForm, hrefFor, useBooking, useNotFound, type Field, type Values,
 } from "@/components/booking/common";
 import { CardGroup, DetailCard, DetailPage, KV, PitchedPill, SHARED_WARN, useSingleEdit } from "@/components/booking/DetailCards";
 import { FestivalPitchCard, usePlaceThreads } from "@/components/booking/PitchSummaryCard";
+import { ContactsGrid } from "@/components/booking/ContactsGrid";
 import { AddContactDialog, DialogClose, DialogFoot } from "@/components/booking/AddContactDialog";
 import { RowX } from "@/components/booking/PickDialog";
 import { InlineValue, PlusButton } from "@/components/InlineValue";
@@ -44,6 +45,7 @@ function FestivalPage() {
   const threads = usePlaceThreads("festival", id);
   const showRows = useCollection<Show>("shows", { where: [["artistId", "==", artistId]] });
   const { call, error } = useCommand();
+  const undo = useUndo();
   const edit = useSingleEdit<"about">();
   const [addingContact, setAddingContact] = useState(false);
   const edPath = draftPath.newUnder("festivals", id, "editions");
@@ -67,7 +69,7 @@ function FestivalPage() {
   const note = b.bandNotes.festivals.get(id);
   const f = withBandNote("festivals", shared, note);
 
-  const archive = async () => { if (confirm(`Archive ${f.name} and its years?`) && (await call("festivals.remove", { id }))) router.replace("/booking"); };
+  const archive = async () => { if (await undo.run("festivals.remove", { id }, { done: `${f.name} and its years archived` })) router.replace("/booking"); };
   const active = mine.find((p) => isActive(p.status));
   const myShows = (showRows.rows ?? []).filter((s) => s.editionId && editionIds.has(s.editionId)).sort((a, c) => c.date.localeCompare(a.date));
   const thisYear = new Date().getFullYear();
@@ -75,13 +77,13 @@ function FestivalPage() {
   const pitchCardFlag = !active ? upcoming : undefined; // the edition whose Flagged trigger the Pitch card shows (so Years omits its own)
   const meta = [f.type === "series" ? "Series" : "Festival", cityState(f.address), f.typicalMonth ? `usually ${MONTHS[f.typicalMonth - 1]}` : null].filter(Boolean).join(" · ");
 
-  const contacts = <ContactsPanel kind="festivals" parentId={id} contactIds={f.contactIds ?? []} contacts={b.contacts} />;
+  const contacts = <ContactsGrid kind="festivals" parentId={id} contactIds={f.contactIds ?? []} contacts={b.contacts} />;
 
   return (
-    <DetailPage testid="festival-page" back={<Crumbs items={[sectionCrumb("festival"), { label: f.name }]} back={<BackLink mode="back" href="/booking/festivals" label="All festivals" />} />} title={f.name}
-      pill={active ? <PitchedPill /> : undefined} meta={meta}
-      more={platformAdmin ? <Menu label="More actions" testid="festival" trigger={<span className="px-2 text-sm font-semibold">More ▾</span>} items={[{ key: "archive", label: "Archive festival", danger: true, onSelect: archive }]} /> : undefined}>
-      <ErrorBox error={error} />
+    <DetailPage testid="festival-page" parents={parentsOf([sectionCrumb("festival")])} title={f.name}
+      status={active ? <PitchedPill /> : undefined} meta={meta}
+      menu={platformAdmin ? { element: <Menu label="More actions" testid="festival" items={[{ key: "archive", label: "Archive festival", danger: true, onSelect: archive }]} /> } : undefined}>
+      <ErrorBox error={error ?? undo.error} />
       <FestivalPitchCard editions={editions} mine={mine} upcoming={pitchCardFlag} threads={threads} />
       <CardGroup kind="shared">
         <DetailCard title="About the festival" editKey="about" edit={edit} locked={!canEditShared} warn={SHARED_WARN} testid="festival-about" editTestid="edit-toggle"
@@ -112,12 +114,12 @@ function FestivalPage() {
                   <div key={e.id} className="d-row" data-testid={`edition-${e.id}`}>
                     <Flagged kind="edition" id={e.id} pitches={b.pitches.filter((p) => p.artistId === artistId)}>{(flag, flagForm) => (<>
                       <div className="grid min-w-0 gap-0.5">
-                        <Link href={hrefFor("edition", e.id)} className="font-bold">{e.label}</Link>
+                        <Link href={hrefFor("edition", e.id)} className="font-semibold">{e.label}</Link>
                         {dates && <span className="d-muted text-sm">{dates}</span>}
                       </div>
                       {pitchCardFlag?.id !== e.id && flag}
                       {platformAdmin && <RowX label={`Delete ${e.label}`} testid={`year-remove-${e.id}`}
-                        onClick={() => { if (confirm(`Delete ${e.label}?`)) void call("editions.remove", { id: e.id }); }} />}
+                        onClick={() => { void undo.run("editions.remove", { id: e.id }, { done: `${e.label} deleted` }); }} />}
                       {pitchCardFlag?.id !== e.id && <div className="w-full empty:hidden">{flagForm}</div>}
                     </>)}</Flagged>
                   </div>
@@ -129,7 +131,7 @@ function FestivalPage() {
 
         <AddEditionDialog festival={f} path={edPath} open={addingEd} onClose={() => setAddingEd(false)} />
 
-        <DetailCard title="Contacts" testid="festival-contacts" headerExtra={<PlusButton label="Add a contact" testid="contact-add" onClick={() => setAddingContact(true)} />}>{contacts}</DetailCard>
+        <DetailCard wide title="Contacts" testid="festival-contacts" headerExtra={<PlusButton label="Add a contact" testid="contact-add" onClick={() => setAddingContact(true)} />}>{contacts}</DetailCard>
         <AddContactDialog kind="festivals" parentId={id} parentName={f.name} open={addingContact} onClose={() => setAddingContact(false)} onWantOpen={() => setAddingContact(true)} />
 
       </CardGroup>
@@ -145,7 +147,7 @@ function FestivalPage() {
             <div>
               {myShows.map((s) => (
                 <div key={s.id} className="d-row" data-testid={`festival-show-${s.id}`}>
-                  <Link href={`/shows/${s.id}`} className="font-bold">{s.editionName ?? s.venue?.name ?? s.place?.city ?? "Show"}</Link>
+                  <Link href={`/shows/${s.id}`} className="font-semibold">{s.editionName ?? s.venue?.name ?? s.place?.city ?? "Show"}</Link>
                   <span className="d-muted text-sm">{s.date}</span>
                 </div>
               ))}

@@ -26,4 +26,10 @@ export const SEED_DATES = {
   /** The two dates on the Creamery Arts Center pitch, a week apart. */
   creamery1: day(118),
   creamery2: day(125),
+  /** Front Range Spring: the tour's first and last day, its one booked show, and the two nights offered (options) between. All ahead of the other seed dates. */
+  tourStart: day(95),
+  tourShow: day(96),
+  tourOption1: day(98),
+  tourOption2: day(99),
+  tourEnd: day(102),
 } as const;

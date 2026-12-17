@@ -1,6 +1,7 @@
 /** Pure helpers shared by the booking UI and server commands (no server or browser imports). */
 
 import { dateInZone } from "./timezone";
+import { date } from "./format";
 
 export const STATUSES = ["idea", "toPitch", "pitched", "talking", "booked", "declined", "dropped"] as const;
 export type Status = (typeof STATUSES)[number];
@@ -11,6 +12,12 @@ export const STATUS_LABEL: Record<Status, string> = {
 /** Statuses that mean the effort is still going: a flag on the target shows as filled. */
 export const ACTIVE_STATUSES: Status[] = ["idea", "toPitch", "pitched", "talking"];
 export const isActive = (s: string) => (ACTIVE_STATUSES as string[]).includes(s);
+/**
+ * Whether a pitch still offers "Booked it": any open pitch, and a booked one that has no show (an old pitch marked Booked by hand).
+ * A pitch that became a show offers "Book another date" in its menu instead, so a second show is a choice, never a stray click.
+ */
+export const canBookIt = (p: { status: string; showIds?: readonly string[] }) =>
+  p.status === "booked" ? !(p.showIds?.length) : p.status !== "declined" && p.status !== "dropped";
 
 // ---------- {{field}} fill-in ----------
 
@@ -128,11 +135,7 @@ export function upcomingDeadlines<T extends EditionDates>(editions: T[], today: 
 }
 /** A new next step's date when only its words are given: a week out (in `zone`, the artist's). */
 export const weekOut = (zone: string) => { const d = new Date(todayStr(zone) + "T12:00:00"); d.setDate(d.getDate() + 7); return d.toISOString().slice(0, 10); };
-export const fmtDate = (s?: string) => {
-  if (!s) return "";
-  const d = new Date(s + "T00:00:00");
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-};
+export const fmtDate = (s?: string) => date(s);
 
 /** Whole calendar days (in `zone`, the artist's) from the day of instant `ms` to `today`. */
 export function daysSince(ms: number, today: string, zone: string): number {
@@ -192,9 +195,24 @@ export function followUpFor(p: FollowUpPitchLike, today: string, zone: string, q
 export const sortedDates = (dates?: readonly string[]): string[] => [...new Set(dates ?? [])].sort();
 /** A date has passed once it is before today. */
 export const datePast = (d: string, today: string) => d < today;
+/** Every day a festival year runs, "2027-08-14".."2027-08-15" (a year with only a start is just that day; at most two weeks). */
+export function editionDays(start?: string, end?: string): string[] {
+  if (!start) return [];
+  const out = [start];
+  if (!end || end <= start) return out;
+  const d = new Date(`${start}T12:00:00Z`);
+  while (out.length < 14) {
+    d.setUTCDate(d.getUTCDate() + 1);
+    const day = d.toISOString().slice(0, 10);
+    if (day > end) break;
+    out.push(day);
+  }
+  return out;
+}
+
 /** "Sat, Nov 21". */
 export function fmtPitchDate(d: string): string {
-  return new Date(d + "T00:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+  return date(d, { weekday: "short" });
 }
 
 /** What a pitch row's Pitch cell says: the configuration it was pitched as, and its dates in order. */
@@ -213,4 +231,19 @@ export function bookingPlaceOf(target: { kind: string; id: string }): { venueId?
   if (target.kind === "venue") return { venueId: target.id };
   if (target.kind === "edition") return { editionId: target.id };
   return {};
+}
+
+/** Names for a list of places: a name two of them share (a venue and the promoter that runs it) says which is which, "Creamery Arts Center (venue)". */
+export function placeLabels(places: readonly { kind: string; name: string }[]): string[] {
+  const count = new Map<string, number>();
+  for (const p of places) count.set(p.name, (count.get(p.name) ?? 0) + 1);
+  return places.map((p) => ((count.get(p.name) ?? 0) > 1 ? `${p.name} (${p.kind})` : p.name));
+}
+
+/** The template picker's names: two templates with one name say what sets them apart (who they're for), "Follow up · any place". */
+export function templateLabels(templates: readonly { id: string; name: string; targetKinds: readonly string[] }[]): Map<string, string> {
+  const count = new Map<string, number>();
+  for (const t of templates) count.set(t.name, (count.get(t.name) ?? 0) + 1);
+  const words: Record<string, string> = { venue: "venues", promoter: "promoters", edition: "festivals", festival: "festivals" };
+  return new Map(templates.map((t) => [t.id, (count.get(t.name) ?? 0) > 1 ? `${t.name} · ${t.targetKinds.length ? [...new Set(t.targetKinds.map((k) => words[k] ?? k))].join(", ") : "any place"}` : t.name]));
 }

@@ -5,7 +5,7 @@ import { A, KIT } from "./env";
 // The connection is made and dropped here, because the other specs expect a band without Kit.
 test.describe.configure({ mode: "serial" });
 
-interface Sub { id: number; email_address: string; first_name: string | null; state: string; fields: Record<string, string | null> }
+interface Sub { id: number; email_address: string; first_name: string | null; state: string; forms?: number[]; fields: Record<string, string | null> }
 const inKit = async (page: Page, email: string): Promise<Sub | undefined> => ((await (await page.request.get(`${KIT}/__state`)).json()) as { subscribers: Sub[] }).subscribers.find((s) => s.email_address === email);
 const tell = (page: Page, what: string, data: unknown) => page.request.post(`${KIT}/${what}`, { data });
 
@@ -32,7 +32,7 @@ test.beforeAll(async ({ browser }) => {
     { email: "cy@kit.example", state: "cancelled" },
   ] });
   await signIn(page);
-  await page.goto(A("/website"));
+  await page.goto(A("/website?tab=forms"));
   await page.getByTestId("site-kit-key").fill("kit_e2e_key_list");
   await page.getByTestId("site-kit-connect").click();
   await expect(page.getByTestId("site-kit")).toContainText("Connected to Kit");
@@ -41,7 +41,7 @@ test.beforeAll(async ({ browser }) => {
 test.afterAll(async ({ browser }) => {
   const page = await browser.newPage();
   await signIn(page);
-  await page.goto(A("/website"));
+  await page.goto(A("/website?tab=forms"));
   await page.getByTestId("site-kit-disconnect").click();
   await expect(page.getByTestId("site-kit-key")).toBeVisible();
   await tell(page, "__reset", {});
@@ -155,16 +155,59 @@ test("a new column; one with a few repeated answers offers them, and still takes
   await expect.poll(async () => (await inKit(page, "bo@kit.example"))?.fields.house_concert).toBe("Maybe");
 });
 
-test("Unsubscribe asks first; people who signed up in Roadie and aren't in Kit are pointed out", async ({ page }) => {
+test("Unsubscribe is done at once with Undo (Kit is told a minute later), and Resubscribe asks before Kit emails anyone; people who signed up in Roadie and aren't in Kit are pointed out", async ({ page }) => {
   await open(page);
+  // Unsubscribed at once on the page; Kit isn't told yet, so Undo never reaches Kit.
   await cell(page, "dee@kit.example", "leave").getByRole("link").click();
-  await expect(page.getByTestId("email-list-leave")).toContainText("only they can sign up again");
-  await page.getByTestId("email-list-leave-cancel").click();
-  expect((await inKit(page, "dee@kit.example"))?.state).toBe("active");
+  await expect(page.getByTestId("email-list-leave-dialog")).toContainText("Unsubscribe Dee (dee@kit.example)?");
+  await expect(page.getByTestId("email-list-leave-dialog")).toContainText("Kit only lets them back in if they confirm by email");
+  await expect(page.getByTestId("email-list-leave-cancel")).toBeFocused();
+  await page.getByTestId("email-list-leave-cancel").click(); // asks first: Cancel changes nothing
+  await expect(cell(page, "dee@kit.example", "state")).not.toContainText("Unsubscribed");
+  await expect(page.getByTestId("toast")).toHaveCount(0);
+  await cell(page, "dee@kit.example", "leave").getByRole("link").click();
+  await page.keyboard.press("Escape");
+  await expect(cell(page, "dee@kit.example", "state")).not.toContainText("Unsubscribed");
   await cell(page, "dee@kit.example", "leave").getByRole("link").click();
   await page.getByTestId("email-list-leave-ok").click();
-  await expect(cell(page, "dee@kit.example", "state")).toHaveText("Unsubscribed");
-  expect((await inKit(page, "dee@kit.example"))?.state).toBe("cancelled");
+  await expect(page.getByTestId("toast-text")).toContainText("Unsubscribed dee@kit.example");
+  await expect(cell(page, "dee@kit.example", "state")).toContainText("Unsubscribed");
+  expect((await inKit(page, "dee@kit.example"))?.state).toBe("active");
+  await page.getByTestId("undo-button").click();
+  await expect(cell(page, "dee@kit.example", "state")).not.toContainText("Unsubscribed");
+  expect((await inKit(page, "dee@kit.example"))?.state).toBe("active");
+  expect((await inKit(page, "dee@kit.example"))?.forms).toEqual([]);
+  // Reloading shows an unsubscribe Kit hasn't heard of yet as unsubscribed; the Unsubscribed filter lists them.
+  await cell(page, "dee@kit.example", "leave").getByRole("link").click();
+  await page.getByTestId("email-list-leave-ok").click();
+  await expect(cell(page, "dee@kit.example", "state")).toContainText("Unsubscribed");
+  await page.reload();
+  await expect(page.getByTestId("sheet")).toBeVisible();
+  await expect(cell(page, "dee@kit.example", "state")).toContainText("Unsubscribed");
+  await page.getByTestId("email-list-filter-unsubscribed").click();
+  await expect(row(page, "dee@kit.example")).toBeVisible();
+  await expect(row(page, "ann@kit.example")).toHaveCount(0);
+  // Resubscribe explains what it does before it does it; while Kit hasn't been told it just cancels the unsubscribe.
+  await cell(page, "dee@kit.example", "leave").getByRole("link").click();
+  await expect(page.getByTestId("email-list-resub")).toContainText("Kit puts them back on your list");
+  await page.getByTestId("email-list-resub-cancel").click();
+  await expect(row(page, "dee@kit.example")).toBeVisible();
+  await cell(page, "dee@kit.example", "leave").getByRole("link").click();
+  await page.getByTestId("email-list-resub-ok").click();
+  await page.getByTestId("email-list-filter-all").click();
+  await expect(cell(page, "dee@kit.example", "state")).not.toContainText("Unsubscribed");
+  expect((await inKit(page, "dee@kit.example"))?.state).toBe("active");
+  expect((await inKit(page, "dee@kit.example"))?.forms).toEqual([]);
+  // Someone Kit has as unsubscribed themselves: Resubscribe is a confirm email, and says so.
+  await tell(page, "__state", { email: "dee@kit.example", state: "cancelled" });
+  await page.reload();
+  await expect(page.getByTestId("sheet")).toBeVisible();
+  await expect(cell(page, "dee@kit.example", "state")).toContainText("Unsubscribed · by them");
+  await cell(page, "dee@kit.example", "leave").getByRole("link").click();
+  await expect(page.getByTestId("email-list-resub")).toContainText("They unsubscribed themselves");
+  await page.getByTestId("email-list-resub-ok").click();
+  await expect.poll(async () => (await inKit(page, "dee@kit.example"))?.state).toBe("inactive");
+  await expect(cell(page, "dee@kit.example", "state")).not.toContainText("Unsubscribed");
 
   // The seeded signups (Bo, Cy, Dee @example.com) aren't in Kit. Sending them is in tests/emulator/kit.test.ts: fans.spec.ts needs them unsent.
   await expect(page.getByTestId("email-list-waiting")).toContainText("aren’t on this list yet");

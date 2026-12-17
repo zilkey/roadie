@@ -1,14 +1,17 @@
 "use client";
-import { BackLink } from "@/components/BackLink";
-import Link, { useArtist, useArtistRouter as useRouter, useZone } from "@/lib/artist";
-import { useParams, useSearchParams } from "next/navigation";
+import { useArtist, useArtistRouter as useRouter, useHref, useZone } from "@/lib/artist";
+import Link from "@/lib/artist";
+import { useParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
-import { ErrorBox, useCommand } from "@/components/ui";
+import { usePhone } from "@/components/ui/DataTable";
+import { ButtonLink, ErrorBox, PlusIcon, TabBar, useCommand, useTabParam, useUndo } from "@/components/ui";
+import { typedTitle } from "@/lib/recordDrafts";
+import { useDraftParts, useJustCreated } from "@/components/drafts/RecordDraft";
+import { useNewTourPitches } from "@/components/tours/NewTourPitches";
 import { useProfile } from "@/lib/auth";
 import { Menu } from "@/components/Menu";
 import { SaveStatus } from "@/components/SaveStatus";
 import { InlineValue } from "@/components/InlineValue";
-import { Tabs } from "@/components/booking/common";
 import { DetailPage } from "@/components/booking/DetailCards";
 import { useAutosave } from "@/lib/autosave";
 import { useCollection, useDoc } from "@/lib/firestore-hooks";
@@ -30,7 +33,7 @@ function Page() {
   const { id } = useParams<{ id: string }>();
   const tour = useDoc<Tour>("tours", id);
   if (tour.loading) return null;
-  if (!tour.doc) return <div className="card" data-testid="not-found">That tour isn&apos;t here any more. <Link href="/tours" className="font-bold">Back to Tours</Link></div>;
+  if (!tour.doc) return <div className="card" data-testid="not-found">That tour isn&apos;t here any more. <Link href="/tours" className="font-semibold">Back to Tours</Link></div>;
   return <TourView tour={tour.doc as TourRow} />;
 }
 
@@ -46,12 +49,16 @@ const formOf = (t: Tour): TourForm => ({
  */
 function TourView({ tour }: { tour: TourRow }) {
   const admin = useProfile().role === "admin";
+  const phone = usePhone();
   const artist = useArtist().doc;
   const router = useRouter();
-  const raw = useSearchParams().get("tab");
-  const tab: Tab = raw === "sheet" || raw === "info" ? raw : raw === "money" && admin ? "money" : "plan";
-  const setTab = (t: Tab) => router.replace(`/tours/${tour.id}${t === "plan" ? "" : `?tab=${t}`}`, { scroll: false });
-  const { call, error, busy } = useCommand();
+  const draft = !!tour.draft;
+  const fresh = useJustCreated();
+  const [picked, setTab] = useTabParam<Tab>(["plan", "sheet", "info", "money"]);
+  const tab: Tab = draft ? "info" : picked === "money" && !admin ? "plan" : picked;
+  const full = useHref();
+  const undo = useUndo();
+  const { call, error } = useCommand();
   const musicians = useCollection<Musician>("musicians").rows ?? [];
   const projects = useCollection<Project>("projects").rows ?? [];
   // Members: + Add an expense, pinned to today's drive, else stay, else show.
@@ -60,6 +67,7 @@ function TourView({ tour }: { tour: TourRow }) {
   const today = todayStr(zone);
   const todays = (["drive", "stay", "show"] as const).map((k) => entries.find((e) => e.kind === k && e.date === today)).find(Boolean);
 
+  const pitches = useNewTourPitches(tour);
   const [form, setForm] = useState<TourForm>(() => formOf(tour));
   const as = useAutosave({ command: "tours.update", id: tour.id, rev: tour.rev, title: tour.name, onUseTheirs: () => setForm(formOf(tour)) });
   // Follow the record when it changes under us (Undo, someone else), unless we have edits on the way.
@@ -72,35 +80,52 @@ function TourView({ tour }: { tour: TourRow }) {
     return true;
   };
 
-  const remove = async (question: string) => { if (confirm(question) && (await call("tours.remove", { id: tour.id }))) router.push("/tours"); };
+  // Cancel and Archive both take the tour off the list; its shows, pitches and money stay, they just come off the tour. Undo brings it back.
+  const remove = async (done: string) => { if (await undo.run("tours.remove", { id: tour.id }, { done, key: `remove:${tour.id}` })) router.push("/tours"); };
+  const d = useDraftParts("tours", tour as never, { onAdded: () => void pitches.addAll() });
   const act = actName(artist, form.billedAs);
   const meta = [form.startDate || form.endDate ? fmtTourDates(form.startDate || undefined, form.endDate || undefined) : "", form.leavingFrom ? `from ${townOf(form.leavingFrom)}` : "", act ?? ""].filter(Boolean).join(" · ");
 
+  const tabLabel: Record<Tab, string> = { plan: "Plan", sheet: "Sheet", info: "Info", money: "Money" };
+  const memberTools = (
+    <>
+      {form.startDate && form.startDate <= today && today <= (form.endDate || form.startDate) && <ButtonLink href={`/tours/${tour.id}/day/${today}`} testid="tour-todays-sheet">Today&apos;s sheet</ButtonLink>}
+      <ButtonLink variant="primary" icon={<PlusIcon />} href={`/money/expense?tourId=${tour.id}${todays ? `&tourEntryId=${todays.id}` : ""}`} testid="tour-add-expense">New expense</ButtonLink>
+    </>
+  );
   return (
-    <DetailPage testid="tour-page" wide={tab === "plan" || tab === "sheet"} back={<BackLink href="/tours" label="All tours" />}
+    <DetailPage testid="tour-page" parents={[{ label: "Tours", href: "/tours" }]} label={form.name || "Tour"}
       title={admin
-        ? <InlineValue testid="tour-title" label="Name" kind="text" value={form.name} canEdit validate={(v) => (v ? null : "A tour needs a name")} onSave={(v) => save({ name: v })} />
+        ? <InlineValue testid="tour-title" label="Name" kind="text" value={typedTitle("tours", form.name)} placeholder="Untitled tour" emptyLabel="Untitled tour" canEdit autoStart={fresh && draft} validate={(v) => (v ? null : "A tour needs a name")} onSave={(v) => save({ name: v })} />
         : form.name}
-      pill={<TourStatusPill status={form.status} />}
-      meta={meta ? <span data-testid="tour-meta">{meta}</span> : undefined}
-      more={!admin ? <div className="flex flex-wrap items-center gap-2">
-        {form.startDate && form.startDate <= today && today <= (form.endDate || form.startDate) && <Link href={`/tours/${tour.id}/day/${today}`} className="btn outline" data-testid="tour-todays-sheet">Today&apos;s sheet</Link>}
-        <Link href={`/money/expense?tourId=${tour.id}${todays ? `&tourEntryId=${todays.id}` : ""}`} className="btn outline" data-testid="tour-add-expense">+ New expense</Link></div> : <div className="flex flex-wrap items-center gap-2">
+      status={d.badge ?? <TourStatusPill status={form.status} />}
+      tab={tab === "plan" ? undefined : { label: tabLabel[tab], href: full(`/tours/${tour.id}?tab=${tab}`) }}
+      meta={draft ? d.note : meta ? <span data-testid="tour-meta">{meta}</span> : undefined}
+      primary={!admin ? memberTools : <>
         <SaveStatus {...as.statusProps} />
-        <TourAsk tour={tour} musicians={musicians} />
-        <Menu label="More actions" testid="tour" trigger={<span className="px-2 text-sm font-semibold">More ▾</span>} items={[
-          { key: "cancel", label: "Cancel tour", danger: true, disabled: busy, onSelect: () => remove(`Cancel ${tour.name}? Its shows, pitches and money stay; they just come off the tour.`) },
-          { key: "archive", label: "Archive", danger: true, disabled: busy, onSelect: () => remove(`Archive ${tour.name}? Its shows, pitches and money stay; they just come off the tour.`) },
-        ]} />
-      </div>}>
-      <Tabs<Tab> testid="tour-tab" value={tab} onChange={setTab}
-        options={[["plan", "Plan"], ["sheet", "Sheet", "tp-desk"], ["info", "Info"], ...(admin ? [["money", "Money"] as [Tab, string]] : [])]} />
+        {!draft && !phone && <TourAsk tour={tour} musicians={musicians} />}
+        {d.primary}
+      </>}
+      menu={!admin ? undefined : draft
+        ? { label: "Draft actions", testid: "tour-actions", listTestid: "tour-menu", items: d.discardItem }
+        : { element: (
+          <Menu label="More actions" testid="tour" items={[
+            { key: "cancel", label: "Cancel tour", danger: true, disabled: undo.busy, onSelect: () => remove(`Canceled ${tour.name}. Its shows, pitches and money stay; they just come off the tour`) },
+            { key: "archive", label: "Archive", danger: true, disabled: undo.busy, onSelect: () => remove(`Archived ${tour.name}. Its shows, pitches and money stay; they just come off the tour`) },
+          ]} />
+        ) }}>
+      <ErrorBox error={d.error ?? undo.error} />
+      {/* On a phone "Ask who's free" is alone on its own row under the header, not squeezed beside the title. */}
+      {admin && !draft && phone && <div className="[&>button]:w-full"><TourAsk tour={tour} musicians={musicians} /></div>}
+      {draft && pitches.card}
+      {!draft && <TabBar<Tab> testid="tour-tab" label="Tour" value={tab} onChange={setTab}
+        options={[["plan", "Plan"], ["sheet", "Sheet"], ["info", "Info"], ...(admin ? [["money", "Money"] as [Tab, string]] : [])]} />}
       <ErrorBox error={error} />
 
-      {tab === "plan" && <TourPlan tour={tour} admin={admin} extend={save} />}
-      {tab === "sheet" && <TourSheet tour={tour} admin={admin} />}
-      {tab === "info" && <TourInfo form={form} admin={admin} musicians={musicians} projects={projects} save={save} />}
-      {tab === "money" && admin && <TourMoney tour={tour} />}
+      {!draft && tab === "plan" && <TourPlan tour={tour} admin={admin} extend={save} />}
+      {!draft && tab === "sheet" && <TourSheet tour={tour} admin={admin} />}
+      {tab === "info" && <TourInfo draft={draft} form={form} admin={admin} musicians={musicians} projects={projects} save={save} />}
+      {!draft && tab === "money" && admin && <TourMoney tour={tour} />}
     </DetailPage>
   );
 }

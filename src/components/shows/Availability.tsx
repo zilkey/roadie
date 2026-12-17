@@ -2,7 +2,7 @@
 import { draftPath } from "@/schema/drafts";
 import { useEffect, useRef, useState } from "react";
 import { doc, onSnapshot } from "firebase/firestore";
-import { ErrorBox, PickChip, useCommand } from "@/components/ui";
+import { ErrorBox, PickChip, Segmented, useCommand, TextArea, TextInput } from "@/components/ui";
 import { CopyButton } from "@/components/booking/common";
 import { DraftNote } from "@/components/drafts/UnfinishedCard";
 import { useDraft, useHasDraft } from "@/lib/drafts";
@@ -100,7 +100,7 @@ export function Sent({ r }: { r: SentResult }) {
         <div key={n.musicianId} className="grid gap-1">
           <span className="s">{n.name}: {n.reason}</span>
           <div className="flex items-center gap-2">
-            <code className="min-w-0 flex-1 truncate rounded bg-soft px-2 py-1 text-xs" data-testid={`ask-link-${n.name}`}>{r.links[n.musicianId]}</code>
+            <code className="min-w-0 flex-1 truncate rounded-control bg-soft px-2 py-1 text-xs" data-testid={`ask-link-${n.name}`}>{r.links[n.musicianId]}</code>
             <CopyButton text={r.links[n.musicianId]} />
           </div>
         </div>
@@ -151,9 +151,9 @@ export function AskWhoIsFree({ pitchId, showId, date, defaultIds, place, musicia
       {open && draft.ready && (
         <div className="card" data-testid="ask-form">
           <span className="lbl">Date</span>
-          <input className="input" type="date" value={d} onChange={(e) => setD(e.target.value)} data-testid="ask-date" />
+          <TextInput type="date" value={d} onChange={(e) => setD(e.target.value)} data-testid="ask-date" />
           <span className="lbl">Ask</span>
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap gap-2">
             {musicians.filter((m) => m.active || picked.includes(m.id)).sort((a, b) => a.name.localeCompare(b.name)).map((m) => {
               const on = picked.includes(m.id);
               return <PickChip key={m.id} on={on} testid={`ask-person-${m.name}`}
@@ -161,14 +161,14 @@ export function AskWhoIsFree({ pitchId, showId, date, defaultIds, place, musicia
             })}
           </div>
           <span className="lbl">Message</span>
-          <textarea className="input" rows={4} value={msg ?? defaultMsg} onChange={(e) => setMsg(e.target.value)} data-testid="ask-message" />
+          <TextArea rows={4} value={msg ?? defaultMsg} onChange={(e) => setMsg(e.target.value)} data-testid="ask-message" />
           <span className="s" data-testid="ask-how">{channel === "signal"
             ? `You post this to the band's Signal group, with a link to this ${pageNoun({ showId })} page. People answer there, signed in.`
             : "Each person gets an email with their own link. They can answer without logging in."}</span>
           <DraftNote restoredAt={draft.restoredAt} status={draft.status} onStartOver={() => void draft.clear({ reset: true })} />
           <ErrorBox error={error} />
           <div className="flex flex-wrap items-center gap-2">
-            {groupUrl && <ChannelPicker value={channel} onChange={setChannel} name={`ask-channel-${askPath}`} testid="ask-channel" />}
+            {groupUrl && <ChannelPicker value={channel} onChange={setChannel} testid="ask-channel" />}
             <button className="btn acc" disabled={busy || !picked.length || !d} onClick={send} data-testid="ask-send">Send</button>
             {(!d || !picked.length) && <span className="s" data-testid="ask-send-why">{!d ? "Pick a date to send." : "Pick at least one person."}</span>}
           </div>
@@ -179,14 +179,9 @@ export function AskWhoIsFree({ pitchId, showId, date, defaultIds, place, musicia
 }
 
 /** Email or Signal: shown only when the artist has a Signal group. */
-export function ChannelPicker({ value, onChange, name, testid }: { value: Channel; onChange: (v: Channel) => void; name: string; testid: string }) {
-  return (
-    <div className="seg" role="radiogroup" aria-label="Notify band members by" data-testid={testid}>
-      {(["email", "signal"] as const).map((c) => (
-        <label key={c}><input type="radio" name={name} checked={value === c} onChange={() => onChange(c)} data-testid={`${testid}-${c}`} />{c === "email" ? "Email" : "Signal"}</label>
-      ))}
-    </div>
-  );
+export function ChannelPicker({ value, onChange, testid }: { value: Channel; onChange: (v: Channel) => void; testid: string }) {
+  return <Segmented label="Notify band members by" value={value} onChange={onChange} testid={testid}
+    options={[{ value: "email", label: "Email", testid: `${testid}-email` }, { value: "signal", label: "Signal", testid: `${testid}-signal` }]} />;
 }
 
 /** "Can you play?" for the signed-in musician on an open ask they're on: how people asked by Signal answer. */
@@ -197,14 +192,14 @@ function YourAnswer({ av }: { av: Row<Availability> }) {
   const [note, setNote] = useState(mine?.note ?? "");
   if (!musicianId || !av.askedMusicianIds.includes(musicianId) || av.closedAt) return null;
   return (
-    <div className="grid gap-1.5" data-testid="your-answer">
+    <div className="grid gap-2" data-testid="your-answer">
       <span className="lbl">Can you play?</span>
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-2">
         {(["yes", "no", "maybe"] as const).map((a) => (
           <button key={a} className={`btn sm ${mine?.answer === a ? "acc" : "ghost"}`} disabled={busy} aria-pressed={mine?.answer === a} data-testid={`your-answer-${a}`}
             onClick={() => call("availability.answer", { id: av.id, answer: a, ...(note.trim() ? { note: note.trim() } : {}) })}>{ASK_LABEL[a]}</button>
         ))}
-        <input className="input !w-auto min-w-0 flex-1" value={note} maxLength={500} placeholder="Add a note (optional)" aria-label="Note"
+        <TextInput className="!w-auto min-w-0 flex-1" value={note} maxLength={500} placeholder="Add a note (optional)" aria-label="Note"
           onChange={(e) => setNote(e.target.value)} data-testid="your-answer-note" />
       </div>
       <ErrorBox error={error} />
@@ -255,7 +250,7 @@ function AskCard({ av, musicians, extraIds, admin }: { av: Row<Availability>; mu
     <div className="card" data-testid={`avail-${av.id}`}>
       <div className="flex items-center justify-between gap-2">
         <b>{av.label}</b>
-        <span className="flex items-center gap-1.5">{closed && <span className="chip" data-testid="ask-closed">Closed</span>}</span>
+        <span className="flex items-center gap-2">{closed && <span className="chip" data-testid="ask-closed">Closed</span>}</span>
       </div>
       <div className="grid gap-1">
         {ids.map((id) => {
@@ -271,13 +266,13 @@ function AskCard({ av, musicians, extraIds, admin }: { av: Row<Availability>; mu
                   {r?.by === "admin" && <span className="s"> · set by admin</span>}
                   {r?.note && <span className="s"> · &ldquo;{r.note}&rdquo;</span>}
                 </span>
-                <span className="flex items-center gap-1.5">
+                <span className="flex items-center gap-2">
                   <span className={`chip ${PILL[st]}`} data-testid={`avail-state-${name}`}>{ASK_LABEL[st]}</span>
                   {admin && <button className="btn ghost sm" onClick={() => setSetFor(setFor === id ? null : id)} data-testid={`avail-set-${name}`}>Set</button>}
                 </span>
               </div>
               {admin && setFor === id && (
-                <div className="flex flex-wrap items-center gap-1.5" data-testid={`avail-setter-${name}`}>
+                <div className="flex flex-wrap items-center gap-2" data-testid={`avail-setter-${name}`}>
                   {(["yes", "no", "maybe"] as const).map((a) => (
                     <button key={a} className={`btn sm ${r?.answer === a ? "acc" : "ghost"}`} disabled={busy} data-testid={`mark-${name}-${a}`}
                       onClick={async () => { await mark(id, a); setSetFor(null); }}>{ASK_LABEL[a]}</button>
@@ -295,7 +290,7 @@ function AskCard({ av, musicians, extraIds, admin }: { av: Row<Availability>; mu
       {result && <Sent r={result} />}
       {admin && (
         <div className="flex flex-wrap items-center gap-2">
-          {!closed && waiting.length > 0 && groupUrl && <ChannelPicker value={channel} onChange={setChannel} name={`remind-channel-${av.id}`} testid="remind-channel" />}
+          {!closed && waiting.length > 0 && groupUrl && <ChannelPicker value={channel} onChange={setChannel} testid="remind-channel" />}
           {!closed && waiting.length > 0 && <button className="btn ghost sm" disabled={busy} onClick={() => remind()} data-testid="remind-all">Remind {waiting.length} waiting</button>}
           {closed
             ? <button className="btn ghost sm" disabled={busy} onClick={() => call("availability.reopen", { id: av.id })} data-testid="ask-reopen">Reopen</button>

@@ -193,7 +193,7 @@ test("the Acts tab shows the shortlist, all acts, a search, and hides an act tha
   expect(y).toBeGreaterThan(100);
   await page.getByTestId(/^act-row-/).last().getByTestId(/^act-link-/).click();
   await expect(page.getByTestId("act-page")).toBeVisible();
-  await page.getByTestId("crumb-1").click();
+  await page.getByTestId("breadcrumbs-1").click();
   await expect(page).toHaveURL(/\/booking\/acts\?show=all$/);
   await expect(page.getByTestId(/^act-row-/)).toHaveCount(rowsOpen);
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(y);
@@ -412,7 +412,7 @@ test("Pitch them: disabled with nothing to go on, then opens a new email to the 
 
   // a contact with an email turns it into the compose link
   await page.getByTestId("contact-add").click();
-  await page.getByTestId("contact-add-new").check();
+  await page.getByTestId("contact-add-new").click();
   await page.getByTestId("contact-form-name").fill("Tess Booker");
   await page.getByTestId("contact-form-emails").fill("tess@pitchable.example");
   await page.getByTestId("contact-add-submit").click();
@@ -452,7 +452,7 @@ test("an act's Email card: Search Gmail links a thread with the act's manager, t
 
   // their manager is a contact, so Search Gmail looks for mail from or to her
   await page.getByTestId("contact-add").click();
-  await page.getByTestId("contact-add-new").check();
+  await page.getByTestId("contact-add-new").click();
   await page.getByTestId("contact-form-name").fill("Mara Manager");
   await page.getByTestId("contact-form-emails").fill(addr);
   await page.getByTestId("contact-add-submit").click();
@@ -479,7 +479,7 @@ test("an act's Email card: Search Gmail links a thread with the act's manager, t
   await expect(page.getByTestId("thread-page")).toBeVisible();
   await expect(page.getByTestId("thread-subject")).toHaveText(subject);
   await expect(page.getByTestId("thread-messages")).toContainText("We have two openings in April.");
-  await page.getByTestId("crumb-2").click();
+  await page.getByTestId("breadcrumbs-2").click();
   await expect(page).toHaveURL(actUrl);
 });
 

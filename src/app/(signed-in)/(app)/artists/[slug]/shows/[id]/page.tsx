@@ -1,15 +1,15 @@
 "use client";
-import { BackLink } from "@/components/BackLink";
-import { useArtistRouter as useRouter } from "@/lib/artist";
-import { Dropdown } from "@/components/Shell";
+import Link, { useArtistRouter as useRouter, useHref } from "@/lib/artist";
 import { Suspense } from "react";
-import { useParams, useSearchParams } from "next/navigation";
-import { ErrorBox, useCommand } from "@/components/ui";
-import { Tabs, useNotFound } from "@/components/booking/common";
+import { useParams } from "next/navigation";
+import { ErrorBox, PageHeader, TabBar, useTabParam, useUndo } from "@/components/ui";
+import { useDraftParts, useJustCreated } from "@/components/drafts/RecordDraft";
+import { useNotFound } from "@/components/booking/common";
 import { useProfile } from "@/lib/auth";
 import { useDoc } from "@/lib/firestore-hooks";
 import { fmtLongYear, showName } from "@/lib/shows";
 import type { ShowRow } from "@/components/shows/common";
+import { AfterShowEntry, useAfterShow } from "@/components/shows/page/AfterShowEntry";
 import { StatusPill } from "@/components/shows/page/StatusPill";
 import { WhereWhenCard } from "@/components/shows/page/WhereWhenCard";
 import { WhosPlayingCard } from "@/components/shows/page/WhosPlayingCard";
@@ -29,11 +29,14 @@ import { QuickEntryCard } from "@/components/money/QuickEntryCard";
 import { ExpensesCard } from "@/components/shows/page/ExpensesCard";
 import { ProjectCard } from "@/components/shows/page/ProjectCard";
 import { NetCard } from "@/components/shows/page/NetCard";
+import { AdminOnlyNote } from "@/components/shows/page/kit";
+import { BookedBanner, useBookedCelebration } from "@/components/Celebrate";
 import { ShowFansBanner } from "@/components/fans/ShowFansBanner";
 import type { Show } from "@/schema";
 
-type Tab = "details" | "setlist" | "promotion" | "finances";
-const TABS: Tab[] = ["details", "setlist", "promotion", "finances"];
+type Tab = "details" | "setlist" | "promotion" | "money";
+const TABS: Tab[] = ["details", "setlist", "promotion", "money"];
+const TAB_LABEL: Record<Tab, string> = { details: "Show details", setlist: "Setlist", promotion: "Promotion", money: "Money" };
 
 export default function ShowPage() { return <Suspense><Page /></Suspense>; }
 
@@ -42,68 +45,90 @@ function Page() {
   const { doc: show, loading } = useDoc<Show>("shows", id);
   const nf = useNotFound(loading, show, "show");
   if (nf || !show) return nf;
-  return <ShowView show={show} />;
+  return show.draft ? <DraftShowView show={show} /> : <ShowView show={show} />;
 }
 
 /**
- * "[venue] · [date]" (a festival edition's show: "[edition] [date]") with the status pill; tabs Show Details / Setlist / Promotion / Money. The checklists are a 360px column on the right from lg up
+ * A show that is still a draft ("New show" made it at once): Where & when opens ready to fill in, then who's playing and sound.
+ * "Add show" (header, top right) makes it real: until then it is on no list, calendar, total or pitch, and has no Bandsintown
+ * item. It says what is missing. Nothing adds it by itself; Discard draft (⋯) deletes it, with Undo. Money, setlist and the
+ * checklists come once it is added.
+ */
+function DraftShowView({ show }: { show: ShowRow }) {
+  const fresh = useJustCreated();
+  const d = useDraftParts("shows", show as never);
+  const venue = show.venue?.name ?? show.editionName ?? show.place?.city;
+  return (
+    <div className="show-page" data-testid="show-page" data-show-id={show.id} data-draft="1">
+      <PageHeader title={venue ? `${venue} · ${fmtLongYear(show.date)}` : "New show"} label={venue ? `${venue} · ${fmtLongYear(show.date)}` : "New show"} status={d.badge}
+        parents={[{ label: "Shows", href: "/shows" }]} primary={<>{d.secondary}{d.primary}</>}
+        meta={d.note}
+        menu={{ label: "Draft actions", testid: "show-menu", listTestid: "show-menu-list", items: d.discardItem }} />
+      <ErrorBox error={d.error} />
+      <div className="show-cols">
+        <div className="show-main">
+          <WhereWhenCard show={show} admin focusFirst={fresh} />
+          <WhosPlayingCard show={show} admin />
+          <SoundCard show={show} admin />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The reference record page for the UI kit. PageHeader: the breadcrumbs (the path actually taken: Shows, Calendar, a tour...),
+ * "[venue] · [date]" (a festival edition's show: "[edition] [date]") with the status pill, and for admins the ⋯ menu.
+ * Tabs Show details / Setlist / Promotion / Money, kept in ?tab=; the tab is part of this page's crumb, so a song opened
+ * from the setlist reads Shows › the show › Setlist › the song. The checklists are a 360px column on the right from lg up
  * (on every tab, the setlist's too: they are the show's to-dos), and stack under the tab's cards, above Comments, below that.
- * Comments stay in the main column. Admins get a ⋮ menu top right with Archive show (Preview as band member is in the account menu). There is no page-level Edit:
+ * Comments stay in the main column. Archive show (in the ⋯ menu) happens straight away, with Undo in a toast. There is no page-level Edit:
  * values edit where they sit, and only real forms flip.
  */
 function ShowView({ show }: { show: ShowRow }) {
   const p = useProfile();
   const admin = p.role === "admin";
   const router = useRouter();
-  const sp = useSearchParams();
-  const tab: Tab = TABS.includes(sp.get("tab") as Tab) ? (sp.get("tab") as Tab) : "details";
-  const setTab = (t: Tab) => router.replace(`/shows/${show.id}${t === "details" ? "" : `?tab=${t}`}`);
-  const { call, error, busy } = useCommand();
+  const full = useHref();
+  const [tab, setTab] = useTabParam(TABS, "tab", { finances: "money" });
+  const undo = useUndo();
+  const after = useAfterShow(show);
+  // Just booked from a pitch (Booked it): confetti, stage lights, the headline below and an Undo toast; Undo goes back to the pitch.
+  useBookedCelebration(show.id, (pitchId) => router.replace(pitchId ? `/booking/pitches/${pitchId}` : "/shows"));
   const bit = bandsintownItemOf(show.checklists ?? []);
   useBandsintownAutoCheck(show.id, !!bit && !bit.item.done, admin);
+  const title = show.editionName ? `${show.editionName} ${fmtLongYear(show.date)}` : `${showName(show)} · ${fmtLongYear(show.date)}`;
   async function archive() {
-    if (!confirm(show.calendarEventId ? "Archive this show? Its event comes off the band calendar too." : "Archive this show?")) return;
-    if (await call("shows.remove", { id: show.id })) router.replace("/shows");
+    const done = show.calendarEventId ? `Archived ${showName(show)}, and took it off the band calendar` : `Archived ${showName(show)}`;
+    if (await undo.run("shows.remove", { id: show.id }, { done, key: `archive:${show.id}` })) router.replace("/shows");
   }
 
   return (
     <div className="show-page" data-testid="show-page" data-show-id={show.id}>
-      <header className="grid gap-1.5">
-        <BackLink mode="back" href="/shows" label="All shows" />
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="page-title" data-testid="page-title">{show.editionName ? `${show.editionName} ${fmtLongYear(show.date)}` : `${showName(show)} · ${fmtLongYear(show.date)}`}</h1>
-            <StatusPill show={show} admin={admin} />
-          </div>
-          {admin && (
-            <Dropdown label="Show actions" testid="show-menu" listTestid="show-menu-list" className="ib" trigger={
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden><circle cx="12" cy="5" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="12" cy="19" r="2" /></svg>
-            }>
-              <button type="button" role="menuitem" className="menu-item danger" disabled={busy} onClick={() => void archive()} data-testid="show-archive">Archive show</button>
-            </Dropdown>
-          )}
-        </div>
-        <ErrorBox error={error} />
-      </header>
+      <PageHeader title={title} status={<StatusPill show={show} admin={admin} />}
+        parents={[{ label: "Shows", href: "/shows" }]}
+        tab={tab === "details" ? undefined : { label: TAB_LABEL[tab], href: full(`/shows/${show.id}?tab=${tab}`) }}
+        menu={admin ? { label: "Show actions", testid: "show-menu", listTestid: "show-menu-list", items: (<>
+          {after.past && <Link href={`/shows/${show.id}/after`} role="menuitem" className="menu-item" data-testid="show-after">How&apos;d it go?</Link>}
+          <button type="button" role="menuitem" className="menu-item danger" disabled={undo.busy} onClick={() => void archive()} data-testid="show-archive">Archive show</button>
+        </>) } : undefined} />
+      <ErrorBox error={undo.error} />
+      <BookedBanner />
 
-      <Tabs<Tab> testid="show-tab" value={tab} onChange={setTab} options={[["details", "Show Details"], ["setlist", "Setlist"], ["promotion", "Promotion"], ["finances", "Money"]]} />
+      <TabBar<Tab> testid="show-tab" label="Show" value={tab} onChange={setTab} options={TABS.map((t) => [t, TAB_LABEL[t]])} />
 
-      <div className="show-cols">
+      <div className={`show-cols${tab === "details" ? " split" : ""}`}>
         <div className="show-main">
-            {tab === "details" && <>
-              <WhereWhenCard show={show} admin={admin} />
-              <WhosPlayingCard show={show} admin={admin} />
-              <SoundCard show={show} admin={admin} />
-              <StagePlotCard show={show} admin={admin} />
-              {admin && <CustomFieldsCard show={show} />}
-            </>}
+            {tab === "details" && admin && <AfterShowEntry show={show} />}
+            {tab === "details" && <WhereWhenCard show={show} admin={admin} />}
             {tab === "setlist" && <SetlistTab show={show} admin={admin} />}
             {tab === "promotion" && <>
               <PostersCard show={show} admin={admin} />
               <PromotionCard show={show} admin={admin} />
               {admin && <FanPageCard show={show} />}
             </>}
-            {tab === "finances" && <>
+            {tab === "money" && <>
+              {admin && <AdminOnlyNote />}
               {admin && <ProjectCard show={show} />}
               {admin && <MoneyInCard context={{ kind: "show", showId: show.id, projectId: show.projectId }} />}
               {admin && <QuickEntryCard show={show} />}
@@ -113,10 +138,19 @@ function ShowView({ show }: { show: ShowRow }) {
         </div>
 
         <aside className="show-side" aria-label="Checklists">
-          {tab === "finances" && admin && <div className="mb-3"><NetCard show={show} /></div>}
+          {tab === "money" && admin && <div className="mb-3"><NetCard show={show} /></div>}
           <ChecklistSidebar host={{ kind: "show", id: show.id, artistId: show.artistId, checklists: show.checklists }} admin={admin} />
           <SongTodosCard showId={show.id} artistId={show.artistId} admin={admin} />
         </aside>
+
+        {tab === "details" && (
+          <div className="show-rest">
+            <WhosPlayingCard show={show} admin={admin} />
+            <SoundCard show={show} admin={admin} />
+            <StagePlotCard show={show} admin={admin} />
+            {admin && <CustomFieldsCard show={show} />}
+          </div>
+        )}
 
         <div className="show-main show-after">
           <ShowFansBanner showId={show.id} />

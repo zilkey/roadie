@@ -1,5 +1,7 @@
 "use client";
-import { useCallback, useId, useMemo, useState, type ReactNode } from "react";
+import { usePageLabel } from "@/components/ui/Breadcrumbs";
+import { useCallback, useId, useMemo, useState, type ComponentProps, type ReactNode } from "react";
+import { PageHeader } from "@/components/ui/PageHeader";
 import { useArtist } from "@/lib/artist";
 import { FlagIcon } from "./common";
 import { PencilButton } from "@/components/InlineValue";
@@ -17,25 +19,41 @@ const GlobeIcon = ({ size }: { size?: number }) => <Svg size={size}><circle cx="
 const AlertIcon = ({ size }: { size?: number }) => <Svg size={size}><path d="M10.3 3.9L1.8 18a2 2 0 001.7 3h17a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z" /><path d="M12 9v4M12 17h.01" /></Svg>;
 const LockIcon = ({ size }: { size?: number }) => <Svg size={size}><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 018 0v3" /></Svg>;
 
-/** A detail page: back link, title (+ pill), meta line, a `more` menu at the top right, then a single column of cards. */
-export function DetailPage({ back, title, pill, meta, more, children, testid, wide, recordId }: {
-  back: ReactNode; title: ReactNode; pill?: ReactNode; meta?: ReactNode; more?: ReactNode; children: ReactNode; testid?: string;
+/**
+ * A record page: the kit's PageHeader (path-accurate breadcrumbs, the title with its StatusBadge, one primary action, the ⋯ menu,
+ * the meta line), then the page's content. On a wide screen the cards sit in two columns; the tab bar, group labels and anything
+ * that isn't a card span both. `parents` are the crumbs for a visit with no trail (a shared link); the way actually taken wins.
+ * Pages outside Booking still pass the older `back` / `pill` / `more`, which keep the older header until they move to the kit.
+ */
+export function DetailPage({ parents, back, title, label, status, pill, meta, primary, menu, more, tab, children, testid, wide, recordId }: {
+  parents?: { label: string; href: string }[]; back?: ReactNode; title: ReactNode; /** The page's name as plain text, when `title` isn't (the phone's top bar, the crumbs). */ label?: string;
+  status?: ReactNode; /** @deprecated older header only */ pill?: ReactNode; meta?: ReactNode; primary?: ReactNode; menu?: ComponentProps<typeof PageHeader>["menu"]; /** @deprecated older header only */ more?: ReactNode;
+  tab?: { label: string; href: string }; children: ReactNode; testid?: string;
   /** The record's id, as data-record-id (the place pages: the same page opens from the place's route and its pitch's). */
   recordId?: string;
   /** A page that lays cards side by side (a tour's Plan tab): up to 1240 px instead of one 860 px column. */
   wide?: boolean;
 }) {
+  usePageLabel(label ?? (typeof title === "string" ? title : undefined));
+  if (back === undefined) {
+    return (
+      <div className="d-page cols2" data-testid={testid} data-record-id={recordId}>
+        <PageHeader title={title} label={label} status={status} primary={primary} menu={menu} meta={meta} parents={parents} tab={tab} />
+        {children}
+      </div>
+    );
+  }
   return (
     <div className={wide ? "d-page wide" : "d-page"} data-testid={testid} data-record-id={recordId}>
       <header className="d-head">
         {back}
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="grid min-w-0 gap-1.5">
+          <div className="grid min-w-0 gap-2">
             <div className="flex flex-wrap items-center gap-3">
               <h1 className="page-title" data-testid="page-title">{title}</h1>
-              {pill}
+              {pill ?? status}
             </div>
-            {meta && <span className="text-[1rem] text-muted">{meta}</span>}
+            {meta && <span className="text-base text-muted">{meta}</span>}
           </div>
           {more}
         </div>
@@ -79,15 +97,15 @@ export function useSingleEdit<K extends string>() {
  * `warn` (editing only) shows a caution banner at the top. `headerExtra` sits beside the Edit link/tag. Autosave: Done just closes (after `onDone`).
  * `locked` (a shared card the person isn't approved to change: useCanEditShared) shows "Ask to edit" instead of the pencil.
  */
-export function DetailCard<K extends string = string>({ title, editLabel, icon, private: priv, editKey, edit, warn, onDone, testid, editTestid, doneTestid, headerExtra, children, editChildren, locked }: {
-  title: ReactNode; editLabel?: string; icon?: ReactNode; private?: boolean; editKey?: K; edit?: ReturnType<typeof useSingleEdit<K>>; warn?: ReactNode;
+export function DetailCard<K extends string = string>({ title, editLabel, icon, private: priv, wide, editKey, edit, warn, onDone, testid, editTestid, doneTestid, headerExtra, children, editChildren, locked }: {
+  title: ReactNode; editLabel?: string; icon?: ReactNode; private?: boolean; /** Spans both columns of the page (a table). */ wide?: boolean; editKey?: K; edit?: ReturnType<typeof useSingleEdit<K>>; warn?: ReactNode;
   onDone?(): void; testid?: string; editTestid?: string; doneTestid?: string; headerExtra?: ReactNode; children?: ReactNode; editChildren?: ReactNode; locked?: boolean;
 }) {
   const id = useId();
   const canEdit = editKey !== undefined && !!edit && !locked;
   const editing = canEdit && edit.is(editKey);
   return (
-    <section className={`d-card${priv ? "" : " shared"}${editing ? " editing" : ""}`} aria-labelledby={id} data-testid={testid}>
+    <section className={`d-card${priv ? "" : " shared"}${editing ? " editing" : ""}${wide ? " wide" : ""}`} aria-labelledby={id} data-testid={testid}>
       <div className="d-ch">
         <h2 id={id} className="d-ct">{icon}{title}</h2>
         <div className="flex items-center gap-2">

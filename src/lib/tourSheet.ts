@@ -4,7 +4,7 @@
  */
 import { addDays, fmtTime, showCity, showName, type ShowPlaceLike } from "./shows";
 import { fmtDuration } from "./duration";
-import { byPosition, dayLabel, driveText, tourDays, type EntryLike, type TourLike } from "./tours";
+import { byPosition, dayLabel, driveText, splitTourDays, tourDays, type EntryLike, type TourLike } from "./tours";
 
 /** What the sheet reads off a show. */
 export interface SheetShow extends ShowPlaceLike {
@@ -24,7 +24,7 @@ export interface SheetCell { text: string; sub?: string; link?: SheetLink }
 export interface SheetOption extends SheetCell { rank: number }
 
 export interface SheetRow {
-  date: string; label: string; n: number; of: number; town: string;
+  date: string; label: string; n: number | null; of: number | null; town: string;
   drive: SheetCell[]; show: SheetCell[];
   /** Admins: no show yet, the day's options instead. */
   open: boolean; options: SheetOption[];
@@ -45,7 +45,10 @@ const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
  */
 export function tourSheet(tour: TourLike, entries: readonly SheetEntry[], shows: ReadonlyMap<string, SheetShow>, pitches: ReadonlyMap<string, SheetPitch>, o: { band: boolean }): TourSheet {
   const live = entries.filter((e) => !e.deletedAt && !(o.band && (e.kind === "option" || e.visibility === "admins")));
-  const { days, bucket } = tourDays(tour, live);
+  const { days: all, bucket } = tourDays(tour, live);
+  // The same split as the Plan tab: the tour's own days first, numbered; days outside its dates last, unnumbered.
+  const split = splitTourDays(tour, all);
+  const days: { date: string; entries: typeof live; n: number | null; of: number | null }[] = [...split.own, ...split.outside.map((d) => ({ ...d, n: null, of: null }))];
   const stays = byPosition(live.filter((e) => e.kind === "stay" && e.date));
   let town = "";
   const rows = days.map((d, i): SheetRow => {
@@ -57,10 +60,13 @@ export function tourSheet(tour: TourLike, entries: readonly SheetEntry[], shows:
       return night >= 0 && night < (s.nights ?? 1) ? [{ s, night }] : [];
     });
     const lastDrive = drives[drives.length - 1];
-    town = townOf(lastDrive?.to) || dayShows.map((x) => x.s && showCity(x.s)).find(Boolean) || townOf(covering[0]?.s.address) || town;
-    const last = i === days.length - 1;
+    // A day's own town; a tour day with none keeps the day before's, but a day outside the tour's dates never borrows one.
+    const own = townOf(lastDrive?.to) || dayShows.map((x) => x.s && showCity(x.s)).find(Boolean) || townOf(covering[0]?.s.address) || "";
+    const outside = d.n === null;
+    const dayTownText = outside ? own : (town = own || town);
+    const last = i === split.own.length - 1;
     return {
-      date: d.date, label: dayLabel(d.date), n: i + 1, of: days.length, town,
+      date: d.date, label: dayLabel(d.date), n: d.n, of: d.of, town: dayTownText,
       drive: drives.map((e) => ({
         text: [townOf(e.from), townOf(e.to)].filter(Boolean).join(" → ") + (e.roundTrip ? " and back" : "") || "Drive",
         sub: [driveText(e.minutes, e.miles), e.leaveBy && `leave by ${fmtTime(e.leaveBy)}`].filter(Boolean).join(" · ") || undefined,
@@ -118,7 +124,7 @@ export function sheetCsv(sheet: TourSheet): string {
   const out = [SHEET_COLUMNS.join(",")];
   for (const r of sheet.rows) {
     const show = r.show.length ? r.show.map(line) : r.open ? ["Open", ...r.options.map(line)] : [];
-    const cells = [r.label, `${r.n} of ${r.of}`, r.town, r.drive.map(line), show, r.times, r.set, r.sound.map(line), r.contact.map(line),
+    const cells = [r.label, r.n ? `${r.n} of ${r.of}` : "Outside the tour dates", r.town, r.drive.map(line), show, r.times, r.set, r.sound.map(line), r.contact.map(line),
       r.noStay ? ["No stay"] : r.stay.map(line), r.notes.map(line)];
     out.push(cells.map((c) => field(Array.isArray(c) ? c.join("\n") : c)).join(","));
   }

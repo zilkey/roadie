@@ -15,6 +15,7 @@ const ix = JSON.parse(readFileSync("firestore.indexes.json", "utf8")) as { index
 const KNOWN_UNREAD: Record<string, string> = {
   "src/server/commands/booking.ts:venueIds": "venues.mergeInto, inside w.system(): no artistId filter",
   "src/server/commands/booking.ts:contactIds": "festivalNotes/promoterNotes/actNotes (artistId, contactIds CONTAINS): listed by hand",
+  "src/server/commands/drafts.ts:draft": "drafts sweep: draft == true and createdBy == uid, equality only",
   "src/server/commands/music.ts:rehearsalId": "equality only",
   "src/server/commands/projects.ts:projectId": "equality only",
   "src/server/commands/tours.ts:showId": "equality only",

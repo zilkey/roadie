@@ -1,11 +1,11 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
 import Link, { useZone } from "@/lib/artist";
-import { ErrorBox, PageTitle, useCommand } from "@/components/ui";
+import { EmptyState, ErrorBox, PageHeader, StatusBadge, TabBar, useCommand, useTabParam } from "@/components/ui";
 import { AdminOnly } from "@/components/Guard";
 import { runCommand } from "@/lib/commands";
 import { fmtInstant } from "@/lib/timezone";
-import { PostsTabs } from "@/components/posts/PostsTabs";
+import { PhotosTab } from "@/components/posts/PhotosTab";
 import type { MetaStatus } from "@/components/posts/MetaCard";
 import { postKind } from "@/lib/photos";
 
@@ -16,13 +16,22 @@ interface PostRow {
 }
 
 /** Posts is admins-only, like Booking: members are sent back to the Calendar. */
-export default function PostsPage() { return <AdminOnly><Posts /></AdminOnly>; }
+export default function PostsPage() { return <AdminOnly><Suspense fallback={null}><SocialMedia /></Suspense></AdminOnly>; }
+
+type Tab = "posts" | "photos";
+
+/** Social media: the Posts and Photos tabs (?tab=photos), each with its own header action. */
+function SocialMedia() {
+  const [tab, setTab] = useTabParam<Tab>(["posts", "photos"]);
+  const tabs = <TabBar<Tab> testid="posts-tab" label="Social media" value={tab} onChange={setTab} options={[["posts", "Posts"], ["photos", "Photos"]]} />;
+  return tab === "photos" ? <PhotosTab tabs={tabs} /> : <Posts tabs={tabs} />;
+}
 
 /**
  * Posts › Posts: the drafts (scheduled ones first, soonest first, then failed posts and any being posted) first, then what's been posted to Instagram; each opens
  * in the editor. Photos are picked on the Photos tab. Whether Instagram is connected is said here, since posting needs it.
  */
-function Posts() {
+function Posts({ tabs }: { tabs: ReactNode }) {
   const [status, setStatus] = useState<MetaStatus | null>(null);
   const [list, setList] = useState<{ drafts: PostRow[]; posts: PostRow[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -36,9 +45,9 @@ function Posts() {
   const connected = status?.connection;
 
   return (
-    <div className="grid gap-5">
-      <PageTitle title="Social Media" />
-      <PostsTabs at="posts" />
+    <div className="grid gap-6">
+      <PageHeader title="Social media" center />
+      {tabs}
       <ErrorBox error={error} />
       {status && (!connected ? (
         <p className="m-0" data-testid="posts-not-connected">Instagram isn&apos;t connected. <Link href="/admin/mcp" className="underline">Connect it in Settings › Integrations</Link>.</p>
@@ -47,33 +56,42 @@ function Posts() {
       ) : <p className="s m-0" data-testid="posts-account">Posting to @{connected.instagram.username}.</p>)}
       {!list ? (!error && <p className="s" data-testid="posts-loading">Loading…</p>) : (
         <>
-          <PostSection title="Drafts" testid="posts-drafts" rows={list.drafts}
-            empty={<>No drafts. Pick photos on the <Link href="/posts/photos" className="underline">Photos</Link> tab.</>} />
-          <PostSection title="Posted" testid="posts-list" rows={list.posts} empty="Nothing posted from Roadie yet." onTidied={load} />
+          {(() => {
+            const none = list.drafts.length === 0 && list.posts.length === 0; // nothing at all: one illustrated state under Drafts
+            return <>
+              <PostSection title="Drafts" testid="posts-drafts" rows={list.drafts} stage={none}
+                empty={none ? "No posts yet" : "No drafts"} emptyBody={<>Pick photos on the <Link href="/posts?tab=photos" className="underline">Photos</Link> tab to start one.</>} />
+              {!none && <PostSection title="Posted" testid="posts-list" rows={list.posts} empty="Nothing posted from Roadie yet" onTidied={load} />}
+            </>;
+          })()}
         </>
       )}
     </div>
   );
 }
 
-function PostSection({ title, testid, rows, empty, onTidied }: { title: string; testid: string; rows: PostRow[]; empty: React.ReactNode; onTidied?(): void }) {
+function PostSection({ title, testid, rows, empty, emptyBody, stage, onTidied }: { title: string; testid: string; rows: PostRow[]; empty: string; emptyBody?: React.ReactNode; /** Draw the illustrated state (nothing on the whole tab). */ stage?: boolean; onTidied?(): void }) {
   const tidy = useCommand();
   const zone = useZone();
   return (
     <section className="grid gap-2" aria-labelledby={`${testid}-title`} data-testid={testid}>
-      <h2 id={`${testid}-title`} className="font-display text-lg font-bold">{title}</h2>
-      {rows.length === 0 && <p className="s m-0" data-testid={`${testid}-none`}>{empty}</p>}
+      <h2 id={`${testid}-title`} className="font-display text-lg font-extrabold">{title}</h2>
+      {rows.length === 0 && <EmptyState compact={!stage} testid={`${testid}-none`} title={empty} body={emptyBody} />}
       <ErrorBox error={tidy.error} />
       <ul className="m-0 grid list-none gap-2 p-0">
         {rows.map((p) => (
-          <li key={p.id} className="flex items-start gap-3 rounded-lg border border-line bg-surface p-3" data-testid={`post-${p.id}`}>
-            {p.thumb ? <img src={p.thumb} alt="" className="h-14 w-14 shrink-0 rounded-md bg-soft object-cover" loading="lazy" />
-              : <span className="h-14 w-14 shrink-0 rounded-md bg-soft" />}
+          <li key={p.id} className="flex items-start gap-3 rounded-control border border-line bg-surface p-3" data-testid={`post-${p.id}`}>
+            {p.thumb ? <img src={p.thumb} alt="" className="h-14 w-14 shrink-0 rounded-control bg-soft object-cover" loading="lazy" />
+              : <span className="h-14 w-14 shrink-0 rounded-control bg-soft" />}
             <span className="grid min-w-0 flex-1 gap-0.5">
-              <Link href={`/posts/${p.id}`} className="truncate font-bold no-underline hover:underline" data-testid="post-title">{p.title ?? <i className="s">Untitled</i>}</Link>
+              <span className="flex min-w-0 flex-wrap items-center gap-2">
+                <Link href={`/posts/${p.id}`} className="truncate font-semibold no-underline hover:underline" data-testid="post-title">{p.title ?? <i className="s">Untitled</i>}</Link>
+                <StatusBadge status={p.status === "publishing" ? "scheduled" : p.status === "posted" ? "published" : p.status === "failed" ? "declined" : p.status}
+                  label={p.status === "posted" ? "Posted" : p.status === "failed" ? "Failed" : p.status === "publishing" ? "Posting" : undefined} testid="post-status" />
+              </span>
               <span className="s" data-testid="post-meta">
                 {postKind(p.count, p.videos)}
-                {p.status === "draft" && " · Draft"}
+
                 {p.status === "scheduled" && p.scheduledAt && <span data-testid="post-scheduled-for"> · Scheduled for {fmtInstant(p.scheduledAt, zone, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>}
                 {p.postedAt && ` · Posted ${fmtInstant(p.postedAt, zone)}`}
               </span>

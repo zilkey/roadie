@@ -268,12 +268,20 @@ function writable(doc: DocumentData): Record<string, unknown> {
   return o;
 }
 
+/** The writable fields without the TTL stamp a soft delete may have set (`expiresAt`): a restored record must not be purged. */
+function unexpired(doc: DocumentData): Record<string, unknown> {
+  const { expiresAt: _gone, ...rest } = writable(doc);
+  return rest;
+}
+
 /** One write unit's state, shared by the Writer and the artist-bound Writers it hands out (`forArtist`). */
 interface Unit {
   pending: ((tx: Transaction) => void)[];
   /** What this unit has written so far, by document path (null = deleted): its reads see its own writes. */
   overlay: Map<string, DocumentData | null>;
   seq: number;
+  /** Drafts ("path/id") being published in this unit: their next stamp leaves `draft` off. */
+  publishing: Set<string>;
   /** Shared records ("path/id") an approved editor is changing for the first time since someone else created them: stamped adoptedAt. */
   adopting: Set<string>;
   /** Set when an autosave update folded into an earlier history entry: the rest of this unit uses that entry's runId. */
@@ -294,7 +302,7 @@ export class Writer<C extends AnyCtx = Ctx> {
   private deriving = 0;
   constructor(private tx: Transaction, readonly ctx: C, unit?: Unit) {
     this.now = ctx.now ? Timestamp.fromDate(ctx.now) : Timestamp.now();
-    this.unit = unit ?? { pending: [], overlay: new Map(), seq: 0, adopting: new Set(), located: new Map() };
+    this.unit = unit ?? { pending: [], overlay: new Map(), seq: 0, adopting: new Set(), publishing: new Set(), located: new Map() };
   }
   get coalescedRunId() { return this.unit.coalescedRunId; }
   get runId() { return this.unit.coalescedRunId ?? this.ctx.runId; }
@@ -378,7 +386,7 @@ export class Writer<C extends AnyCtx = Ctx> {
    * reimplementing Firestore -- so they are returned to be narrowed by the caller, which is why this is off unless
    * asked for.
    */
-  async query(path: string, build?: (q: Query) => Query, opts: { includeDeleted?: boolean; pending?: boolean } = {}): Promise<Doc[]> {
+  async query(path: string, build?: (q: Query) => Query, opts: { includeDeleted?: boolean; pending?: boolean; includeDrafts?: boolean } = {}): Promise<Doc[]> {
     const at = await queryBase(this.read, this.unit.located, this.ctx, this.sys, path);
     if (!at) return [];
     path = at.lp;
@@ -396,7 +404,7 @@ export class Writer<C extends AnyCtx = Ctx> {
         if (v) out.set(id, { ...v, id } as Doc); else out.delete(id);
       }
     }
-    return [...out.values()].filter((d) => (opts.includeDeleted || !d.deletedAt) && visibleTo(this.ctx, path, d.id, d, this.sys));
+    return [...out.values()].filter((d) => (opts.includeDeleted || !d.deletedAt) && (opts.includeDrafts || !d.draft) && visibleTo(this.ctx, path, d.id, d, this.sys));
   }
 
   private stampNew(id: string, body: Record<string, unknown>): DocumentData {
@@ -408,7 +416,7 @@ export class Writer<C extends AnyCtx = Ctx> {
   private stampUpdate(path: string, prev: DocumentData, body: Record<string, unknown>, deletedAt: Timestamp | null): DocumentData {
     const adoptedAt = prev.adoptedAt ?? (this.adopting.has(`${path}/${prev.id}`) ? this.now : undefined);
     return {
-      ...body, ...(adoptedAt ? { adoptedAt } : {}), id: prev.id, schemaVersion: prev.schemaVersion ?? SCHEMA_VERSION, createdAt: prev.createdAt, createdBy: prev.createdBy,
+      ...body, ...(adoptedAt ? { adoptedAt } : {}), ...(prev.draft && !this.unit.publishing.has(`${path}/${prev.id}`) ? { draft: true } : {}), id: prev.id, schemaVersion: prev.schemaVersion ?? SCHEMA_VERSION, createdAt: prev.createdAt, createdBy: prev.createdBy,
       updatedAt: this.now, updatedBy: this.ctx.uid, via: this.ctx.via, runId: this.runId, deletedAt, rev: ((prev.rev as number | undefined) ?? 0) + 1,
     };
   }
@@ -616,7 +624,7 @@ export class Writer<C extends AnyCtx = Ctx> {
   }
 
   /** Create. For dedupe collections a matching live doc is merged into instead (merged: true). */
-  async create(path: string, input: Record<string, unknown>, opts: { id?: string; keep?: { createdAt: Timestamp; createdBy: string } } = {}): Promise<{ id: string; merged: boolean }> {
+  async create(path: string, input: Record<string, unknown>, opts: { id?: string; keep?: { createdAt: Timestamp; createdBy: string }; draft?: boolean } = {}): Promise<{ id: string; merged: boolean }> {
     path = splitPath(path).logical;
     const kind = kindOf(path);
     const d = def(kind);
@@ -625,14 +633,14 @@ export class Writer<C extends AnyCtx = Ctx> {
     const stamped = await this.stampArtist(path, id, input);
     if (kind === "users") await this.checkMemberships(id, null, stamped);
     const { data, computed } = prepare(kind, stamped);
-    if (d.dedupe && computed.matchKey) {
+    if (d.dedupe && computed.matchKey && !opts.draft) {
       const hits = await this.query(path, (q) => q.where("matchKey", "==", computed.matchKey).limit(5));
       if (hits[0]) return this.mergeInto(path, hits[0], data);
     }
     // An id-keyed create (showDeals, setlists, *Notes, mcpTokens…) never replaces a record; another artist's reads as not found.
     const there = opts.id ? await this.rawGet(path, id) : null;
     if (there) throw visibleTo(this.ctx, path, id, there, this.sys) ? new AppError("already_exists", `${path}/${id} already exists`, 409) : notFound(path, id);
-    const doc = clean(this.stampNew(id, { ...data, ...computed }));
+    const doc = clean(this.stampNew(id, { ...data, ...computed, ...(opts.draft ? { draft: true } : {}) }));
     // A copy of an older record (comments carried from a pitch to its show) keeps the original's creation time and creator.
     if (opts.keep) Object.assign(doc, opts.keep);
     await this.commit(path, id, doc, "create", diffDocs(null, doc));
@@ -714,7 +722,25 @@ export class Writer<C extends AnyCtx = Ctx> {
     return { id, changed: true };
   }
 
-  async softDelete(path: string, id: string) {
+  /**
+   * Finish a draft: it stops being one, and nothing else changes. A record that isn't a draft is left as it is. The caller checks the
+   * draft has what it needs and runs the side effects a real record has (drafts.publish does both).
+   */
+  async publish(path: string, id: string) {
+    path = splitPath(path).logical;
+    const existing = await this.get(path, id);
+    if (!existing || existing.deletedAt) throw new AppError("not_found", `${path}/${id} not found`, 404);
+    if (!existing.draft) return { id, changed: false };
+    await this.requireMayChange(path, existing);
+    this.unit.publishing.add(`${path}/${id}`);
+    const next = clean(this.stampUpdate(path, existing, writable(existing), null));
+    await this.commit(path, id, next, "update", diffDocs(existing, next));
+    await this.afterChange(path, existing, next);
+    return { id, changed: true };
+  }
+
+  /** `extra` is written with the delete (a TTL stamp, say) and goes into the same history entry; restoring clears `expiresAt`. */
+  async softDelete(path: string, id: string, extra: Record<string, unknown> = {}) {
     path = splitPath(path).logical;
     const kind = kindOf(path);
     if (def(kind).immutable || (def(kind).appendOnly && !def(kind).removable)) throw new AppError("immutable", `${kind} documents are never deleted`, 409);
@@ -722,7 +748,7 @@ export class Writer<C extends AnyCtx = Ctx> {
     if (!existing) throw new AppError("not_found", `${path}/${id} not found`, 404);
     if (existing.deletedAt) return { id, changed: false };
     await this.requireMayChange(path, existing);
-    const next = clean(this.stampUpdate(path, existing, writable(existing), this.now));
+    const next = clean(this.stampUpdate(path, existing, { ...writable(existing), ...extra }, this.now));
     await this.commit(path, id, next, "delete", diffDocs(existing, next));
     return { id, changed: true };
   }
@@ -733,7 +759,7 @@ export class Writer<C extends AnyCtx = Ctx> {
     if (!existing) throw new AppError("not_found", `${path}/${id} not found`, 404);
     if (!existing.deletedAt) return { id, changed: false };
     await this.requireMayChange(path, existing);
-    const next = clean(this.stampUpdate(path, existing, writable(existing), null));
+    const next = clean(this.stampUpdate(path, existing, unexpired(existing), null));
     await this.commit(path, id, next, "restore", diffDocs(existing, next));
     return { id, changed: true };
   }
@@ -762,7 +788,7 @@ export class Writer<C extends AnyCtx = Ctx> {
     if (op === "delete") {
       if (!existing.deletedAt) return { changed: false, as: "restore" };
       refuse();
-      const next = clean(this.stampUpdate(path, existing, writable(existing), null));
+      const next = clean(this.stampUpdate(path, existing, unexpired(existing), null));
       await this.commit(path, id, next, "restore", diffDocs(existing, next));
       await this.afterChange(path, existing, next);
       return { changed: true, as: "restore" };
@@ -783,7 +809,9 @@ export class Writer<C extends AnyCtx = Ctx> {
       if (v.before === null || v.before === undefined) delete merged[k]; else merged[k] = v.before;
     }
     const { data, computed: comp } = prepare(kind, merged);
-    const next = clean(this.stampUpdate(path, existing, { ...data, ...comp }, existing.deletedAt ?? null));
+    // Undo of drafts.publish: the record goes back to being the draft it was (stampUpdate keeps `draft` only for a draft).
+    const redraft = !existing.draft && (diff.draft as { before?: unknown } | undefined)?.before === true;
+    const next = clean({ ...this.stampUpdate(path, existing, { ...data, ...comp }, existing.deletedAt ?? null), ...(redraft ? { draft: true } : {}) });
     const changes = diffDocs(existing, next);
     if (!Object.keys(changes).length) return { changed: false, as: "update", ...(skipped.length ? { skipped } : {}) };
     refuse();
@@ -858,14 +886,14 @@ export const db = {
     const d = { ...s.data()!, id } as Doc;
     return visibleTo(ctx, lp, id, d) ? d : null;
   },
-  async list(ctx: AnyCtx, path: string, build?: (q: Query) => Query, opts: { includeDeleted?: boolean } = {}): Promise<Doc[]> {
+  async list(ctx: AnyCtx, path: string, build?: (q: Query) => Query, opts: { includeDeleted?: boolean; includeDrafts?: boolean } = {}): Promise<Doc[]> {
     await layout();
     const at = await queryBase(plainReader, new Map(), ctx, !!ctx.system, path);
     if (!at) return [];
     const base = scoped(ctx, at.lp, at.q);
     if (!base) return [];
     const s = await (build ? build(base) : base).get();
-    return s.docs.filter((d) => at.keep(d.ref)).map((d) => ({ ...d.data(), id: d.id }) as Doc).filter((d) => (opts.includeDeleted || !d.deletedAt) && visibleTo(ctx, at.lp, d.id, d));
+    return s.docs.filter((d) => at.keep(d.ref)).map((d) => ({ ...d.data(), id: d.id }) as Doc).filter((d) => (opts.includeDeleted || !d.deletedAt) && (opts.includeDrafts || !d.draft) && visibleTo(ctx, at.lp, d.id, d));
   },
   /**
    * Collection-group query (every collection with this name, at any depth). Rows carry their full stored `path`. Copies the other layout
@@ -877,7 +905,7 @@ export const db = {
     if (!base) return [];
     const s = await (build ? build(base) : base).get();
     return s.docs.filter((d) => inLayout(d.ref.path)).map((d) => ({ ...d.data(), id: d.id, path: d.ref.path }) as Doc & { path: string })
-      .filter((d) => !d.deletedAt && visibleTo(ctx, splitPath(d.path.split("/").slice(0, -1).join("/")).logical, d.id, d));
+      .filter((d) => !d.deletedAt && !d.draft && visibleTo(ctx, splitPath(d.path.split("/").slice(0, -1).join("/")).logical, d.id, d));
   },
   /** History entries of one record the ctx can see, newest first (a direct read of its subcollection). */
   async history(ctx: AnyCtx, path: string, id: string, limit = 50): Promise<Doc[]> {

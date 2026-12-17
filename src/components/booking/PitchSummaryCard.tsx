@@ -1,28 +1,29 @@
 "use client";
 import Link, { useArtist } from "@/lib/artist";
 import { useCollection } from "@/lib/firestore-hooks";
-import { Flagged, FlagIcon, PitchDates, StatusPill, type PitchRow } from "@/components/booking/common";
+import { Flagged, FlagIcon, PitchDates, PitchStatus, type PitchRow } from "@/components/booking/common";
 import { fmtDate, isActive, todayStr } from "@/lib/booking";
 import { ms, pastPitches, pitchLineParts, pitchOutcome, pitchWhen } from "@/lib/pitchSummary";
 import type { Edition, EmailThread, User } from "@/schema";
+import { date, dateRange } from "@/lib/format";
 
-const monDay = (t: unknown, zone: string) => (ms(t) ? new Date(ms(t)).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: zone }) : "");
+const monDay = (t: unknown, zone: string) => (ms(t) ? date(ms(t), { zone }) : "");
 const monYear = (t: number, zone: string) => new Date(t).toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: zone });
 
 const ACTIVE_BORDER = "color-mix(in srgb, var(--accent) 45%, var(--border))";
 
 function Head({ active, status, children }: { active: boolean; status?: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-center gap-2.5">
+    <div className="flex items-center gap-3">
       <span className="inline-flex" style={{ color: active ? "var(--pitched)" : "var(--muted)" }}><FlagIcon filled={active} /></span>
-      <b className="text-[1rem]">{children}</b>
-      {status && <StatusPill status={status} />}
+      <b className="text-base">{children}</b>
+      {status && <PitchStatus status={status} />}
     </div>
   );
 }
 
 /** The active pitch: configuration, date chips, and last contact / next step / who's handling it. */
-function ActiveRow({ p, label }: { p: PitchRow; label?: string }) {
+function ActiveRow({ p, label, runs }: { p: PitchRow; label?: string; /** A festival year's own dates ("Aug 14–15, 2027"), said when the pitch has no possible dates of its own. */ runs?: string }) {
   const { doc: artist, timeZone: zone } = useArtist();
   const users = useCollection<User>("users").rows ?? [];
   const config = artist?.configurations.find((c) => c.id === p.pitchedAs)?.name ?? "Not sure yet";
@@ -34,14 +35,14 @@ function ActiveRow({ p, label }: { p: PitchRow; label?: string }) {
   ].filter(Boolean).join(" · ");
   return (
     <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3" data-testid={`pitch-summary-${p.id}`}>
-      <div className="grid min-w-0 gap-1.5">
+      <div className="grid min-w-0 gap-2">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           {label && <b>{label}</b>}
-          {label && <StatusPill status={p.status} />}
-          <b className="text-[1rem]" data-testid="pitch-config">{config}</b>
-          <PitchDates dates={p.dates} today={todayStr(zone)} testid="pitch-dates-summary" empty="No dates yet" />
+          {label && <PitchStatus status={p.status} />}
+          <b className="text-base" data-testid="pitch-config">{config}</b>
+          <PitchDates dates={p.dates} today={todayStr(zone)} testid="pitch-dates-summary" empty={runs ? `The festival runs ${runs}` : "No dates yet"} />
         </div>
-        {line && <span className="d-muted text-[0.875rem]" data-testid="pitch-summary-line">{line}</span>}
+        {line && <span className="d-muted text-sm" data-testid="pitch-summary-line">{line}</span>}
       </div>
       <Link href={`/booking/pitches/${p.id}`} className="btn acc" data-testid={label ? `view-pitch-${p.id}` : "view-pitch"}>View pitch</Link>
     </div>
@@ -70,7 +71,7 @@ function PastLine({ past, threads = [] }: { past: PitchRow[]; threads?: ThreadSu
   return (
     <>
       <div className="d-sep" />
-      <p className="d-muted m-0 text-[0.875rem]" data-testid="past-pitches">
+      <p className="d-muted m-0 text-sm" data-testid="past-pitches">
         {parts.past && <>
           Pitched before: {name(first)}{when(first)} · {pitchOutcome(first)} · <Link href={`/booking/pitches/${first.id}`} className="underline" data-testid={`pitch-link-${first.id}`}>see it</Link>
           {more.length > 0 && <> and {more.length} more: {more.map((p, i) => (
@@ -127,7 +128,7 @@ export function FestivalPitchCard({ editions, mine, upcoming, threads }: { editi
     return (
       <section className="d-card" style={{ borderColor: ACTIVE_BORDER }} aria-label="Pitch" data-testid="festival-pitch" data-active="1">
         <Head active status={actives.length === 1 ? actives[0].status : undefined}>On the Pitch List</Head>
-        {actives.map((p) => <ActiveRow key={p.id} p={p} label={actives.length > 1 ? label(p) : undefined} />)}
+        {actives.map((p) => { const e = editions.find((x) => x.id === p.target.id); return <ActiveRow key={p.id} p={p} label={actives.length > 1 ? label(p) : undefined} runs={e?.startDate ? dateRange(e.startDate, e.endDate) : undefined} />; })}
         <PastLine past={past} />
       </section>
     );

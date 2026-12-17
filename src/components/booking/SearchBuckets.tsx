@@ -1,7 +1,7 @@
 "use client";
 import Link from "@/lib/artist";
 import { useMemo } from "react";
-import { ErrorBox } from "@/components/ui";
+import { EmptyState, ErrorBox, TableLoading } from "@/components/ui";
 import { useBooking } from "@/components/booking/common";
 import { BookingTable, type Seg } from "@/components/booking/BookingIndex";
 import { listRows } from "@/components/booking/listRows";
@@ -36,7 +36,7 @@ export function SearchBuckets({ q, ours, onFlag, onLeave }: { q: string; ours: S
   const acts = useActsData();
   const choices = useActChoices(acts.takes);
   const actRows = useMemo(() => acts.acts.filter((a) => actHit(a, q)).sort((x, y) => x.name.localeCompare(y.name)), [acts.acts, q]);
-  if (b.loading) return <span className="s">Loading…</span>;
+  if (b.loading) return <TableLoading />;
   const shownActs = actRows; // the rows show as soon as the acts load; Seen at and Next show fill in when acts.find answers
   const total = buckets.reduce((n, k) => n + k.rows.length, 0) + shownActs.length;
   const before = buckets.filter((k) => k.seg !== "contacts"), after = buckets.filter((k) => k.seg === "contacts");
@@ -44,15 +44,15 @@ export function SearchBuckets({ q, ours, onFlag, onLeave }: { q: string; ours: S
     // No card around a bucket (Jeff, 2026-11-12: no box inside a box): the heading sits on the page, the table is the only container.
     <section key={k.seg} className="grid min-w-0 gap-2" data-testid={`bucket-${k.seg}`}>
       <header className="flex flex-wrap items-center gap-2">
-        <h2 className="text-base font-bold">{k.title}</h2>
+        <h2 className="text-base font-extrabold">{k.title}</h2>
         <span className="chip a" data-testid={`bucket-count-${k.seg}`}>{k.rows.length}</span>
         <Link href={k.seg === "contacts" ? "/contacts" : `/booking/${k.seg}`} onClick={onLeave} className="s ml-auto" data-testid={`bucket-all-${k.seg}`}>{k.all}</Link>
       </header>
-      <div className="book-tw"><BookingTable seg={k.seg} rows={k.rows} onFlag={onFlag} q={q} compact /></div>
+      <BookingTable seg={k.seg} rows={k.rows} onFlag={onFlag} q={q} compact />
     </section>
   );
-  if (!total && acts.loading) return <span className="s">Loading…</span>;
-  if (!total) return <div className="empty" data-testid="no-results"><span>Nothing matches.</span></div>;
+  if (!total && acts.loading) return <TableLoading />;
+  if (!total) return <EmptyState compact testid="no-results" title="Nothing matches." />;
   return (
     <div className="grid min-w-0 gap-4" data-testid="search-buckets">
       <p className="s" data-testid="search-summary">{total} {total === 1 ? "result" : "results"} for &ldquo;{q.trim()}&rdquo; · flag anything to add it to the Pitch List</p>
@@ -60,7 +60,7 @@ export function SearchBuckets({ q, ours, onFlag, onLeave }: { q: string; ours: S
       {shownActs.length > 0 && (
         <section className="grid min-w-0 gap-2" data-testid="bucket-acts">
           <header className="flex flex-wrap items-center gap-2">
-            <h2 className="text-base font-bold">Acts</h2>
+            <h2 className="text-base font-extrabold">Acts</h2>
             <span className="chip a" data-testid="bucket-count-acts">{shownActs.length}</span>
             <Link href={`/booking/acts?show=all&find=${encodeURIComponent(q.trim())}`} onClick={onLeave} className="s ml-auto" data-testid="bucket-all-acts">All acts</Link>
           </header>

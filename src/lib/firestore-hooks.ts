@@ -15,13 +15,15 @@ type Where = [field: string, op: WhereFilterOp, value: unknown];
  * Live read-only listener. Soft-deleted docs are hidden. Sort client-side (avoids composite indexes). Client writes are denied by rules: use runCommand.
  * `group` reads every collection with that name (a collection-group query, needs an index in firestore.indexes.json when combined with `order`);
  * `order` and `limit` are applied by the server; `includeDeleted` skips the soft-delete filter (history entries are never deleted).
+ * Drafts (records someone started with New and has not finished: `draft: true`) are left out of every list unless `includeDrafts`;
+ * only their own page (useDoc) and the lists that show them under a Draft badge ask for them.
  * `fromCache` is true while `rows` are the SDK's local answer, not yet the server's: a new query (a bigger `limit`, say) can first get
  * only the docs an earlier listener left in the cache, then the server's full answer. Pass `waitForServer` to rely on it: it also
  * fires when the server confirms the cache's answer unchanged (an empty one, say), which the SDK otherwise doesn't report.
  * Tenancy (src/lib/client-scope.ts): an artist kind is asked for only in the open artist (`artistId ==`), a users list only for its
  * people (`artistIds array-contains`); with no artist open they aren't asked for and `rows` is empty.
  */
-export function useCollection<T = Record<string, unknown>>(path: string, opts: { where?: Where[]; skip?: boolean; group?: boolean; order?: [field: string, dir: "asc" | "desc"]; limit?: number; includeDeleted?: boolean; waitForServer?: boolean } = {}) {
+export function useCollection<T = Record<string, unknown>>(path: string, opts: { where?: Where[]; skip?: boolean; group?: boolean; order?: [field: string, dir: "asc" | "desc"]; limit?: number; includeDeleted?: boolean; includeDrafts?: boolean; waitForServer?: boolean } = {}) {
   const { state } = useAuth();
   const artistId = useMaybeArtist()?.artistId;
   const scoped = scopeQuery(path, opts, artistId);
@@ -41,7 +43,7 @@ export function useCollection<T = Record<string, unknown>>(path: string, opts: {
       query(opts.group ? collectionGroup(clientDb(), scoped.path) : collection(clientDb(), scoped.path), ...cs),
       { includeMetadataChanges: !!opts.waitForServer },
       // A collection group also finds the copies the other layout still holds (tenancy phase 10, before the old ones are deleted).
-      (s) => { setRows(s.docs.filter((d) => !opts.group || inLayout(d.ref.path)).map((d) => ({ ...(d.data() as T), id: d.id }))); setFromCache(s.metadata.fromCache); setError(null); },
+      (s) => { setRows(s.docs.filter((d) => (!opts.group || inLayout(d.ref.path)) && (opts.includeDrafts || !d.data().draft)).map((d) => ({ ...(d.data() as T), id: d.id }))); setFromCache(s.metadata.fromCache); setError(null); },
       (e) => setError(e.message),
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -99,7 +101,7 @@ export function useDocs<T = Record<string, unknown>>(path: string, ids: readonly
       const n = i;
       offs.push(onSnapshot(
         query(collection(clientDb(), scoped.path), ...scoped.where.map(([f, o, v]) => where(f, o as WhereFilterOp, v)), where(documentId(), "in", all.slice(i, i + 30))),
-        (s) => { setByChunk((m) => ({ ...m, [n]: s.docs.filter((d) => !d.data().deletedAt).map((d) => ({ ...(d.data() as T), id: d.id })) })); setError(null); },
+        (s) => { setByChunk((m) => ({ ...m, [n]: s.docs.filter((d) => !d.data().deletedAt && !d.data().draft).map((d) => ({ ...(d.data() as T), id: d.id })) })); setError(null); },
         (e) => setError(e.message),
       ));
     }

@@ -1,3 +1,4 @@
+import { backCrumb } from "./crumbs";
 import { test, expect, type Page } from "@playwright/test";
 import { DRIVE, A } from "./env";
 import { SEED, fmtLong } from "./dates";
@@ -12,10 +13,17 @@ const idFromUrl = (page: Page, seg: string) => page.url().split(`/${seg}/`)[1].s
 
 test.beforeEach(async ({ request }) => { await request.post(`${DRIVE}/__reset`); }); // fake Drive state outlives runs
 
-async function newSong(page: Page, title: string) {
+/** New song: the Songs tab's New creates a draft and opens its page; the title is typed there and "Add song" finishes it. */
+async function startSong(page: Page, title: string) {
   await page.getByTestId("tab-songs").click();
   await page.getByTestId("add-song-btn").click();
-  await page.getByTestId("song-title").fill(title);
+  await expect(page.getByTestId("draft-badge")).toBeVisible();
+  await page.getByTestId("field-title-input").fill(title);
+  await page.getByTestId("field-title-input").press("Enter");
+}
+async function addSong(page: Page) {
+  await page.getByTestId("save-song").click();
+  await expect(page.getByTestId("draft-badge")).toHaveCount(0);
 }
 
 // Songs still being written live on the last tab, Writing. Their audio uploads go to the Songwriting folder, not Demos.
@@ -29,8 +37,10 @@ test("Writing tab: add a song in the Writing phase and upload audio to the Songw
   await expect(page.getByTestId("songs-list")).not.toContainText("Glass Coast");
 
   await page.getByTestId("add-song-btn").click();
-  await page.getByTestId("song-title").fill("Porch Light");
-  await page.getByTestId("save-song").click();
+  await expect(page.getByTestId("draft-badge")).toBeVisible();
+  await page.getByTestId("field-title-input").fill("Porch Light");
+  await page.getByTestId("field-title-input").press("Enter");
+  await addSong(page);
   await expect(page.getByTestId("song-page")).toBeVisible();
   await expect(page.getByTestId("song-status")).toHaveText("Writing");
   await page.getByTestId("song-upload-actions").click();
@@ -45,7 +55,7 @@ test("Writing tab: add a song in the Writing phase and upload audio to the Songw
   await expect(page.getByTestId("files-chart")).toContainText("Porch Light words.docx");
 
   // back lands on the Writing tab, and the song isn't counted as Unlinked
-  await page.getByTestId("back").click();
+  await backCrumb(page).click();
   await expect(page.getByTestId("songs-list")).toContainText("Porch Light");
   await expect(page.getByTestId("songs-seg-writing")).toHaveAttribute("aria-selected", "true");
   await page.getByTestId("songs-seg-unlinked").click();
@@ -56,11 +66,14 @@ test("a song moving from Writing into Learning is celebrated", async ({ page }) 
   await signInAs(page, "rudy");
   await page.getByTestId("tab-songs").click();
   await page.getByTestId("songs-seg-writing").click();
+  await expect(page.getByTestId("songs-seg-writing")).toHaveAttribute("aria-selected", "true"); // New song takes the segment it is made in
   await page.getByTestId("add-song-btn").click();
-  await page.getByTestId("song-title").fill("Night Shift");
-  await page.getByTestId("save-song").click();
+  await expect(page.getByTestId("draft-badge")).toBeVisible();
+  await page.getByTestId("field-title-input").fill("Night Shift");
+  await page.getByTestId("field-title-input").press("Enter");
+  await addSong(page);
   await expect(page.getByTestId("song-status")).toHaveText("Writing");
-  await expect(page.getByTestId("celebration")).toHaveCount(0);
+  await expect(page.getByTestId("toast-text").filter({ hasText: "Out of the writing room!" })).toHaveCount(0);
 
   // the status is a pill by the title; it changes from More, which lists the four statuses (no Ideas) with the current one ticked
   await page.getByTestId("song-actions").click();
@@ -68,14 +81,21 @@ test("a song moving from Writing into Learning is celebrated", async ({ page }) 
   await expect(page.getByTestId("song-menu-status-writing")).toHaveAttribute("aria-checked", "true");
   await page.getByTestId("song-menu-status-learning").click();
   await expect(page.getByTestId("song-status")).toHaveText("Learning");
-  await expect(page.getByTestId("celebration-title")).toHaveText("Out of the writing room!");
-  await expect(page.getByTestId("celebration-text")).toHaveText("Night Shift is now Learning");
+  await expect(page.getByTestId("toast-text").filter({ hasText: "Out of the writing room!" })).toHaveText("Out of the writing room! Night Shift is now Learning");
 });
 
 test("add a song and attach files picked from a Drive search", async ({ page }) => {
   await signInAs(page, "rudy");
-  await newSong(page, "Last Train");
-  // typing the title searches Drive: audio, video, Docs, Word and PDF, with a loading line while it looks
+  await startSong(page, "Last Train");
+  await page.getByTestId("field-key").click();
+  await page.getByTestId("field-key-input").fill("E");
+  await page.getByTestId("field-key-input").press("Enter");
+  await page.getByTestId("field-length").click();
+  await page.getByTestId("field-length-input").fill("4:17");
+  await page.getByTestId("field-length-input").press("Enter");
+  await addSong(page);
+  await page.getByTestId("add-from-drive").click(); // the song exists first; files are attached from its page
+  // the title searches Drive: audio, video, Docs, Word and PDF, with a loading line while it looks
   await expect(page.getByTestId("hit-Last Train to Lyons demo.m4a")).toBeVisible();
   await expect(page.getByTestId("drive-searching")).toHaveCount(0);
   await expect(page.getByTestId("hit-Last Train to Lyons chart G.pdf").getByTestId("icon-pdf")).toBeVisible();
@@ -96,12 +116,7 @@ test("add a song and attach files picked from a Drive search", async ({ page }) 
 
   // pick several at once; kind and key are guessed
   for (const n of ["demo.m4a", "chart E.docx", "chart G.pdf", "lyrics"]) await page.getByTestId(`hit-Last Train to Lyons ${n}`).getByTestId("hit-check").check();
-  // a new song's chart takes a key; the one guessed from the name is filled in
-  await expect(page.getByTestId("hit-Last Train to Lyons chart G.pdf").getByTestId("hit-key")).toHaveValue("G");
-  await page.getByTestId("song-key").fill("E");
-  await page.getByTestId("song-length").fill("4:17");
-  await page.getByTestId("save-song").click();
-
+  await page.getByTestId("attach-files").click();
   await expect(page.getByTestId("song-page")).toBeVisible();
   await expect(page.getByTestId("page-title")).toHaveText("Last Train");
   // a PDF is a chart too, with its key guessed from the name
@@ -134,7 +149,8 @@ test("add a song and attach files picked from a Drive search", async ({ page }) 
   await expect(hit.getByTestId("hit-key")).toHaveCount(0);
   await page.getByTestId("add-from-drive").click();
   // it shows up in the list with its key and length in their own columns
-  await page.getByTestId("back").click();
+  await backCrumb(page).click();
+  await page.getByTestId("songs-seg-learning").click(); // a new song starts at Learning
   await page.getByTestId("songs-filter").fill("last train");
   // exactly this song's row: the seed has a "Last Train to Lyons" too
   const row = page.getByTestId("songs-list").locator("tbody tr").filter({ has: page.getByRole("link", { name: "Last Train", exact: true }) });
@@ -168,6 +184,7 @@ test("add a song and attach files picked from a Drive search", async ({ page }) 
 test("build a setlist template, then seed a show's setlist from it against the set length", async ({ page }) => {
   await signInAs(page, "rudy");
   await page.goto(A("/setlists"));
+  await page.getByTestId("new-setlist-open").click();
   await page.getByTestId("new-setlist-name").fill("E2E set");
   await page.getByTestId("new-setlist").click();
   await expect(page.getByTestId("setlist-page")).toBeVisible();
@@ -204,7 +221,8 @@ test("build a setlist template, then seed a show's setlist from it against the s
   await expect(page.getByTestId("item-2").getByTestId("item-alt")).toHaveCount(0); // a break has no alternates
 
   // Alt pins an alternate under Glass Coast; it adds no time
-  await page.getByTestId("item-0").getByTestId("item-alt").click();
+  await page.getByTestId("item-0").getByTestId("item-actions").click();
+  await page.getByTestId("item-alt").click();
   await expect(page.getByTestId("alt-dialog")).toBeVisible();
   await page.getByTestId("alt-search").fill("weather");
   await page.getByTestId("alt-dialog").getByTestId("song-search-option").filter({ hasText: "Weathervane" }).click();
@@ -287,7 +305,7 @@ test("a member opens a song and sees its files, with no edit controls", async ({
   await page.goto(A("/setlists"));
   await expect(page.getByTestId("new-setlist")).toHaveCount(0);
   await expect(page.getByTestId("setlists-list")).toBeVisible();
-  await page.goto(A("/rehearsals"));
+  await page.goto(A("/rehearsals?tab=past"));
   await expect(page.getByTestId("log-rehearsal")).toHaveCount(0);
   // the table shows who was there as initials (seeded Oct 18: Nora, Rudy, Hugo, Felix; title = full name)
   const who = page.getByTestId("rehearsals-list").locator("tr", { hasText: "Rudy's basement" }).getByTestId("rehearsal-who");
@@ -301,22 +319,31 @@ test("a member opens a song and sees its files, with no edit controls", async ({
 
 test("create a rehearsal, add songs from the search, attach the recording from Drive", async ({ page }) => {
   await signInAs(page, "rudy");
-  await page.goto(A("/rehearsals/new"));
+  await page.goto(A("/rehearsals")); // New makes a draft rehearsal and opens its page, the When & where card open
+  await page.getByTestId("log-rehearsal").click();
+  await expect(page.getByTestId("draft-badge")).toBeVisible();
   await page.getByTestId("reh-date").fill("2026-10-20");
+  await page.getByTestId("reh-date").blur();
   await page.getByTestId("reh-location-input").fill("2363 Alder");
-  await page.getByTestId("reh-location-suggestion").first().click();
-  for (const n of ["Rudy", "Hugo"]) await page.getByTestId(`reh-who-${n}`).click();
-  await page.getByTestId("song-search").fill("low li");
+  await page.getByTestId("reh-location-saved").or(page.getByTestId("reh-location-suggestion")).first().click(); // a place used before comes first, one row per place
+  await page.getByTestId("reh-when-done").click();
+  for (const n of ["Rudy", "Hugo"]) await page.getByTestId("reh-member-row").filter({ hasText: n }).getByTestId("reh-member-coming").check();
+  await page.getByTestId("reh-song-search").fill("low li");
   await page.getByTestId("song-search-option").filter({ hasText: "Low Light" }).click();
-  await page.getByTestId("reh-note-Low Light").fill("Ending is loose");
-  await page.getByTestId("song-search").fill("Sundial");
-  await page.getByTestId("song-search").press("Enter");
-  await expect(page.getByTestId("reh-song-Sundial")).toBeVisible();
+  await page.getByTestId("reh-song-row-Low Light").getByTestId("reh-song-note").click();
+  await page.getByTestId("reh-song-note-input").fill("Ending is loose");
+  await page.getByTestId("reh-song-note-input").blur();
+  await expect(page.getByTestId("reh-song-row-Low Light").getByTestId("reh-song-note-saved")).toBeVisible();
+  await page.getByTestId("reh-song-search").fill("Sundial");
+  await page.getByTestId("reh-song-search").press("Enter");
+  await expect(page.getByTestId("reh-song-row-Sundial")).toBeVisible();
+  await page.getByTestId("reh-add-recording").click();
   await page.getByTestId("drive-q").fill("Rehearsal video");
   await page.getByTestId("drive-search").click();
   await page.getByTestId("hit-Rehearsal video Ruby Hill ending.mp4").getByTestId("hit-check").check();
   await expect(page.getByTestId("hit-Rehearsal video Ruby Hill ending.mp4").getByTestId("hit-kind")).toHaveValue("rehearsal");
-  await page.getByTestId("reh-save").click();
+  await page.getByTestId("reh-attach").click();
+  await page.getByTestId("reh-save").click(); // Add rehearsal
 
   await expect(page).toHaveURL(/\/rehearsals\/[^/]+$/);
   await expect(page.getByTestId("rehearsal-songs")).toContainText("Low Light");
@@ -335,14 +362,14 @@ test("create a rehearsal, add songs from the search, attach the recording from D
   await expect(page.getByTestId("rehearsal-songs")).toContainText("Try a ritard");
   await page.getByTestId("reh-song-row-Low Light").getByTestId("reh-song-open").click();
   await expect(page.getByTestId("song-page")).toBeVisible();
-  await expect(page.getByTestId("back")).toHaveText(/^← Rehearsal · \w+, Oct 20$/);
+  await expect(backCrumb(page)).toHaveText(/^Rehearsal · \w+, Oct 20$/);
   // Upload ▾ Rehearsal take puts a take of this song in the rehearsal's Drive folder and on both the song and the rehearsal
   await page.getByTestId("song-upload-actions").click();
   await expect(page.getByTestId("song-upload-menu").getByRole("menuitem", { name: /Rehearsal take · \w+, Oct 20/ })).toBeVisible();
   await page.keyboard.press("Escape");
   await page.getByTestId("song-upload-take-input").setInputFiles({ name: "New Recording 4.m4a", mimeType: "audio/mp4", buffer: Buffer.from("not really audio") });
   await expect(page.getByTestId("song-upload-done")).toContainText("2026-10-20 Rehearsal");
-  await page.getByTestId("back").click();
+  await backCrumb(page).click();
   await expect(page.getByTestId("rehearsal-page")).toBeVisible();
   await expect(page.getByTestId("rehearsal-files")).toContainText("Low Light - 2026-10-20 Rehearsal.m4a");
 
@@ -402,29 +429,37 @@ test("create a rehearsal, add songs from the search, attach the recording from D
   await expect(page.getByTestId("files-rehearsal")).toContainText("Low Light - 2026-10-20 Rehearsal.m4a");
 });
 
-test("a new song is a draft; an existing song autosaves with Undo", async ({ page }) => {
+test("a new song is a draft until Add song: hidden from the list, discardable; an existing song autosaves with Undo", async ({ page }) => {
   await signInAs(page, "rudy");
-  await newSong(page, "Draft Song");
-  await page.getByTestId("song-key").fill("A");
-  await expect(page.getByTestId("draft-status")).toHaveText("Draft saved");
-  await page.reload();
-  await expect(page.getByTestId("song-title")).toHaveValue("Draft Song");
-  await expect(page.getByTestId("song-key")).toHaveValue("A");
-  await expect(page.getByTestId("draft-restored")).toBeVisible();
+  await startSong(page, "Draft Song");
+  await expect(page.getByTestId("draft-badge")).toBeVisible();
+  await page.getByTestId("field-key").click();
+  await page.getByTestId("field-key-input").fill("A");
+  await page.getByTestId("field-key-input").press("Enter");
+  await expect(page.getByTestId("save-status")).toHaveText(/^Saved/);
+  await page.reload(); // the draft is a real record: it is still here, still a draft
+  await expect(page.getByTestId("page-title")).toHaveText("Draft Song");
+  await expect(page.getByTestId("field-key")).toHaveText("A");
+  await expect(page.getByTestId("draft-badge")).toBeVisible();
+  // not in the Songs list for the band; admins see it under Drafts
+  await page.goto(A("/songs?seg=learning"));
+  await expect(page.getByTestId("songs-list")).not.toContainText("Draft Song");
+  await page.getByTestId("songs-drafts-toggle").click();
+  await expect(page.getByTestId("songs-drafts")).toContainText("Draft Song");
+  await page.getByTestId("songs-drafts").getByTestId("draft-link").first().click();
+  await expect(page.getByTestId("draft-badge")).toBeVisible();
   await page.getByTestId("save-song").click();
-  await expect(page.getByTestId("song-page")).toBeVisible();
-  await page.goto(A("/songs/new"));
-  await expect(page.getByTestId("song-title")).toHaveValue(""); // creating cleared the draft
-
+  await expect(page.getByTestId("draft-badge")).toHaveCount(0);
+  await page.goto(A("/songs?seg=learning")); // a new song starts at Learning
+  await expect(page.getByTestId("songs-list")).toContainText("Draft Song");
   await page.goBack();
-  await expect(page.getByTestId("song-save")).toHaveCount(0);
   await page.getByTestId("field-key").click();
   await page.getByTestId("field-key-input").fill("C#m");
   await page.getByTestId("field-key-input").press("Enter");
   await page.getByTestId("field-length").click();
   await page.getByTestId("field-length-input").fill("3:30");
   await page.getByTestId("field-length-input").press("Enter");
-  await expect(page.getByTestId("save-status")).toHaveText("Saved");
+  await expect(page.getByTestId("save-status")).toHaveText(/^Saved/);
   await page.reload();
   await expect(page.getByTestId("page-title")).toHaveText("Draft Song");
   await expect(page.getByTestId("field-key")).toHaveText("C#m");
@@ -432,15 +467,25 @@ test("a new song is a draft; an existing song autosaves with Undo", async ({ pag
   await page.getByTestId("field-length").click();
   await page.getByTestId("field-length-input").fill("4:00");
   await page.getByTestId("field-length-input").press("Enter");
-  await expect(page.getByTestId("save-status")).toHaveText("Saved");
-  await page.getByTestId("undo-button").last().click(); // saves by the same person within 2 minutes fold into one history entry
-  await expect(page.getByTestId("field-length")).not.toHaveText("4:00");
+  await expect(page.getByTestId("save-status")).toHaveText(/^Saved/);
+  await expect(page.getByTestId("toast")).toHaveCount(0); // an autosave is the quiet Saved, not a toast
+  await page.reload();
+  await expect(page.getByTestId("field-length")).toHaveText("4:00");
+  // "Saved · Undo": the inline Undo next to the quiet Saved puts the old value back
+  await page.getByTestId("field-length").click();
+  await page.getByTestId("field-length-input").fill("5:00");
+  await page.getByTestId("field-length-input").press("Enter");
+  await expect(page.getByTestId("save-status")).toHaveText("Saved · Undo");
+  await expect(page.getByTestId("toast")).toHaveCount(0);
+  await page.getByTestId("save-undo").click();
+  await expect(page.getByTestId("save-status")).toHaveText("Undone");
+  await expect(page.getByTestId("field-length")).not.toHaveText("5:00"); // saves within 2 minutes fold into one history entry, so Undo goes back to before them
 });
 
 test("a song's links: paste Spotify, YouTube and web links as references, demos or recordings, play them on the page, remove one", async ({ page }) => {
   await signInAs(page, "rudy");
-  await newSong(page, "Linkwork");
-  await page.getByTestId("save-song").click();
+  await startSong(page, "Linkwork");
+  await addSong(page);
   await expect(page.getByTestId("song-page")).toBeVisible();
   const files = page.getByTestId("song-files");
   await expect(files.getByTestId("no-files")).toBeVisible();

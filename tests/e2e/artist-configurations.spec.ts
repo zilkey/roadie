@@ -97,7 +97,7 @@ test("Lineups: add a configuration (needs a name, billed-as falls back), edit au
   const edit = page.getByTestId("edit-config");
   await expect(edit).toBeVisible();
   await edit.getByTestId("edit-config-billing").fill("Nora Quill Sextet");
-  await expect(page.getByTestId("save-status").first()).toHaveText("Saved");
+  await expect(page.getByTestId("save-status").first()).toHaveText(/^Saved/);
   await edit.getByTestId("edit-config-done").click();
   await expect(edit).toHaveCount(0);
   await expect(row).toContainText("Nora Quill Sextet");
@@ -135,7 +135,7 @@ test("Links on General Settings: add a link, edit it, delete it", async ({ page 
   if (await card.getByTestId("link-tiktok").count()) {
     await card.getByTestId("link-tiktok-delete").click();
     await expect(card.getByTestId("link-tiktok")).toHaveCount(0);
-    await expect(page.getByTestId("save-status").first()).toHaveText("Saved");
+    await expect(page.getByTestId("save-status").first()).toHaveText(/^Saved/);
     await page.reload();
     await expect(card.getByTestId("link-spotify")).toBeVisible();
   }
@@ -147,13 +147,13 @@ test("Links on General Settings: add a link, edit it, delete it", async ({ page 
   await expect(card.getByTestId("link-add-kind").locator("option[value=tiktok]")).toHaveCount(0);
   await card.getByTestId("link-tiktok-url").fill("https://www.tiktok.com/@nora");
   await card.getByTestId("link-tiktok-url").blur();
-  await expect(page.getByTestId("save-status").first()).toHaveText("Saved");
+  await expect(page.getByTestId("save-status").first()).toHaveText(/^Saved/);
   await page.reload();
   await expect(card.getByTestId("link-tiktok-url")).toHaveValue("https://www.tiktok.com/@nora");
 
   await card.getByTestId("link-tiktok-delete").click();
   await expect(card.getByTestId("link-tiktok")).toHaveCount(0);
-  await expect(page.getByTestId("save-status").first()).toHaveText("Saved");
+  await expect(page.getByTestId("save-status").first()).toHaveText(/^Saved/);
   await page.reload();
   await expect(card.getByTestId("link-spotify")).toBeVisible();
   await expect(card.getByTestId("link-tiktok")).toHaveCount(0);
@@ -167,20 +167,20 @@ test("Genres on General Settings: added in lowercase, no duplicates, autosaved, 
   if (await card.getByTestId("genre-indie folk").count()) { // a failed earlier attempt left it
     await card.getByTestId("genre-remove-indie folk").click();
     await expect(card.getByTestId("genres-empty")).toBeVisible();
-    await expect(page.getByTestId("save-status").first()).toHaveText("Saved");
+    await expect(page.getByTestId("save-status").first()).toHaveText(/^Saved/);
     await page.reload();
   }
   await card.getByTestId("genre-add-input").fill("  Indie   Folk ");
   await card.getByTestId("genre-add-save").click();
   await card.getByTestId("genre-add-input").fill("indie folk");
   await card.getByTestId("genre-add-input").press("Enter");
-  await expect(card.getByTestId("genres-list").locator(".chip")).toHaveText(["indie folk×"]);
-  await expect(page.getByTestId("save-status").first()).toHaveText("Saved");
+  await expect(card.getByTestId("genres-list").locator(".chip")).toHaveText(["indie folk"]);
+  await expect(page.getByTestId("save-status").first()).toHaveText(/^Saved/);
   await page.reload();
   await expect(card.getByTestId("genre-indie folk")).toBeVisible();
   await card.getByTestId("genre-remove-indie folk").click();
   await expect(card.getByTestId("genres-empty")).toBeVisible();
-  await expect(page.getByTestId("save-status").first()).toHaveText("Saved");
+  await expect(page.getByTestId("save-status").first()).toHaveText(/^Saved/);
   await page.reload();
   await expect(card.getByTestId("genres-empty")).toBeVisible();
 });
@@ -193,13 +193,13 @@ test("Time zone on General Settings: Denver for the seeded band, a change is aut
   try {
     await expect(zone).toHaveValue("America/Denver");
     await zone.selectOption("America/Chicago");
-    await expect(page.getByTestId("save-status").first()).toHaveText("Saved");
+    await expect(page.getByTestId("save-status").first()).toHaveText(/^Saved/);
     await page.reload();
     await expect(zone).toHaveValue("America/Chicago");
   } finally {
     // Other specs in this shard read the band's clock as Denver.
     await zone.selectOption("America/Denver");
-    await expect(page.getByTestId("save-status").first()).toHaveText("Saved");
+    await expect(page.getByTestId("save-status").first()).toHaveText(/^Saved/);
   }
   await page.reload();
   await expect(zone).toHaveValue("America/Denver");
@@ -233,7 +233,7 @@ test("Lineups: a remove made while the last edit is still saving survives a relo
 
   // Reopened: the draft sends the edit again (it lands once) and the removal after it, with no conflict against our own save.
   await expect(page.getByTestId("config-trio")).toBeVisible();
-  await expect(page.getByTestId("save-status").first()).toHaveText("Saved", { timeout: 30_000 });
+  await expect(page.getByTestId("save-status").first()).toHaveText(/^Saved/, { timeout: 30_000 });
   await expect(row).toHaveCount(0);
   await page.unrouteAll({ behavior: "ignoreErrors" });
   await page.reload();

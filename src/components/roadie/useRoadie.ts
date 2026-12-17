@@ -1,4 +1,5 @@
 "use client";
+import { startFreshTrail } from "@/lib/trail";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { collection, doc, onSnapshot, orderBy, query, type Timestamp } from "firebase/firestore";
@@ -129,7 +130,7 @@ export function useRoadie(onNavigated?: () => void) {
     } else if (e.type === "text") { acc.reply += e.delta; setPending((p) => p && { ...p, reply: p.reply + e.delta, status: undefined }); }
     else if (e.type === "status") setPending((p) => p && { ...p, status: e.label || undefined });
     else if (e.type === "action") add({ kind: "action", label: e.label });
-    else if (e.type === "readback") add({ kind: "readback", label: e.label, runId: e.runId });
+    else if (e.type === "readback") add({ kind: "readback", label: e.label, runId: e.runId, ...(e.route ? { route: e.route } : {}), ...(e.params ? { params: e.params } : {}) });
     else if (e.type === "confirm") add({ kind: "confirm", label: e.summary, pendingId: e.pendingId, command: e.command, status: "pending", ...(e.fields ? { fields: e.fields } : {}), ...(e.voice ? { voice: true } : {}) });
     else if (e.type === "reply") add({ kind: "reply", label: e.label });
     else if (e.type === "link") add({ kind: "link", label: e.label, route: e.route, params: e.params });
@@ -140,7 +141,7 @@ export function useRoadie(onNavigated?: () => void) {
       // A hash on the page you are already on (/shows#played) fires no router transition: set it so the page's hashchange listener runs.
       const [target, hash] = r.href.split("#");
       if (hash && target === window.location.pathname) window.location.hash = hash;
-      else router.push(r.href);
+      else { startFreshTrail(); router.push(r.href); }
       onNavigated?.();
     } else if (e.type === "done") {
       setThreadId(e.threadId);
@@ -278,6 +279,7 @@ export function useRoadie(onNavigated?: () => void) {
   const open = useCallback((a: AssistantAction) => {
     const r = resolveRoute(a.route, a.params, slug);
     if (!r) return;
+    startFreshTrail();
     router.push(r.href);
     onNavigated?.();
   }, [router, onNavigated, slug]);

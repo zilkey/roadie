@@ -1,6 +1,6 @@
 "use client";
 import { AdminOnly } from "@/components/Guard";
-import { PageTitle } from "@/components/ui";
+import { PageHeader } from "@/components/ui";
 import { CustomFieldsEditor } from "@/components/CustomFieldsEditor";
 import { useArtist } from "@/lib/artist";
 
@@ -11,8 +11,8 @@ function Fields() {
   const artist = useArtist().doc;
   if (!artist) return null;
   return (
-    <div className="grid gap-5">
-      <PageTitle title="Custom fields" sub="Extra facts to keep on every show or song. Define them here, fill them in on the show or song." />
+    <div className="grid gap-6">
+      <PageHeader title="Custom fields" meta="Extra facts to keep on every show or song. Define them here, fill them in on the show or song." />
       <CustomFieldsEditor artist={artist} kind="show" />
       <CustomFieldsEditor artist={artist} kind="song" />
     </div>

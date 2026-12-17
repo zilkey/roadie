@@ -7,12 +7,13 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useArtist } from "@/lib/artist";
 import { useCollection, type Row } from "@/lib/firestore-hooks";
-import { ErrorBox, useCommand } from "@/components/ui";
+import { ErrorBox, useCommand, TextInput } from "@/components/ui";
 import { kindOf } from "@/lib/shows";
 import type { Contact, Venue, VenueNote } from "@/schema";
 import { dayOfContactOf, fmtPhone, privateOf, roleFirst } from "@/lib/venues";
 import type { ShowRow } from "../common";
 import { UnfinishedPlaceholder } from "./kit";
+import { Icon } from "@/components/ui/icons";
 
 /** A typed phone number as E.164 for a contact, or null when it can't be one. */
 function toE164(p: string): string | null {
@@ -21,11 +22,19 @@ function toE164(p: string): string | null {
   if (d.length === 11 && d[0] === "1") return `+${d}`;
   return null;
 }
+/** Tap to call and write: round icon links for the contact's phone and email (whichever there is). */
+function ReachIcons({ phone, email, name }: { phone?: string; email?: string; name: string }) {
+  if (!phone && !email) return null;
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1" data-testid="where-dayof-reach">
+      {phone && <a href={`tel:${phone.replace(/[^\d+]/g, "")}`} className="icon-btn" aria-label={`Call ${name}`} title={`Call ${phone}`} data-testid="where-dayof-call"><Icon name="phone" size={18} /></a>}
+      {email && <a href={`mailto:${email}`} className="icon-btn" aria-label={`Email ${name}`} title={`Email ${email}`} data-testid="where-dayof-email"><Icon name="mail" size={18} /></a>}
+    </span>
+  );
+}
 const firstName = (n: string) => n.trim().split(/\s+/)[0] ?? n;
 const PenIcon = () => (
-  <svg className="pen" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-    <path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" />
-  </svg>
+  <Icon name="edit" size={16} className="pen" />
 );
 
 /** "c:<contactId>" a venue contact, "keep" the typed-in person already on the show, "other" someone new, "none" clear it. */
@@ -109,19 +118,22 @@ export function DayOfContact({ show, admin }: { show: ShowRow; admin: boolean })
     : `Use ${firstName(pickedPerson?.name ?? dc?.name ?? "")}`;
   const unchanged = pick === current && pick !== "other";
 
-  const shown = dc ? <>{dc.name}{dc.phone ? <> · {dc.phone}</> : null}</> : null;
+  const dcContact = dc?.contactId ? (contacts.rows ?? []).find((c) => c.id === dc.contactId) : undefined;
+  const dcPhone = dc?.phone ?? dcContact?.phones[0];
+  const dcEmail = dcContact?.emails[0];
+  const shown = dc ? <>{dc.name}{dc.phone ? <> · <span className="whitespace-nowrap">{dc.phone}</span></> : null}</> : null;
 
   if (!admin) {
     return dc ? (
-      <div className="grid gap-0.5" data-testid="where-dayof-row"><span className="lbl">Day-of contact</span>
-        <span data-testid="where-dayof">{dc.name}{dc.phone ? <> · <a href={`tel:${dc.phone.replace(/[^\d+]/g, "")}`}>{dc.phone}</a></> : null}</span></div>
+      <div className="grid grid-cols-[7.5rem_minmax(0,1fr)] items-center gap-x-3" data-testid="where-dayof-row"><span className="lbl">Day-of contact</span>
+        <span className="flex min-w-0 flex-wrap items-center gap-2"><span data-testid="where-dayof">{dc.name}{dc.phone ? <> · <a href={`tel:${dc.phone.replace(/[^\d+]/g, "")}`}>{dc.phone}</a></> : null}</span><ReachIcons phone={dc.phone} name={dc.name} /></span></div>
     ) : (
       <UnfinishedPlaceholder row testid="where-no-contact" lead="No day-of contact.">Who do we call when we get there?</UnfinishedPlaceholder>
     );
   }
 
   const option = (value: Pick, body: React.ReactNode, testid: string, pill?: string) => (
-    <label key={value} className="flex cursor-pointer items-center gap-3 rounded-[10px] px-3.5" style={{ minHeight: 48, background: pick === value ? "var(--divider)" : undefined }}>
+    <label key={value} className="flex cursor-pointer items-center gap-3 rounded-control px-4" style={{ minHeight: 48, background: pick === value ? "var(--divider)" : undefined }}>
       <input type="radio" name={`${dialogId}-dayof`} value={value} checked={pick === value} onChange={() => setPick(value)} data-testid={testid} style={{ width: 18, height: 18, accentColor: "var(--accent)", margin: 0 }} />
       {body}
       {pill && <span className="chip a" style={{ marginLeft: "auto" }}>{pill}</span>}
@@ -131,11 +143,11 @@ export function DayOfContact({ show, admin }: { show: ShowRow; admin: boolean })
     <span className="grid gap-px"><b>{c.name}</b>
       {(c.phones[0] || c.emails[0]) && <span className="s">{[c.phones[0] ? fmtPhone(c.phones[0]) : "", c.emails[0] ?? ""].filter(Boolean).join(" · ")}</span>}</span>
   ), `dayof-opt-${c.id}`, vn.dayOfContactIds.includes(c.id) ? "Day-of" : vn.bookingContactIds.includes(c.id) ? "Booking" : undefined);
-  const grp = (text: string) => <span className="lbl" style={{ padding: "10px 14px 4px" }}>{text}</span>;
+  const grp = (text: string) => <span className="lbl" style={{ padding: "12px 16px 4px" }}>{text}</span>;
 
   const popover = open && (
     <div id={dialogId} role="dialog" aria-label="Day-of contact" data-testid="dayof-menu" className="card"
-      style={{ position: "absolute", top: "calc(100% + 8px)", left: 0, zIndex: 30, width: "min(520px, calc(100vw - 32px))", padding: 14, gap: 4, boxShadow: "0 12px 32px rgba(40,30,10,.16)" }}>
+      style={{ position: "absolute", top: "calc(100% + 8px)", left: 0, zIndex: 30, width: "min(520px, calc(100vw - 32px))", padding: 16, gap: 4, boxShadow: "0 12px 32px rgba(40,30,10,.16)" }}>
       <div role="radiogroup" aria-label="Day-of contact" className="grid gap-1">
         {dayOfPeople.length > 0 && <>{grp(`Day-of contacts at ${venueName}`)}{dayOfPeople.map(personRow)}</>}
         {others.length > 0 && <>{grp(`${dayOfPeople.length ? "Other " : ""}${venueName} contacts`)}{others.map(personRow)}</>}
@@ -143,19 +155,19 @@ export function DayOfContact({ show, admin }: { show: ShowRow; admin: boolean })
         {people.length > 0 && <span aria-hidden style={{ height: 6 }} />}
         {option("other", <b>Someone else…</b>, "dayof-opt-other")}
         {pick === "other" && (
-          <div className="grid gap-2.5 sm:grid-cols-2" style={{ padding: "6px 14px 10px" }}>
-            <label className="grid gap-1.5"><span className="lbl">Name</span>
-              <input className="input" autoFocus value={name} onChange={(e) => setName(e.target.value)} data-testid="dayof-other-name" /></label>
-            <label className="grid gap-1.5"><span className="lbl">Phone</span>
-              <input className="input" type="tel" placeholder="(303) 555-0142" value={phone} onChange={(e) => setPhone(e.target.value)} data-testid="dayof-other-phone" /></label>
-            {atVenue && <span className="s sm:col-span-2">They&rsquo;re added to {venueName}&rsquo;s contacts as a day-of contact.</span>}
+          <div className="grid gap-3 tablet:grid-cols-2" style={{ padding: "8px 16px 12px" }}>
+            <label className="grid gap-2"><span className="lbl">Name</span>
+              <TextInput autoFocus value={name} onChange={(e) => setName(e.target.value)} data-testid="dayof-other-name" /></label>
+            <label className="grid gap-2"><span className="lbl">Phone</span>
+              <TextInput type="tel" placeholder="(303) 555-0142" value={phone} onChange={(e) => setPhone(e.target.value)} data-testid="dayof-other-phone" /></label>
+            {atVenue && <span className="s tablet:col-span-2">They&rsquo;re added to {venueName}&rsquo;s contacts as a day-of contact.</span>}
           </div>
         )}
         {option("none", <span className="s">None</span>, "dayof-opt-none")}
       </div>
-      <div style={{ padding: "0 14px" }}><ErrorBox error={localError ?? error} /></div>
-      <div className="flex justify-end gap-2.5" style={{ padding: "10px 14px 4px" }}>
-        <button type="button" className="btn outline" onClick={close} data-testid="dayof-cancel">Cancel</button>
+      <div style={{ padding: "0 16px" }}><ErrorBox error={localError ?? error} /></div>
+      <div className="flex justify-end gap-3" style={{ padding: "12px 16px 4px" }}>
+        <button type="button" className="btn ghost" onClick={close} data-testid="dayof-cancel">Cancel</button>
         <button type="button" className="btn acc" disabled={busy || unchanged} onClick={() => void save()} data-testid="dayof-save">{saveLabel}</button>
       </div>
     </div>
@@ -164,11 +176,14 @@ export function DayOfContact({ show, admin }: { show: ShowRow; admin: boolean })
   return (
     <div className="relative" ref={root}>
       {dc ? (
-        <div className="grid gap-0.5" data-testid="where-dayof-row"><span className="lbl">Day-of contact</span>
-          <button ref={trigger} type="button" className="val self-start" aria-label={`Change the day-of contact, currently ${dc.name}`}
-            aria-expanded={open} aria-haspopup="dialog" aria-controls={open ? dialogId : undefined} onClick={toggle} data-testid="where-dayof">
-            <span className="min-w-0">{shown}</span><PenIcon />
-          </button>
+        <div className="grid grid-cols-[7.5rem_minmax(0,1fr)] items-center gap-x-3" data-testid="where-dayof-row"><span className="lbl">Day-of contact</span>
+          <span className="flex min-w-0 flex-wrap items-center gap-2">
+            <button ref={trigger} type="button" className="val self-start" style={{ maxWidth: "calc(100% - 20px)" }} aria-label={`Change the day-of contact, currently ${dc.name}`}
+              aria-expanded={open} aria-haspopup="dialog" aria-controls={open ? dialogId : undefined} onClick={toggle} data-testid="where-dayof">
+              <span className="min-w-0">{shown}</span><PenIcon />
+            </button>
+            <ReachIcons phone={dcPhone} email={dcEmail} name={dc.name} />
+          </span>
         </div>
       ) : (
         <UnfinishedPlaceholder row testid="where-no-contact" lead="No day-of contact."

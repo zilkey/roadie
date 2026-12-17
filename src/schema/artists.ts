@@ -159,6 +159,8 @@ export const MAX_LOGO_CHARS = 280_000;
 /** The look of the public fan page. Missing = follow the phone's light/dark setting and Roadie's blue. */
 export const FanPageStyle = z.strictObject({
   theme: z.enum(["auto", "light", "dark"]).optional(),
+  /** The page's design: "classic" (the name in big letters) or "stage" (a dark band with swaying coloured lights and a tape-label name, like the Welcome screens). Missing = classic. */
+  look: z.enum(["classic", "stage"]).optional(),
   /** "#rrggbb": buttons, the eyebrow and the dot. */
   accent: z.string().regex(/^#[0-9a-fA-F]{6}$/, "Use a color like #5561e8").optional(),
 });

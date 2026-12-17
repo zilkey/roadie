@@ -1,9 +1,10 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { ErrorBox, useCommand } from "@/components/ui";
+import { ConfirmDialog, ErrorBox, useCommand, NativeSelect, TextArea, TextInput } from "@/components/ui";
 import { runCommand } from "@/lib/commands";
 import { parseSignupPaste } from "@/lib/signupForm";
 import { SITE_MESSAGES_SEEN } from "@/components/SiteMessagesBanner";
+import { date } from "@/lib/format";
 
 /** What site.forms returns (src/server/commands/sites.ts). */
 const SPAM_WHY: Record<string, string> = {
@@ -16,7 +17,7 @@ interface Forms {
   kit: { account: string; forms: { id: number; name: string }[]; formId: number | null; webhooks: boolean; webhookError: string | null; lastDeliveryAt: string | null; refusing: boolean } | null;
 }
 
-const when = (iso: string) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+const when = (iso: string) => date(iso, { time: true });
 const signupText = (f: Forms) =>
   f.signup === "kit" ? (f.kit?.formId ? "Signups go on your email list in Kit right away. Kit emails each one a link to confirm."
     : "Signups are saved in Roadie, but none go to Kit until you choose a Kit form below.")
@@ -62,8 +63,11 @@ export function SiteForms({ onDraftChange }: { onDraftChange: () => void }) {
     if (r) { setNote(r.state === "sent" ? `Emailed to ${r.to}.` : null); await load(); }
   }
 
-  async function remove(input: { ids: string[] } | { spam: true }, ask: string) {
-    if (!confirm(ask)) return;
+  // Deleting messages is for good (nothing to Undo), so it asks first.
+  const [asking, setAsking] = useState<null | { input: { ids: string[] } | { spam: true }; ask: string }>(null);
+  const remove = (input: { ids: string[] } | { spam: true }, ask: string) => setAsking({ input, ask });
+  async function doRemove(input: { ids: string[] } | { spam: true }) {
+    setAsking(null);
     setNote(null);
     const r = await cmd.call<{ deleted: number }>("site.forms.delete", input);
     if (r) { setNote(r.deleted === 1 ? "Deleted 1 message." : `Deleted ${r.deleted} messages.`); await load(); }
@@ -93,11 +97,10 @@ export function SiteForms({ onDraftChange }: { onDraftChange: () => void }) {
   if (!forms) return null;
   return (
     <section className="card grid gap-4" data-testid="site-forms">
-      <h2 className="font-semibold">Forms</h2>
-
+      
       <div className="grid gap-1">
         <label className="grid gap-1 text-sm">Email contact messages to
-          <input className="input" type="email" value={to} placeholder={forms.sendsFrom ?? "you@example.com"} data-testid="site-contact-email"
+          <TextInput type="email" value={to} placeholder={forms.sendsFrom ?? "you@example.com"} data-testid="site-contact-email"
             onChange={(e) => setTo(e.target.value)} onBlur={() => void saveTo()} onKeyDown={(e) => { if (e.key === "Enter") void saveTo(); }} />
         </label>
         <p className="s">
@@ -113,11 +116,11 @@ export function SiteForms({ onDraftChange }: { onDraftChange: () => void }) {
           <div className="grid gap-2" data-testid="site-kit">
             <span>Connected to Kit: <b>{forms.kit.account}</b></span>
             <label className="grid gap-1">Kit form new signups go through (it sends the confirmation email)
-              <select className="select" value={forms.kit.formId ?? ""} disabled={cmd.busy} data-testid="site-kit-form"
+              <NativeSelect value={forms.kit.formId ?? ""} disabled={cmd.busy} data-testid="site-kit-form"
                 onChange={(e) => { if (e.target.value) void kit("site.kit.setForm", { formId: Number(e.target.value) }, "Saved."); }}>
                 {forms.kit.formId === null && <option value="">Choose a form</option>}
                 {forms.kit.forms.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
-              </select>
+              </NativeSelect>
             </label>
             {forms.kit.formId === null && (
               <div className="err" role="alert" data-testid="site-kit-noform">
@@ -133,26 +136,28 @@ export function SiteForms({ onDraftChange }: { onDraftChange: () => void }) {
                 : <span className="s" data-testid="site-kit-webhooks">{forms.kit.lastDeliveryAt
                   ? `Updates from Kit are working: the last one came ${when(forms.kit.lastDeliveryAt)}. Confirmations, unsubscribes, bounces and complaints show on your Email list.`
                   : "Updates from Kit are set up; none has come yet. Confirmations, unsubscribes, bounces and complaints will show on your Email list."}</span>}
-            <div><button type="button" className="btn text" data-testid="site-kit-disconnect" disabled={cmd.busy} onClick={() => void kit("site.kit.disconnect", {}, "Kit disconnected.")}>Disconnect Kit</button></div>
+            <div><button type="button" className="btn quiet" data-testid="site-kit-disconnect" disabled={cmd.busy} onClick={() => void kit("site.kit.disconnect", {}, "Kit disconnected.")}>Disconnect Kit</button></div>
           </div>
         ) : (
           <>
             <label className="grid gap-1">Kit API key (Kit: Settings › Developer › v4 keys)
-              <input className="input" type="password" autoComplete="off" value={apiKey} data-testid="site-kit-key" onChange={(e) => setApiKey(e.target.value)} />
+              <TextInput type="password" autoComplete="off" value={apiKey} data-testid="site-kit-key" onChange={(e) => setApiKey(e.target.value)} />
             </label>
             <div><button type="button" className="btn ghost" data-testid="site-kit-connect" disabled={cmd.busy || !apiKey.trim()} onClick={() => void kit("site.kit.connect", { apiKey: apiKey.trim() }, "Kit connected.")}>Connect Kit</button></div>
           </>
         )}
         {!forms.kit && <><label className="grid gap-1">Or another provider&apos;s form code
-          <textarea className="input" rows={3} value={paste} data-testid="site-signup-paste" onChange={(e) => setPaste(e.target.value)} />
+          <TextArea rows={3} value={paste} data-testid="site-signup-paste" onChange={(e) => setPaste(e.target.value)} />
         </label>
         {pasteErr && <div className="err" role="alert">{pasteErr}</div>}
         <div className="flex flex-wrap gap-2">
           <button type="button" className="btn ghost" data-testid="site-signup-connect" disabled={cmd.busy || !paste.trim()} onClick={connect}>Connect</button>
-          {forms.signup === "provider" && <button type="button" className="btn text" data-testid="site-signup-disconnect" disabled={cmd.busy} onClick={() => void saveConfig((c) => { delete c.signupForm; }, "Disconnected. Publish to change the site.")}>Disconnect</button>}
+          {forms.signup === "provider" && <button type="button" className="btn quiet" data-testid="site-signup-disconnect" disabled={cmd.busy} onClick={() => void saveConfig((c) => { delete c.signupForm; }, "Disconnected. Publish to change the site.")}>Disconnect</button>}
         </div></>}
       </div>
 
+      <ConfirmDialog open={!!asking} danger title={asking?.ask ?? ""} confirmLabel="Delete" busy={cmd.busy} body={<p>This can&apos;t be undone.</p>}
+        onConfirm={() => asking && void doRemove(asking.input)} onCancel={() => setAsking(null)} testid="site-delete-confirm" />
       {note && <div className="ok" role="status" data-testid="site-forms-done">{note}</div>}
       <ErrorBox error={cmd.error} />
 
@@ -160,7 +165,7 @@ export function SiteForms({ onDraftChange }: { onDraftChange: () => void }) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <b>Messages</b>
           {forms.messages.some((m) => m.state === "spam") && (
-            <button type="button" className="btn text" data-testid="site-messages-delete-spam" disabled={cmd.busy}
+            <button type="button" className="btn quiet" data-testid="site-messages-delete-spam" disabled={cmd.busy}
               onClick={() => void remove({ spam: true }, "Delete every message marked as spam?")}>Delete all spam</button>
           )}
         </div>
@@ -171,13 +176,13 @@ export function SiteForms({ onDraftChange }: { onDraftChange: () => void }) {
               <li key={m.id} className="grid gap-1 border-b border-divider pb-2">
                 <span className="flex items-start justify-between gap-2">
                   <span className="min-w-0 break-words"><b>{m.name}</b> · <a href={`mailto:${m.email}`}>{m.email}</a> <span className="text-muted">· {when(m.at)}</span></span>
-                  <button type="button" className="btn text shrink-0" data-testid="site-message-delete" disabled={cmd.busy} aria-label={`Delete the message from ${m.name}`}
+                  <button type="button" className="btn quiet shrink-0" data-testid="site-message-delete" disabled={cmd.busy} aria-label={`Delete the message from ${m.name}`}
                     onClick={() => void remove({ ids: [m.id] }, `Delete the message from ${m.name}?`)}>Delete</button>
                 </span>
                 <span className="whitespace-pre-wrap break-words">{m.message}</span>
                 <span className={m.resend ? "text-danger" : "text-muted"} data-testid="site-message-state">
                   {m.state === "sent" ? `Emailed to ${m.to}` : m.state === "spam" ? `Looks like spam: not emailed${SPAM_WHY[m.why ?? ""] ?? ""}` : m.state === "failed" ? `Not emailed: ${m.error}` : m.resend ? "Not emailed: sending it was cut off" : "Sending"}
-                  {m.resend && <> <button type="button" className="btn text" data-testid="site-message-resend" disabled={cmd.busy} onClick={() => void resend(m.id)}>Resend</button></>}
+                  {m.resend && <> <button type="button" className="btn quiet" data-testid="site-message-resend" disabled={cmd.busy} onClick={() => void resend(m.id)}>Resend</button></>}
                 </span>
               </li>
             ))}

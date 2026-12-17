@@ -10,12 +10,12 @@ test("Money tab: seeded income, project select and Net; the seeded expense is a 
   await page.goto(A("/shows#played"));
   await page.getByTestId("shows-table-played").getByTestId("shows-row").filter({ hasText: "Creamery Arts Center" }).first().locator("td.date a").click();
   await expect(page).toHaveURL(/\/shows\/[^/?]+/);
-  await page.getByTestId("show-tab-finances").click();
+  await page.getByTestId("show-tab-money").click();
 
   // Money in: admin-only; the seeded show has a received $450 guarantee (an income doc), no starter box
   const income = page.getByTestId("income");
   await expect(income).toBeVisible();
-  await expect(income.getByTestId("admin-only")).toBeVisible();
+  await expect(page.getByTestId("admin-only")).toHaveCount(1); // one note for the whole tab, not a badge on each card
   const guarantee = income.locator('[data-testid^="income-row-"]');
   await expect(guarantee).toHaveCount(1);
   await expect(guarantee).toContainText("Guarantee");
@@ -49,7 +49,7 @@ test("Money tab: a member edits their own expense in place; the full form opens 
   await page.goto(A("/shows#played"));
   await page.getByTestId("shows-table-played").getByTestId("shows-row").filter({ hasText: "Creamery Arts Center" }).first().locator("td.date a").click();
   await expect(page).toHaveURL(/\/shows\/[^/?]+/);
-  await page.getByTestId("show-tab-finances").click();
+  await page.getByTestId("show-tab-money").click();
 
   // A member sees the Expenses card only
   await expect(page.getByTestId("expenses")).toBeVisible();
@@ -74,7 +74,7 @@ test("Money tab: a member edits their own expense in place; the full form opens 
   await page.getByTestId("expense-what").fill("Parking garage");
   await page.getByTestId("exp-save").click();
 
-  await expect(page).toHaveURL(/\/shows\/[^/?]+\?tab=finances$/);
+  await expect(page).toHaveURL(/\/shows\/[^/?]+\?tab=money$/);
   await expect(page.getByTestId("expenses").getByTestId("expense-row").filter({ hasText: "Parking garage" })).toBeVisible();
 });
 
@@ -85,7 +85,7 @@ async function openShow(page: import("@playwright/test").Page, key: string, tab:
   await page.goto(A(`/shows#${tab}`));
   await page.getByTestId(`shows-table-${tab}`).getByTestId("shows-row").filter({ hasText: venue }).first().locator("td.date a").click();
   await expect(page).toHaveURL(/\/shows\/[^/?]+/);
-  await page.getByTestId("show-tab-finances").click();
+  await page.getByTestId("show-tab-money").click();
 }
 
 test("Money tab: Split evenly proposes one row per player without pay, Add payouts creates them; Money in opens its modal", async ({ page }) => {
@@ -123,7 +123,7 @@ test("Money tab: an admin opens a Money out line, the amount autosaves, Done clo
   await expect(page).toHaveURL(/\/calendar$/);
   await page.goto(A("/shows#played"));
   await page.getByTestId("shows-table-played").getByTestId("shows-row").filter({ hasText: "Creamery Arts Center" }).first().locator("td.date a").click();
-  await page.getByTestId("show-tab-finances").click();
+  await page.getByTestId("show-tab-money").click();
 
   const out = page.getByTestId("paid-out");
   const row = out.locator('[data-testid^="expense-row-"]').filter({ hasText: "Bass strings" });
@@ -160,17 +160,16 @@ test("Money tab: a receipt is a photo; Add a photo uploads it to Drive, the expe
   await expect(page).toHaveURL(/\/calendar$/);
   await page.goto(A("/shows#played"));
   await page.getByTestId("shows-table-played").getByTestId("shows-row").filter({ hasText: "Creamery Arts Center" }).first().locator("td.date a").click();
-  await page.getByTestId("show-tab-finances").click();
+  await page.getByTestId("show-tab-money").click();
 
   const out = page.getByTestId("paid-out");
   await out.getByTestId("money-out-open").click();
   const modal = page.getByTestId("money-out-modal");
-  await modal.getByTestId("mo-paid").check();
+  await modal.getByTestId("mo-paid").click();
   await modal.getByTestId("mo-kind").selectOption("expense");
   await modal.getByTestId("mo-cat").fill("food");
   await modal.getByTestId("mo-cat-opt-food").click();
   await modal.getByTestId("mo-who-input").fill(VENDOR);
-  await modal.getByTestId("mo-who-other").click();
   await modal.getByTestId("mo-amount").fill("23.40");
   await modal.getByTestId("mo-what").fill(WHAT);
   await expect(modal.getByTestId("mo-receipt")).toHaveCount(0); // the Drive link box waits behind "or paste a Drive link"

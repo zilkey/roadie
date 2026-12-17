@@ -43,11 +43,11 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose(): void
       {data === null ? <span className="s">Loading…</span> : !data.total ? <p data-testid="fan-export-empty">Every fan has been sent.</p> : (
         <div className="grid gap-2">
           <b>{data.total} {data.total === 1 ? "fan" : "fans"}</b>
-          <pre className="s m-0 max-h-64 overflow-auto rounded-xl border border-border p-3" data-testid="fan-export-csv">{data.csv}</pre>
+          <pre className="s m-0 max-h-64 overflow-auto rounded-card border border-border p-3" data-testid="fan-export-csv">{data.csv}</pre>
           <div className="flex flex-wrap gap-2">
             <button type="button" className="btn acc sm" data-testid="fan-export-copy" onClick={async () => { await copyText(data.csv); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>{copied ? "Copied" : "Copy CSV"}</button>
-            <button type="button" className="btn outline sm" data-testid="fan-export-download" onClick={() => downloadCsv(data.csv)}>Download CSV</button>
-            <button type="button" className="btn outline sm" disabled={busy} data-testid="fan-export-mark" onClick={() => void mark(data.ids)}>Mark as sent</button>
+            <button type="button" className="btn ghost sm" data-testid="fan-export-download" onClick={() => downloadCsv(data.csv)}>Download CSV</button>
+            <button type="button" className="btn ghost sm" disabled={busy} data-testid="fan-export-mark" onClick={() => void mark(data.ids)}>Mark as sent</button>
           </div>
         </div>
       )}

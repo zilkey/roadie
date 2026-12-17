@@ -13,7 +13,7 @@ export function ComingUp({ items, today }: { items: CalendarItem[]; today: strin
         return (
           <Link key={i.id} href={i.href} className={s.row}>
             <span className="s">{fmtPitchDate(i.date)}</span>
-            <span style={{ fontWeight: 700, overflowWrap: "anywhere" }}>{i.kind === "rehearsal" && i.subtitle ? i.subtitle : i.title}</span>
+            <span style={{ fontWeight: 600, overflowWrap: "anywhere" }}>{i.kind === "rehearsal" && i.subtitle ? i.subtitle : i.title}</span>
             <span className={chipClass(i)}>{KIND_LABEL[i.kind]}</span>
             {n < 0
               ? <span className="s" style={{ gridColumn: "1 / -1", color: "var(--danger)", fontWeight: 600 }}>{-n} day{n === -1 ? "" : "s"} overdue</span>

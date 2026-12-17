@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Dialog, ErrorBox, useCommand } from "@/components/ui";
+import { Dialog, ErrorBox, useCommand, TextInput } from "@/components/ui";
 import { runCommand } from "@/lib/commands";
 
 import { postKind } from "@/lib/photos";
@@ -55,7 +55,7 @@ export function AddToDraftDialog({ open, onClose, driveFileIds, onDone }: {
           New draft
         </label>
         {pick === "new" && (
-          <input className="input" autoFocus placeholder="Name it, e.g. Hi-Dive announcement" maxLength={100} value={title}
+          <TextInput autoFocus placeholder="Name it, e.g. Hi-Dive announcement" maxLength={100} value={title}
             onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && name && !busy) void go(); }}
             aria-label="Draft name" data-testid="add-to-draft-title" />
         )}

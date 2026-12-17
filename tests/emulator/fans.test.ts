@@ -74,7 +74,7 @@ test("list: 404 when the artist doesn't exist or fans are off; shows only public
   assert.deepEqual(v.links, []);
   assert.equal(v.wording, DEFAULT_LIST_WORDING);
   assert.equal(v.merch, null);
-  assert.deepEqual(v.style, { theme: "auto", accent: null });
+  assert.deepEqual(v.style, { theme: "auto", accent: null, look: "classic" });
   const json = JSON.stringify(v);
   for (const secret of ["7 S Broadway", "40000", "guarantee", "personnel"]) assert.ok(!json.includes(secret), secret);
 
@@ -94,7 +94,11 @@ test("list: public name, merch price list with the Venmo handle, and style", asy
   assert.equal(v.artistName, "Nora Quill");
   assert.equal(v.merch, null, "merch off and no payment link: no price list");
   assert.equal(v.tip, null, "no payment link: no tip button");
-  assert.deepEqual(v.style, { theme: "dark", accent: "#e8590c" });
+  assert.deepEqual(v.style, { theme: "dark", accent: "#e8590c", look: "classic" }, "no look set: classic");
+  await cmd("artists.update", { id: TEST_ARTIST, patch: { fanPageStyle: { theme: "dark", accent: "#e8590c", look: "stage" } } });
+  assert.equal((await listView("nora-quill-band", NEVER)).style.look, "stage");
+  await assert.rejects(cmd("artists.update", { id: TEST_ARTIST, patch: { fanPageStyle: { look: "disco" } } }), "unknown look");
+  await cmd("artists.update", { id: TEST_ARTIST, patch: { fanPageStyle: { theme: "dark", accent: "#e8590c" } } });
   await cmd("artists.update", { id: TEST_ARTIST, patch: { features: { fans: true, merch: true }, paymentUrl: "@Nora-Quill" } });
   v = await listView("nora-quill-band", NEVER);
   assert.deepEqual(v.merch, { venmo: "Nora-Quill", items });
@@ -225,7 +229,7 @@ test("signup at a house show with no times (assumed 19:00): city only, no state"
 
 test("roles: members and AI non-admins get counts only; admins get everything", async () => {
   await cmd("fans.add", { email: "one@example.com", city: "Denver, CO" });
-  for (const n of ["add", "update", "remove", "list", "forExport", "markSent"]) assert.ok(!registry[`fans.${n}`].roles.includes("member"), n);
+  for (const n of ["add", "update", "unsubscribe", "resubscribe", "list", "forExport", "markSent"]) assert.ok(!registry[`fans.${n}`].roles.includes("member"), n);
   for (const n of ["counts", "near", "newSince"]) assert.ok(registry[`fans.${n}`].roles.includes("member"), n);
   // Through the dispatcher a member is refused the admin commands outright.
   await refused(execute(mctx, "fans.list", {}));
@@ -235,7 +239,8 @@ test("roles: members and AI non-admins get counts only; admins get everything", 
   await refused(cmd("fans.add", { email: "x@example.com" }, aictx));
   await refused(cmd("fans.forExport", {}, aictx));
   await refused(cmd("fans.markSent", { ids: ["x"] }, aictx));
-  await refused(cmd("fans.remove", { id: fanId(TEST_ARTIST, "one@example.com") }, aictx));
+  await refused(cmd("fans.unsubscribe", { id: fanId(TEST_ARTIST, "one@example.com") }, aictx));
+  await refused(cmd("fans.resubscribe", { id: fanId(TEST_ARTIST, "one@example.com") }, aictx));
   for (const c of [mctx, aictx]) {
     const counts = await cmd("fans.counts", {}, c);
     assert.equal(counts.total, 1);
@@ -251,7 +256,7 @@ test("roles: members and AI non-admins get counts only; admins get everything", 
   assert.equal((await cmd("fans.list", {}, { ...aictx, uid: adminAi.uid })).count, 1);
 });
 
-test("fans.add / update / remove: paper source, merge, geocode, hard delete takes the history too", async () => {
+test("fans.add / update / unsubscribe / resubscribe: paper source, merge, geocode, kept but hidden from lists and counts", async () => {
   const a = await cmd("fans.add", { email: "Paper@Example.com", firstName: "Pat", showId });
   assert.equal(a.created, true);
   const fan = (await db.get(SYS, "fans", a.id))!;
@@ -267,10 +272,43 @@ test("fans.add / update / remove: paper source, merge, geocode, hard delete take
   assert.equal(up.firstName, undefined);
   assert.deepEqual(up.cities.map((c: any) => [c.city, c.state, typeof c.lat]), [["Moab", "UT", "number"]]);
 
-  assert.deepEqual(await cmd("fans.remove", { id: a.id }), { id: a.id, removed: true, kit: "not_connected" });
-  assert.equal(await db.get(SYS, "fans", a.id), null);
-  assert.equal((await firestore().collection(`fans/${a.id}/history`).get()).size, 0);
-  await refused(cmd("fans.remove", { id: a.id }), "not_found");
+  await cmd("fans.add", { email: "stays@example.com", city: "Denver, CO" });
+  const out = await cmd("fans.unsubscribe", { id: a.id });
+  assert.deepEqual(out, { id: a.id, unsubscribed: true, kit: "not_connected" });
+  // Nobody is deleted: the doc stays, marked with who and when, and nothing is stamped to be purged.
+  const gone = (await db.get(SYS, "fans", a.id))!;
+  assert.ok(!gone.deletedAt); assert.equal(gone.expiresAt, undefined);
+  assert.equal(gone.unsubscribed.by, ctx.uid); assert.ok(gone.unsubscribed.at);
+  // Out of the list, counts, near, newSince and the export; in the Unsubscribed list.
+  assert.deepEqual((await cmd("fans.list", {})).fans.map((f: any) => f.email), ["stays@example.com"]);
+  const left = await cmd("fans.list", { status: "unsubscribed" });
+  assert.deepEqual(left.fans.map((f: any) => [f.email, f.subscription.status, f.subscription.by]), [["paper@example.com", "unsubscribed", "roadie"]]);
+  assert.equal((await cmd("fans.list", { status: "all" })).count, 2);
+  assert.equal((await cmd("fans.counts", {})).total, 1);
+  assert.equal((await cmd("fans.counts", {})).unsubscribed, 1);
+  assert.equal((await cmd("fans.counts", {})).notSent, 1);
+  assert.equal((await cmd("fans.newSince", {})).notSent, 1);
+  assert.equal((await cmd("fans.newSince", { showId })).added, 0);
+  assert.equal((await cmd("fans.near", { place: "Denver, CO", miles: 3000 })).count, 1);
+  const exp = await cmd("fans.forExport", {});
+  assert.deepEqual(exp.ids, [fanId(TEST_ARTIST, "stays@example.com")]);
+  assert.ok(!exp.csv.includes("paper@example.com"));
+  await refused(cmd("fans.unsubscribe", { id: a.id }), "invalid_input");
+  // The record can still be edited (a typo in a name), and there is no delete.
+  await cmd("fans.update", { id: a.id, patch: { firstName: "Pat" } });
+  assert.equal(registry["fans.remove"], undefined);
+  // Resubscribe (what Undo does): back in the list and the numbers, mark cleared.
+  assert.deepEqual(await cmd("fans.resubscribe", { id: a.id }), { id: a.id, resubscribed: true, kit: "not_connected" });
+  assert.equal((await db.get(SYS, "fans", a.id))!.unsubscribed, undefined);
+  assert.deepEqual((await cmd("fans.list", {})).fans.map((f: any) => f.subscription.status), ["subscribed", "subscribed"]);
+  assert.equal((await cmd("fans.counts", {})).total, 2);
+  await refused(cmd("fans.resubscribe", { id: a.id }), "invalid_input");
+  // An unsubscribed fan who signs up again (a paper sheet) is subscribed again and merged into, not duplicated.
+  await cmd("fans.unsubscribe", { id: a.id });
+  const again = await cmd("fans.add", { email: "paper@example.com", city: "Boise, ID" });
+  assert.deepEqual([again.id, again.created], [a.id, false]);
+  assert.equal((await db.get(SYS, "fans", a.id))!.unsubscribed, undefined);
+  assert.equal((await cmd("fans.list", {})).count, 2);
 });
 
 test("fans are scoped to the caller's artist", async () => {
@@ -278,7 +316,7 @@ test("fans are scoped to the caller's artist", async () => {
   const other = { ...ctx, artistId: "other-artist" };
   assert.equal((await cmd("fans.list", {}, other)).count, 0);
   assert.equal((await cmd("fans.counts", {}, other)).total, 0);
-  await refused(cmd("fans.remove", { id: fanId(TEST_ARTIST, "mine@example.com") }, other), "not_found");
+  await refused(cmd("fans.unsubscribe", { id: fanId(TEST_ARTIST, "mine@example.com") }, other), "not_found");
 });
 
 // ---------- counts, near, newSince ----------

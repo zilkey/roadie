@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { isImageFile, uploadSitePhoto } from "@/lib/site-photos";
+import { Icon } from "@/components/ui/icons";
 
 /** At most this many photos go with one message. */
 const MAX = 6;
@@ -53,22 +54,22 @@ export function PhotoTray({ photos }: { photos: ReturnType<typeof useSitePhotos>
   const { attached, offered, uploading, error } = photos;
   if (!attached.length && !offered && !error) return null;
   return (
-    <div className="grid gap-1.5 pb-1.5" data-testid="roadie-site-photos">
+    <div className="grid gap-2 pb-2" data-testid="roadie-site-photos">
       {!!attached.length && (
         <>
           <ul className="flex flex-wrap gap-2">
             {attached.map((p) => (
               <li key={p.id} className="relative" data-testid="roadie-site-photo">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={p.url} alt={p.file.name} className="size-14 rounded-lg border border-[var(--roadie-control-border)] object-cover" />
-                <button type="button" aria-label={`Don't add ${p.file.name}`} disabled={uploading} onClick={() => photos.drop(p.id)} className="absolute -right-1.5 -top-1.5 grid size-5 place-items-center rounded-full border border-[var(--roadie-control-border)] bg-[var(--roadie-bubble)] text-xs text-[var(--ink)]">×</button>
+                <img src={p.url} alt={p.file.name} className="size-14 rounded-control border border-[var(--roadie-control-border)] object-cover" />
+                <button type="button" aria-label={`Don't add ${p.file.name}`} disabled={uploading} onClick={() => photos.drop(p.id)} className="absolute -right-1.5 -top-1.5 grid size-5 place-items-center rounded-full border border-[var(--roadie-control-border)] bg-[var(--roadie-bubble)] text-xs text-[var(--ink)]"><Icon name="close" size={16} /></button>
               </li>
             ))}
           </ul>
           <div className="s pl-1" role="status">{uploading ? "Adding to the website…" : "For the website. Say where it goes, or just send."}</div>
         </>
       )}
-      {offered && !attached.length && <button type="button" className="btn text justify-self-start" data-testid="roadie-use-on-site" onClick={() => photos.attach([offered])}>Use on the website</button>}
+      {offered && !attached.length && <button type="button" className="btn quiet justify-self-start" data-testid="roadie-use-on-site" onClick={() => photos.attach([offered])}>Use on the website</button>}
       {error && <div className="text-sm text-warn" role="alert">{error}</div>}
     </div>
   );

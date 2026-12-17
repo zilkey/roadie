@@ -1,15 +1,16 @@
 "use client";
-import Link from "@/lib/artist";
-import { PageTitle } from "@/components/ui";
+import { PageHeader } from "@/components/ui";
 import { useProfile } from "@/lib/auth";
+import { DraftsStrip, NewRecordButton } from "@/components/drafts/RecordDraft";
 import { RehearsalsList } from "@/components/music/RehearsalsList";
 
 export default function RehearsalsPage() {
   const admin = useProfile().role === "admin";
   return (
-    <div className="grid gap-5" data-testid="rehearsals-page">
-      <PageTitle title="Rehearsals" center
-        actions={admin ? <Link href="/rehearsals/new" className="btn acc" data-testid="log-rehearsal">+ New rehearsal</Link> : undefined} />
+    <div className="grid gap-6" data-testid="rehearsals-page">
+      <PageHeader title="Rehearsals" center
+        primary={admin ? <NewRecordButton kind="rehearsals" testid="log-rehearsal" /> : undefined} />
+      {admin && <DraftsStrip kind="rehearsals" />}
       <RehearsalsList />
     </div>
   );

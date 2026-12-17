@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { TextInput } from "@/components/ui";
 
 /**
  * A category picker you can type into: focus shows every category, typing filters by name, arrows move and Enter picks,
@@ -19,7 +20,7 @@ export function CategoryField({ value, options, onChange, testid, label = "Categ
   return (
     <div className="relative grid gap-1">
       <span className="lbl">{label}</span>
-      <input className="input" type="text" autoComplete="off" role="combobox" aria-label={label} aria-expanded={open} aria-autocomplete="list" value={query ?? current} data-testid={testid}
+      <TextInput type="text" autoComplete="off" role="combobox" aria-label={label} aria-expanded={open} aria-autocomplete="list" value={query ?? current} data-testid={testid}
         onFocus={(e) => { setOpen(true); setCursor(0); e.currentTarget.select(); }}
         onBlur={() => setTimeout(() => { setOpen(false); setQuery(null); }, 150)}
         onChange={(e) => { setQuery(e.target.value); setOpen(true); setCursor(0); }}
@@ -32,7 +33,7 @@ export function CategoryField({ value, options, onChange, testid, label = "Categ
       {open && hits.length > 0 && (
         <div className="card absolute left-0 right-0 top-full z-10 mt-1 grid max-h-64 gap-0 overflow-auto p-1" role="listbox" data-testid={`${testid}-list`}>
           {hits.map(([k, l], i) => (
-            <button key={k} type="button" role="option" aria-selected={i === cursor} className={`rounded px-2 py-1 text-left hover:bg-soft${i === cursor ? " bg-soft" : ""}`}
+            <button key={k} type="button" role="option" aria-selected={i === cursor} className={`rounded-control px-2 py-1 text-left hover:bg-soft${i === cursor ? " bg-soft" : ""}`}
               data-testid={`${testid}-opt-${k}`} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(k)}>{l}</button>
           ))}
         </div>

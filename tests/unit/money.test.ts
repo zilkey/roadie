@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { CATEGORY_LABEL, byCategory, byMonth, byPayer, byProject, byShow, incomeExpected, incomeSoFar, moneyRows, openBills, owedExpenses, owedToUs, parseDollars, projectTotals, showTotals, splitEvenly, totals, weOwe, type ExpenseLike, type IncomeLike, type PayoutLike } from "@/lib/money";
+import { CATEGORY_LABEL, byCategory, byMonth, byPayer, byProject, byShow, incomeExpected, incomeSoFar, moneyRows, moneyTotals, openBills, owedExpenses, owedToUs, parseDollars, projectTotals, showTotals, settlement, splitEvenly, totals, weOwe, type ExpenseLike, type IncomeLike, type PayoutLike } from "@/lib/money";
 import { parseSpotifyCsv, parseStatDate } from "@/lib/stats";
 
 const x = (o: Partial<ExpenseLike>): ExpenseLike => ({ id: "x", userId: "u", date: "2026-10-10", amount: 100, category: "other", what: "x", ...o });
@@ -133,4 +133,25 @@ test("Quick entry starts open only for shows from the last week; an explicit ope
   assert.equal(quickEntryOpen({ date: "2026-03-14", quickEntryClosed: false }, today), true);
   assert.equal(quickEntryOpen({ date: "2026-11-19", quickEntryClosed: false }, today), true);
   assert.equal(quickEntryOpen({ date: "2026-11-15", quickEntryClosed: true }, today), false);
+});
+
+test("pure: the overview's settlement rows add up: Net + owed to us − We owe + pay-backs already in Out = net once settled", () => {
+  // Hugo paid 16850 out of pocket (the band owes him back): it is in Out already, and in We owe, but paying him changes no net.
+  const i = {
+    income: [inc({ id: "a", amount: 100000, receivedAt: "2026-10-10" }), inc({ id: "b", amount: 25000 })],
+    payouts: [pay({ id: "p1", amount: 8000, paidAt: "2026-10-11" }), pay({ id: "p2", amount: 30000 })],
+    expenses: [x({ id: "e1", amount: 16850 }), x({ id: "e2", amount: 500, payBack: false }), x({ id: "e3", amount: 6000, owed: true, to: { name: "Woodshed" } })],
+  };
+  const t = moneyTotals(i);
+  const s = settlement(t);
+  assert.equal(s.alreadyOut, 16850);
+  assert.equal(s.net, t.net);
+  assert.equal(s.net + s.owedToUs - s.weOwe + s.alreadyOut, s.settled);
+  assert.equal(s.settled, t.netIfSettled);
+  // The bare reading of the visible rows (Net + Owed − We owe) is off by exactly the pay-backs, which is why the card names them.
+  assert.equal(s.net + s.owedToUs - s.weOwe, t.netIfSettled - 16850);
+  // With no pay-backs the three rows alone are enough.
+  const plain = settlement(moneyTotals({ income: i.income, payouts: i.payouts, expenses: [x({ id: "e2", amount: 500, payBack: false })] }));
+  assert.equal(plain.alreadyOut, 0);
+  assert.equal(plain.net + plain.owedToUs - plain.weOwe, plain.settled);
 });

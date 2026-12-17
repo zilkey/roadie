@@ -1,19 +1,21 @@
 "use client";
+import { plural } from "@/lib/format";
 import { useCanEditShared, usePlatformAdmin } from "@/lib/sharedEdit";
-import { Crumbs, campaignsCrumb, sectionCrumb } from "@/components/booking/BookingNav";
+import { campaignsCrumb, parentsOf, sectionCrumb } from "@/components/booking/BookingNav";
 import Link, { useArtist, useArtistRouter as useRouter } from "@/lib/artist";
-import { usePlacePitch, PlaceMore } from "@/components/booking/PlacePitchTab";
+import { usePlacePitch, placeMenu } from "@/components/booking/PlacePitchTab";
 import { useState } from "react";
 import { AdminOnly } from "@/components/Guard";
-import { ErrorBox, useCommand } from "@/components/ui";
+import { ErrorBox, useCommand, useUndo } from "@/components/ui";
 import { Menu } from "@/components/Menu";
 import { useDoc } from "@/lib/firestore-hooks";
 import { isActive } from "@/lib/booking";
 import {
-  BackLink, ContactsPanel, EntityForm, hrefFor, promoterForm, useBooking, useNotFound, type PromoterRow,
+  EntityForm, hrefFor, promoterForm, useBooking, useNotFound, type PromoterRow,
 } from "@/components/booking/common";
 import { CardGroup, DetailCard, DetailPage, KV, PitchedPill, SHARED_WARN, useSingleEdit } from "@/components/booking/DetailCards";
 import { PitchSummaryCard, usePlaceThreads } from "@/components/booking/PitchSummaryCard";
+import { ContactsGrid } from "@/components/booking/ContactsGrid";
 import { AddContactDialog } from "@/components/booking/AddContactDialog";
 import { InlineValue, PlusButton } from "@/components/InlineValue";
 import { PickDialog, RowX } from "@/components/booking/PickDialog";
@@ -40,6 +42,7 @@ function PromoterPage({ placeId: id, pitchId, defaultTab }: { placeId: string; p
   const b = useBooking();
   const threads = usePlaceThreads("promoter", id);
   const { call, error, busy, setError } = useCommand();
+  const undo = useUndo();
   const edit = useSingleEdit<"about">();
   const [addingContact, setAddingContact] = useState(false);
   const [linkingVenue, setLinkingVenue] = useState(false);
@@ -55,7 +58,7 @@ function PromoterPage({ placeId: id, pitchId, defaultTab }: { placeId: string; p
   const mine = b.pitches.filter((x) => x.artistId === artistId && x.target.kind === "promoter" && x.target.id === id);
   const active = mine.find((x) => isActive(x.status));
   const linkable = b.venues.filter((v) => !venues.some((x) => x.id === v.id));
-  const archive = async () => { if (confirm(`Archive ${p.name}?`) && (await call("promoters.remove", { id }))) router.replace("/booking"); };
+  const archive = async () => { if (await undo.run("promoters.remove", { id }, { done: `${p.name} archived` })) router.replace("/booking"); };
   const unlinkVenue = (venueId: string) => call("promoters.update", { id, patch: { venueIds: p.venueIds.filter((x) => x !== venueId) } });
   const linkVenue = (venueId: string) => call("promoters.update", { id, patch: { venueIds: [...p.venueIds, venueId] } });
   // A note saves itself; blank clears it.
@@ -63,14 +66,14 @@ function PromoterPage({ placeId: id, pitchId, defaultTab }: { placeId: string; p
 
   const website = p.website ? <a className="underline" href={p.website} target="_blank" rel="noreferrer">{p.website}</a> : "";
   const contacts = (
-    <ContactsPanel kind="promoters" parentId={id} contactIds={p.contactIds} contacts={b.contacts} />
+    <ContactsGrid kind="promoters" parentId={id} contactIds={p.contactIds} contacts={b.contacts} />
   );
   const venueRows = (
     <div className="grid">
       {venues.map((v) => (
         <div key={v.id} className="d-row" data-testid={`venue-${v.name}`}>
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-            <Link href={hrefFor("venue", v.id)} className="font-bold">{v.name}</Link>
+            <Link href={hrefFor("venue", v.id)} className="font-semibold">{v.name}</Link>
             <span className="s">{v.address.city}</span>
           </div>
           {p.venueIds.includes(v.id) && (
@@ -82,11 +85,11 @@ function PromoterPage({ placeId: id, pitchId, defaultTab }: { placeId: string; p
   );
 
   return (
-    <DetailPage testid="promoter-page" recordId={id} back={<Crumbs items={[...(place.crumb ? [campaignsCrumb, place.crumb] : [sectionCrumb("promoter")]), { label: p.name }]} back={<BackLink mode="back" href="/booking/promoters" label="All promoters" />} />} title={p.name}
-      pill={place.pill}
-      meta={`${KIND_LABEL[p.kind]}${venues.length ? ` · ${venues.length} venues` : ""}`}
-      more={<PlaceMore bookedIt={place.bookedIt} testid="promoter" items={[...place.moreItems, ...(platformAdmin ? [{ key: "archive", label: "Archive promoter", danger: true, onSelect: archive }] : [])]} />}>
-      <ErrorBox error={error} />
+    <DetailPage testid="promoter-page" recordId={id} parents={parentsOf(place.crumb ? [campaignsCrumb, place.crumb] : [sectionCrumb("promoter")])} title={p.name}
+      status={place.pill} primary={place.bookedIt}
+      meta={`${KIND_LABEL[p.kind]}${venues.length ? ` · ${plural(venues.length, "venue")}` : ""}`}
+      menu={placeMenu("promoter", [...place.moreItems, ...(platformAdmin ? [{ key: "archive", label: "Archive promoter", danger: true, onSelect: archive }] : [])])}>
+      <ErrorBox error={error ?? place.error ?? undo.error} />
 {place.tabs("Promoter details")}
       {place.body}
       {place.tab === "pitch" && <PromoterPitchedShows venues={venues} />}
@@ -102,7 +105,7 @@ function PromoterPage({ placeId: id, pitchId, defaultTab }: { placeId: string; p
             </div>
           } />
 
-        <DetailCard title="Contacts" headerExtra={<PlusButton label="Add a contact" testid="contact-add" onClick={() => setAddingContact(true)} />} children={contacts} />
+        <DetailCard wide title="Contacts" headerExtra={<PlusButton label="Add a contact" testid="contact-add" onClick={() => setAddingContact(true)} />} children={contacts} />
         <AddContactDialog kind="promoters" parentId={id} parentName={p.name} open={addingContact} onClose={() => setAddingContact(false)} onWantOpen={() => setAddingContact(true)} />
 
       </CardGroup>

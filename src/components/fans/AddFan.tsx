@@ -10,7 +10,7 @@ import { announceFansChanged } from "@/lib/fans-client";
 import { fmtLong, showName } from "@/lib/shows";
 import { DraftNote } from "@/components/drafts/UnfinishedCard";
 import { toast } from "@/components/Toasts";
-import { ErrorBox, Select, useCommand } from "@/components/ui";
+import { ErrorBox, Select, useCommand, TextInput } from "@/components/ui";
 
 const blank = { email: "", firstName: "", city: "", showId: "" };
 
@@ -50,19 +50,19 @@ export function AddFan({ open, onOpen, onClose }: { open: boolean; onOpen(): voi
     announceFansChanged();
     onClose();
   }
-  async function cancel() { await d.clear({ reset: true }); setProblem(null); setError(null); onClose(); }
+  async function cancel() { await d.discard(); setProblem(null); setError(null); onClose(); }
 
   return (
     <form onSubmit={submit} noValidate className="card" style={{ maxWidth: 760 }} data-testid="fan-add-form" aria-labelledby="fan-add-title">
       <h2 id="fan-add-title" className="card-h">New fan</h2>
       <p className="s">From a paper signup sheet. Only the email is needed.</p>
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3 tablet:grid-cols-2">
         <label className="grid gap-1"><span className="lbl">Email</span>
-          <input id="fan-add-email" className="input" type="email" autoComplete="off" value={f.email} aria-invalid={!!problem} onChange={(e) => set({ email: e.target.value })} data-testid="fan-add-email" /></label>
+          <TextInput id="fan-add-email"  type="email" autoComplete="off" value={f.email} aria-invalid={!!problem} onChange={(e) => set({ email: e.target.value })} data-testid="fan-add-email" /></label>
         <label className="grid gap-1"><span className="lbl">First name (optional)</span>
-          <input className="input" value={f.firstName} onChange={(e) => set({ firstName: e.target.value })} data-testid="fan-add-first-name" /></label>
+          <TextInput value={f.firstName} onChange={(e) => set({ firstName: e.target.value })} data-testid="fan-add-first-name" /></label>
         <label className="grid gap-1"><span className="lbl">City (optional)</span>
-          <input className="input" placeholder="Boise, ID" value={f.city} onChange={(e) => set({ city: e.target.value })} data-testid="fan-add-city" /></label>
+          <TextInput placeholder="Boise, ID" value={f.city} onChange={(e) => set({ city: e.target.value })} data-testid="fan-add-city" /></label>
         <label className="grid gap-1"><span className="lbl">Show (optional)</span>
           <Select value={f.showId} options={options} placeholder="No show" onChange={(v) => set({ showId: v })} testid="fan-add-show" label="Show" /></label>
       </div>
@@ -71,7 +71,7 @@ export function AddFan({ open, onOpen, onClose }: { open: boolean; onOpen(): voi
       <DraftNote restoredAt={d.restoredAt} status={d.status} onStartOver={() => void d.clear({ reset: true })} />
       <div className="flex flex-wrap gap-2">
         <button className="btn acc" disabled={busy} data-testid="fan-add-submit">Add</button>
-        <button type="button" className="btn text" onClick={() => void cancel()} data-testid="fan-add-cancel">Cancel</button>
+        <button type="button" className="btn quiet" onClick={() => void cancel()} data-testid="fan-add-cancel">Cancel</button>
       </div>
     </form>
   );

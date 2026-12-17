@@ -4,12 +4,15 @@ import { useRoadie, type ChatMsg, type Pending } from "./useRoadie";
 import { useVamp } from "./vamp";
 import { useVoice, type VoicePhase } from "./useVoice";
 import { firstImage, useImageText } from "./useImageText";
-import { onRoadieAsk } from "./ask";
+import { onRoadieAsk, onRoadieOpen } from "./ask";
 import { PhotoTray, useSitePhotos } from "./useSitePhotos";
 import { isImageFile } from "@/lib/site-photos";
 import type { AssistantAction } from "@/schema/assistant";
 import { linkify } from "@/lib/linkify";
+import { Markdown } from "./Markdown";
 import { clampPx, DEFAULT_PX, dragTo, keyTo, maxPx, MIN_PX } from "@/lib/roadie-width";
+import { Icon } from "@/components/ui/icons";
+import { NativeSelect, TextArea } from "@/components/ui";
 
 const useWindowWidth = () =>
   useSyncExternalStore(
@@ -20,8 +23,8 @@ const useWindowWidth = () =>
 
 const useDesktop = () =>
   useSyncExternalStore(
-    (cb) => { const m = window.matchMedia("(min-width: 900px)"); m.addEventListener("change", cb); return () => m.removeEventListener("change", cb); },
-    () => window.matchMedia("(min-width: 900px)").matches,
+    (cb) => { const m = window.matchMedia("(min-width: 720px)"); m.addEventListener("change", cb); return () => m.removeEventListener("change", cb); },
+    () => window.matchMedia("(min-width: 720px)").matches,
     () => true,
   );
 
@@ -67,6 +70,7 @@ function Actions({ actions, on }: { actions: AssistantAction[]; on: Handlers }) 
           return (
             <div key={i} className="s flex flex-wrap items-center gap-2" data-testid="roadie-readback">
               <span>✓ {a.label}</span>
+              {a.route && a.params?.id && <button type="button" className="link font-semibold" data-testid="roadie-readback-open" onClick={() => on.open(a)}>Open</button>}
               {a.undone ? <span data-testid="roadie-undone">Undone</span> : a.runId && <button className="btn ghost sm" data-testid="roadie-undo" onClick={() => on.undo(a.runId!)}>Undo</button>}
             </div>
           );
@@ -88,7 +92,7 @@ function Confirm({ a, on }: { a: AssistantAction; on: Handlers }) {
   const fields = a.fields ?? [];
   const missing = fields.some((f) => f.options && f.path && !picks[f.path]);
   return (
-    <div className="grid min-w-0 gap-2 rounded-xl border border-[var(--roadie-control-border)] bg-[var(--surface)] p-2 text-sm shadow-[var(--shadow)]" data-testid="roadie-confirm" data-status={a.status ?? "pending"}>
+    <div className="grid min-w-0 gap-2 rounded-card border border-[var(--roadie-control-border)] bg-[var(--surface)] p-2 text-sm shadow-raised" data-testid="roadie-confirm" data-status={a.status ?? "pending"}>
       <span className="font-semibold [overflow-wrap:anywhere]">{a.label}{fields.length ? "" : "?"}</span>
       {fields.length > 0 && (
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1" data-testid="roadie-confirm-fields">
@@ -97,11 +101,11 @@ function Confirm({ a, on }: { a: AssistantAction; on: Handlers }) {
               <dt className="s whitespace-nowrap">{f.label}</dt>
               {f.options && f.path ? (
                 <dd className="grid gap-0.5">
-                  <select className="select py-1.5" data-testid="roadie-confirm-pick" aria-label={f.label} disabled={!open} value={picks[f.path] ?? ""}
+                  <NativeSelect data-testid="roadie-confirm-pick" aria-label={f.label} disabled={!open} value={picks[f.path] ?? ""}
                     onChange={(e) => setPicks((p) => ({ ...p, [f.path!]: e.target.value }))}>
                     <option value="" disabled>Pick one…</option>
                     {f.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                  </select>
+                  </NativeSelect>
                   {f.value && <span className="s">&ldquo;{f.value}&rdquo; isn&rsquo;t on the list</span>}
                 </dd>
               ) : <dd className="[overflow-wrap:anywhere]" data-testid="roadie-confirm-value">{linkify(f.value).map((x, k) => x.href ? <a key={k} href={x.href} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">{x.text}</a> : <span key={k}>{x.text}</span>)}</dd>}
@@ -136,8 +140,8 @@ function Bubble({ role, text, actions = [], on, live = false, stopped = false }:
     <div className={`grid grid-cols-[minmax(0,1fr)] gap-1 ${role === "user" ? "justify-items-end" : ""}`}>
       {role === "assistant" && <Actions actions={actions} on={on} />}
       {text && (
-        <div data-testid={`roadie-msg-${role}`} className={`max-w-[92%] whitespace-pre-wrap [overflow-wrap:anywhere] rounded-2xl px-3 py-2 text-sm ${role === "user" ? "bg-[var(--accent)] text-[var(--on-accent)]" : "bg-[var(--roadie-bubble)] text-[var(--ink)]"}`}>
-          {linkify(text).map((s, i) => s.href
+        <div data-testid={`roadie-msg-${role}`} className={`max-w-[92%] [overflow-wrap:anywhere] rounded-card px-3 py-2 text-sm ${role === "user" ? "whitespace-pre-wrap bg-[var(--accent)] text-[var(--on-accent)]" : "bg-[var(--roadie-bubble)] text-[var(--ink)]"}`}>
+          {role === "assistant" ? <Markdown text={text} /> : linkify(text).map((s, i) => s.href
             ? <a key={i} href={s.href} target="_blank" rel="noopener noreferrer" title={s.href} className="break-all underline underline-offset-2" data-testid="roadie-link">{s.text}</a>
             : <span key={i}>{s.text}</span>)}
         </div>
@@ -152,11 +156,11 @@ const VOICE_STATUS: Record<Exclude<VoicePhase, "idle">, string> = { listening: "
 type Voice = ReturnType<typeof useVoice>;
 
 const MicIcon = () => (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
+  <Icon name="mic" size={18} />
 );
 
 const PhotoIcon = () => (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><rect x="3" y="5" width="18" height="14" rx="2" /><circle cx="9" cy="10" r="1.6" /><path d="M21 16l-5-5-8 8" /></svg>
+  <Icon name="image" size={18} />
 );
 
 function Chat({ messages, pending, busy, send, stop, on, notice, voice, sites, autoFocus = false }: { sites: boolean; messages: ChatMsg[]; pending: Pending | null; busy: boolean; send(t: string, opts?: { photos?: string[] }): unknown; stop(): void; on: Handlers; notice: string | null; voice: Voice; autoFocus?: boolean }) {
@@ -237,11 +241,11 @@ function Chat({ messages, pending, busy, send, stop, on, notice, voice, sites, a
         </div>
       </div>
       <div className="p-3 pt-0">
-        {voice.phase !== "idle" && <div className="s pb-1.5 pl-1" role="status" data-testid="roadie-voice-status">{VOICE_STATUS[voice.phase]}</div>}
-        {image.reading && <div className="s pb-1.5 pl-1" role="status" data-testid="roadie-image-status">Reading the image…</div>}
+        {voice.phase !== "idle" && <div className="s pb-2 pl-1" role="status" data-testid="roadie-voice-status">{VOICE_STATUS[voice.phase]}</div>}
+        {image.reading && <div className="s pb-2 pl-1" role="status" data-testid="roadie-image-status">Reading the image…</div>}
         <PhotoTray photos={photos} />
-        <div className="flex items-end gap-2 rounded-2xl border border-[var(--roadie-control-border)] bg-[var(--roadie-bubble)] py-1.5 pl-3 pr-1.5">
-          <textarea ref={field} rows={1} autoFocus={autoFocus} enterKeyHint="send" autoComplete="off" autoCorrect="on" className="roadie-input block max-h-[120px] min-w-0 flex-1 resize-none self-center bg-transparent text-[var(--ink)] outline-none placeholder:text-[var(--muted)]" data-testid="roadie-input" placeholder="Ask or tell me anything…" value={text}
+        <div className="flex items-end gap-2 rounded-card border border-[var(--roadie-control-border)] bg-[var(--roadie-bubble)] py-2 pl-3 pr-2">
+          <TextArea bare ref={field} rows={1} autoFocus={autoFocus} enterKeyHint="send" autoComplete="off" autoCorrect="on" className="roadie-input block max-h-[120px] min-w-0 flex-1 resize-none self-center bg-transparent text-[var(--ink)] outline-none placeholder:text-[var(--muted)]" data-testid="roadie-input" placeholder="Ask or tell me anything…" value={text}
             onChange={(e) => setText(e.target.value)}
             onPaste={(e) => {
               // A screenshot or a copied image (no plain text with it: a copy from a document pastes its words as usual).
@@ -255,28 +259,28 @@ function Chat({ messages, pending, busy, send, stop, on, notice, voice, sites, a
             onChange={(e) => { const f = Array.from(e.target.files ?? []); e.target.value = ""; take(f); }} />
           {voice.phase === "idle" && (
             <button type="button" aria-label={sites ? "Add a photo" : "Read text from an image"} title={sites ? "Add a photo: for the website, or to read its words" : "Read text from an image"} data-testid="roadie-photo" disabled={busy || image.reading || photos.uploading} onClick={() => picker.current?.click()}
-              className="grid size-8 shrink-0 place-items-center rounded-xl text-[var(--ink)] hover:bg-[var(--roadie-chip)] disabled:opacity-50"><PhotoIcon /></button>
+              className="grid size-8 shrink-0 place-items-center rounded-card text-[var(--ink)] hover:bg-[var(--roadie-chip)] disabled:opacity-50"><PhotoIcon /></button>
           )}
           {voice.available && (voice.phase === "idle" ? (
             <button type="button" aria-label="Talk to Roadie" title="Talk to Roadie" data-testid="roadie-mic" disabled={busy} onClick={() => void voice.start()}
-              className="grid size-8 shrink-0 place-items-center rounded-xl text-[var(--ink)] hover:bg-[var(--roadie-chip)] disabled:opacity-50"><MicIcon /></button>
+              className="grid size-8 shrink-0 place-items-center rounded-card text-[var(--ink)] hover:bg-[var(--roadie-chip)] disabled:opacity-50"><MicIcon /></button>
           ) : (
             <button type="button" aria-label="Stop" title="Stop" data-testid="roadie-mic-stop" onClick={voice.stop}
-              className="grid size-8 shrink-0 place-items-center rounded-xl bg-[var(--accent)] text-[var(--on-accent)] transition-transform"
+              className="grid size-8 shrink-0 place-items-center rounded-card bg-[var(--accent)] text-[var(--on-accent)] transition-transform"
               style={voice.phase === "listening" || voice.phase === "answering" ? { transform: `scale(${1 + voice.level * 0.35})`, boxShadow: `0 0 0 ${Math.round(voice.level * 8)}px color-mix(in srgb, var(--accent) 30%, transparent)` } : undefined}>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden><rect x="5" y="5" width="14" height="14" rx="2" /></svg>
+              <Icon name="stop" size={14} className="fill-current" />
             </button>
           ))}
           {/* While Roadie is working, Send becomes Stop: what it already did stands, nothing more runs. */}
           {busy && voice.phase === "idle" ? (
             <button type="button" aria-label="Stop Roadie" title="Stop" data-testid="roadie-stop" onClick={stop}
-              className="grid size-8 shrink-0 place-items-center rounded-xl bg-[var(--accent)] text-[var(--on-accent)] hover:bg-[var(--accent-hover)]">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden><rect x="5" y="5" width="14" height="14" rx="2" /></svg>
+              className="grid size-8 shrink-0 place-items-center rounded-card bg-[var(--accent)] text-[var(--on-accent)] hover:bg-[var(--accent-hover)]">
+              <Icon name="stop" size={14} className="fill-current" />
             </button>
           ) : (
             <button type="button" aria-label="Send" data-testid="roadie-send" disabled={!ready} onClick={() => void submit()}
-              className="grid size-8 shrink-0 place-items-center rounded-xl bg-[var(--accent)] text-[var(--on-accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M12 19V5M5 12l7-7 7 7" /></svg>
+              className="grid size-8 shrink-0 place-items-center rounded-card bg-[var(--accent)] text-[var(--on-accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50">
+              <Icon name="arrowUp" size={16} />
             </button>
           )}
         </div>
@@ -286,19 +290,21 @@ function Chat({ messages, pending, busy, send, stop, on, notice, voice, sites, a
 }
 
 const Badge = ({ size = 38 }: { size?: number }) => (
-  <span className="grid shrink-0 place-items-center rounded-[10px] bg-[var(--accent)] font-display font-extrabold text-[var(--on-accent)]" style={{ width: size, height: size }} aria-hidden>R</span>
+  <span className="grid shrink-0 place-items-center rounded-control bg-[var(--accent)] font-display font-extrabold text-[var(--on-accent)]" style={{ width: size, height: size }} aria-hidden>R</span>
 );
 const Chevron = ({ dir }: { dir: "left" | "right" }) => (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={dir === "left" ? "M15 6l-6 6 6 6" : "M9 6l6 6-6 6"} /></svg>
+  <Icon name={dir === "left" ? "chevronLeft" : "chevronRight"} size={16} />
 );
-const iconBtn = "grid size-11 shrink-0 place-items-center rounded-lg text-[var(--ink)] hover:bg-[var(--roadie-chip)]";
-const ghost = "rounded-lg border border-[var(--roadie-control-border)] bg-[var(--roadie-bubble)] px-2.5 py-1.5 text-sm text-[var(--ink)] hover:border-[var(--muted)]";
+const iconBtn = "grid size-11 shrink-0 place-items-center rounded-control text-[var(--ink)] hover:bg-[var(--roadie-chip)]";
+const ghost = "rounded-control border border-[var(--roadie-control-border)] bg-[var(--roadie-bubble)] px-3 py-2 text-sm text-[var(--ink)] hover:border-[var(--muted)]";
 
-/** The assistant. Mount once, in Shell, for admins only: a resizable right column on desktop, a pill + bottom sheet on a phone. */
+/** The assistant. Mount once, in Shell, for admins only: a resizable right column on desktop; on a phone, a bottom sheet the tab bar's Ask button opens. */
 export function Roadie({ sites = false }: { sites?: boolean }) {
   const desktop = useDesktop();
   const [open, setOpen] = useState(false);
-  const r = useRoadie(() => setOpen(false)); // after Roadie navigates, the phone sheet drops back to the pill
+  // Between 720 and 1039px the panel would take half the window: there it is the rail, and opens over the page.
+  const [tabletOpen, setTabletOpen] = useState(false);
+  const r = useRoadie(() => setOpen(false)); // after Roadie navigates, the phone sheet closes
   const voice = useVoice(r);
   const kb = useKeyboardInset();
   const fieldFocused = useFieldFocused();
@@ -313,9 +319,11 @@ export function Roadie({ sites = false }: { sites?: boolean }) {
   latest.current = r;
   useEffect(() => onRoadieAsk(({ text, pageContext }) => {
     setOpen(true);
-    if (latest.current.width === "narrow" && window.matchMedia("(min-width: 900px)").matches) latest.current.setWidth(lastPx.current);
+    setTabletOpen(true);
+    if (latest.current.width === "narrow" && window.matchMedia("(min-width: 1040px)").matches) latest.current.setWidth(lastPx.current);
     void latest.current.send(text, { fresh: true, pageContext });
   }), []);
+  useEffect(() => onRoadieOpen(() => { setOpen(true); setTabletOpen(true); }), []);
   const chat = <Chat sites={sites} messages={r.messages} pending={r.pending} busy={r.busy} send={r.send} stop={r.stop} on={{ answer: r.answer, undo: r.undo, open: r.open, reply: r.send }} notice={r.notice} voice={voice} autoFocus={!desktop} />;
 
   if (desktop) {
@@ -344,15 +352,18 @@ export function Roadie({ sites = false }: { sites?: boolean }) {
       document.body.style.userSelect = "none";
     };
 
-    if (r.width === "narrow") {
+    const tablet = windowW < 1040;
+    // On a tablet the rail opens as an overlay whatever width was saved (a saved "narrow" must not keep it shut).
+    if (tablet ? !tabletOpen : r.width === "narrow") {
       return (
         <aside ref={panel} className="sticky top-0 flex h-dvh w-[72px] shrink-0 flex-col items-center gap-2 border-l border-[var(--roadie-border)] bg-[var(--roadie-bg)] py-4" data-testid="roadie-panel" data-width="narrow">
-          <button data-testid="roadie-expand" aria-label="Expand Roadie" title="Expand Roadie" onClick={() => r.setWidth(lastPx.current)}><Badge /></button>
+          <button data-testid="roadie-expand" aria-label="Expand Roadie" title="Expand Roadie" onClick={() => (tablet ? setTabletOpen(true) : r.setWidth(lastPx.current))}><Badge /></button>
         </aside>
       );
     }
     // The saved width stays as chosen; a smaller window only shows it narrower.
-    const px = clampPx(r.width, windowW);
+    const saved = typeof r.width === "number" ? r.width : lastPx.current;
+    const px = tablet ? Math.min(clampPx(saved, windowW), 360) : clampPx(saved, windowW);
     const onKey = (e: React.KeyboardEvent) => {
       const next = keyTo(e.key, px, windowW);
       if (next === null) return;
@@ -360,16 +371,16 @@ export function Roadie({ sites = false }: { sites?: boolean }) {
       r.setWidth(next, { save: false });
     };
     return (
-      <aside ref={panel} className="sticky top-0 flex h-dvh shrink-0 flex-col border-l border-[var(--roadie-border)] bg-[var(--roadie-bg)]" style={{ width: px }} data-testid="roadie-panel" data-width={px}>
-        <div role="separator" aria-orientation="vertical" aria-label="Resize Roadie" aria-valuenow={px} aria-valuemin={MIN_PX} aria-valuemax={maxPx(windowW)} tabIndex={0}
+      <aside ref={panel} className={tablet ? "fixed right-0 top-0 z-30 flex h-dvh flex-col border-l border-[var(--roadie-border)] bg-[var(--roadie-bg)] shadow-overlay" : "sticky top-0 flex h-dvh shrink-0 flex-col border-l border-[var(--roadie-border)] bg-[var(--roadie-bg)]"} style={{ width: px }} data-testid="roadie-panel" data-width={px}>
+        {!tablet && <div role="separator" aria-orientation="vertical" aria-label="Resize Roadie" aria-valuenow={px} aria-valuemin={MIN_PX} aria-valuemax={maxPx(windowW)} tabIndex={0}
           className="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize touch-none outline-none hover:bg-[var(--roadie-control-border)] focus-visible:bg-[var(--accent)]"
-          data-testid="roadie-resize" onPointerDown={startDrag} onKeyDown={onKey} onKeyUp={(e) => { if (keyTo(e.key, px, windowW) !== null) r.setWidth(px); }} />
-        <div className="flex items-center gap-2.5 px-3 py-3">
+          data-testid="roadie-resize" onPointerDown={startDrag} onKeyDown={onKey} onKeyUp={(e) => { if (keyTo(e.key, px, windowW) !== null) r.setWidth(px); }} />}
+        <div className="flex items-center gap-3 px-3 py-3">
           <Badge />
           <span className="font-display text-lg font-extrabold">Roadie</span>
-          <span className="ml-auto flex gap-1.5">
+          <span className="ml-auto flex gap-2">
             <button className={ghost} data-testid="roadie-new" onClick={r.newChat}>New chat</button>
-            <button className={ghost} data-testid="roadie-narrow" aria-label="Narrow Roadie" title="Narrow Roadie" onClick={() => r.setWidth("narrow")}><Chevron dir="right" /></button>
+            <button className={ghost} data-testid="roadie-narrow" aria-label="Narrow Roadie" title="Narrow Roadie" onClick={() => (tablet ? setTabletOpen(false) : r.setWidth("narrow"))}><Chevron dir="right" /></button>
           </span>
         </div>
         {chat}
@@ -377,29 +388,20 @@ export function Roadie({ sites = false }: { sites?: boolean }) {
     );
   }
 
-  if (!open) {
-    if (fieldFocused) return null; // the keyboard is up for some other field: the pill would float over it
-    return (
-      <button className="fixed inset-x-3 z-10 flex min-w-0 items-center gap-2.5 rounded-full bg-[var(--strong)] p-1.5 pr-4 text-left text-[var(--on-strong)] shadow-[var(--shadow)]"
-        style={{ bottom: "calc(var(--tabbar-h, 64px) + 8px)" }}
-        data-testid="roadie-pill" aria-label="Open Roadie" onClick={() => setOpen(true)}>
-        <Badge size={32} />
-        <span className="text-sm opacity-80">Ask or tell Roadie…</span>
-      </button>
-    );
-  }
+  // On a phone Roadie is the tab bar's Ask button (Shell), and this sheet when it's open.
+  if (!open) return null;
   return (
-    <div className="fixed inset-x-0 z-30 flex w-full max-w-full flex-col overflow-hidden rounded-t-2xl border border-[var(--roadie-border)] bg-[var(--roadie-bg)] shadow-2xl" data-testid="roadie-sheet"
+    <div className="fixed inset-x-0 z-30 flex w-full max-w-full flex-col overflow-hidden rounded-t-card border border-[var(--roadie-border)] bg-[var(--roadie-bg)] shadow-overlay" data-testid="roadie-sheet"
       style={{ bottom: kb.bottom, height: kb.height ? `min(75dvh, ${kb.height}px)` : "75dvh" }}>
-      <div className="flex items-center gap-2.5 px-3 py-3">
+      <div className="flex items-center gap-3 px-3 py-3">
         <Badge />
         <span className="font-display text-lg font-extrabold">Roadie</span>
-        <span className="ml-auto flex gap-1.5">
+        <span className="ml-auto flex gap-2">
           <button className={iconBtn} data-testid="roadie-new" aria-label="New chat" title="New chat" onClick={r.newChat}>
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M12 5v14M5 12h14" /></svg>
+            <Icon name="plus" size={20} />
           </button>
           <button className={iconBtn} data-testid="roadie-close" aria-label="Close Roadie" title="Close Roadie" onClick={() => setOpen(false)}>
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M6 6l12 12M18 6L6 18" /></svg>
+            <Icon name="close" size={20} />
           </button>
         </span>
       </div>

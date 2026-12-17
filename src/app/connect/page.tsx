@@ -140,7 +140,7 @@ export default function Connect() {
   };
 
   return (
-    <main className="mx-auto grid min-h-dvh max-w-md content-center gap-5 px-4 py-10" data-testid="connect">
+    <main className="mx-auto grid min-h-dvh max-w-md content-center gap-6 px-4 py-12" data-testid="connect">
       <h1 className="m-0"><img src="/logo-signin.svg" alt="Roadie" width={200} height={146} /></h1>
 
       {state.s === "loading" && <p className="s">Checking…</p>}
@@ -149,7 +149,7 @@ export default function Connect() {
       {state.s === "signedOut" && (
         <>
           <div className="grid gap-1">
-            <h2 className="font-display text-xl font-bold m-0">Connect Roadie to Claude</h2>
+            <h2 className="font-display text-xl font-extrabold m-0">Connect Roadie to Claude</h2>
             <p className="s">Sign in with the Google account you use for Roadie.</p>
           </div>
           {state.note && <p className="s" data-testid="connect-note">{state.note}</p>}
@@ -172,7 +172,7 @@ export default function Connect() {
         return (
           <>
             <div className="grid gap-1">
-              <h2 className="font-display text-xl font-bold m-0">Connect Roadie to {info.client}</h2>
+              <h2 className="font-display text-xl font-extrabold m-0">Connect Roadie to {info.client}</h2>
               <p className="s">Signed in as <b>{info.email ?? info.name}</b>. <button className="link" onClick={switchAccount} data-testid="connect-switch">Not you?</button></p>
             </div>
             {usable.length === 0 ? (

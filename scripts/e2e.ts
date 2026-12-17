@@ -16,9 +16,11 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { spawn } from "node:child_process";
+import { testPorts } from "./test-ports";
 
 const OUT_DIR = "test-output";
-const BASE_OFFSET = Number(process.env.TEST_PORT_OFFSET ?? 10);
+// This checkout's own test ports: a worktree can only use its claim (scripts/test-ports.ts).
+const BASE_OFFSET = testPorts().offset;
 const args = process.argv.slice(2);
 // Naming specs usually means a rerun of a few: one stack is quicker to start than four.
 const namedSpecs = args.some((a) => !a.startsWith("-"));
@@ -63,7 +65,7 @@ async function runShard(n: number): Promise<{ n: number; ok: boolean; seconds: n
   const out = fs.createWriteStream(file);
   const child = spawn("npx", ["firebase", "emulators:exec", "--config", config, "--only", "firestore,auth", "--project", "demo-band-tracker", `tsx scripts/seed.ts && ${playwright}`], {
     // Artist data nested under artists/{id}/… (tenancy phase 10's target) unless ROADIE_NESTED_PATHS=0: the seed and the app server agree.
-    env: { ...process.env, ROADIE_NESTED_PATHS: process.env.ROADIE_NESTED_PATHS ?? "1", TEST_PORT_OFFSET: String(offset), E2E_SHARD: String(n), GCLOUD_PROJECT: "demo-band-tracker", FORCE_COLOR: "0" },
+    env: { ...process.env, ROADIE_NESTED_PATHS: process.env.ROADIE_NESTED_PATHS ?? "1", TEST_PORT_OFFSET: String(offset), E2E_SHARD: String(n), GCLOUD_PROJECT: "demo-band-tracker", SEED_LIST_VIEW: "list", FORCE_COLOR: "0" },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let pending = "";

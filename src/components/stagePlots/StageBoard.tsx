@@ -184,19 +184,19 @@ export function StageBoard(props: StageBoardProps) {
     <div className="grid gap-2" data-testid="stage-board">
       {admin && (
         <div ref={strip} data-testid="plot-strip" data-drop={drag?.over === "strip" ? "on" : undefined}
-          className={`sticky top-0 z-10 flex min-h-14 flex-wrap items-center gap-2 rounded-xl border bg-surface px-3 py-2 md:static ${drag?.over === "strip" ? "border-accent bg-accent-soft" : "border-line"}`}>
+          className={`sticky top-0 z-10 flex min-h-14 flex-wrap items-center gap-2 rounded-card border bg-surface px-3 py-2 tablet:static ${drag?.over === "strip" ? "border-accent bg-accent-soft" : "border-line"}`}>
           <span className="s font-semibold">{armed ? "Tap the stage to drop it" : empty ? "Every circle is on the stage" : "To place"}</span>
           {waiting.inputs.map(({ n, input }) => (
             <button key={input.id} type="button" data-testid="strip-chip" data-ch={n} data-chip-id={input.id} aria-pressed={armed === input.id} aria-label={`Place input ${n}`}
               onPointerDown={(e) => begin(e, { kind: "chip", id: input.id })} onClick={chipClick(input.id)}
               style={{ touchAction: "none", opacity: draggingChip === input.id ? 0.35 : 1 }}
-              className={`grid size-9 cursor-grab place-items-center rounded-full bg-accent font-mono text-sm font-bold text-on-accent select-none ${armed === input.id ? "ring-4 ring-accent/40 outline-2 outline-offset-2 outline-accent" : ""}`}>{n}</button>
+              className={`grid size-9 cursor-grab place-items-center rounded-full bg-accent tabular-nums text-sm font-semibold text-on-accent select-none ${armed === input.id ? "ring-4 ring-accent/40 outline-2 outline-offset-2 outline-accent" : ""}`}>{n}</button>
           ))}
           {waiting.mixes.map(({ n, monitor }) => (
             <button key={monitor.id} type="button" data-testid="strip-chip" data-mix={n} data-chip-id={monitor.id} aria-pressed={armed === monitor.id} aria-label={`Place mix ${n}`}
               onPointerDown={(e) => begin(e, { kind: "chip", id: monitor.id })} onClick={chipClick(monitor.id)}
               style={{ touchAction: "none", opacity: draggingChip === monitor.id ? 0.35 : 1, background: "var(--sp-mix, #B07A00)", color: "#fff" }}
-              className={`grid h-8 min-w-10 cursor-grab place-items-center rounded-md px-1 text-sm font-bold select-none ${armed === monitor.id ? "ring-4 ring-accent/40 outline-2 outline-offset-2 outline-accent" : ""}`}>{`M${n}`}</button>
+              className={`grid h-8 min-w-10 cursor-grab place-items-center rounded-control px-1 text-sm font-semibold select-none ${armed === monitor.id ? "ring-4 ring-accent/40 outline-2 outline-offset-2 outline-accent" : ""}`}>{`M${n}`}</button>
           ))}
         </div>
       )}
@@ -205,7 +205,7 @@ export function StageBoard(props: StageBoardProps) {
         onPointerDown={admin ? onStageDown : undefined} onKeyDown={onStageKey}
         onFocus={(e) => { const t = (e.target as Element).closest?.(THING); if (t) props.onSelect(idOf(t)); }}
         style={{ touchAction: admin ? "none" : undefined, userSelect: "none", WebkitUserSelect: "none", cursor: armed ? "crosshair" : undefined }}
-        className="overflow-hidden rounded-xl border border-line bg-surface">
+        className="overflow-hidden rounded-card border border-line bg-surface">
         <StagePlotSvg plot={shown} highlight={highlight} className="block w-full" />
       </div>
       {admin && <p className="s">Drag circles and gear to place them. Snaps to ½ ft. With one focused, arrow keys nudge it, R turns gear 45°, Delete removes gear or sends a circle back.</p>}
@@ -215,11 +215,11 @@ export function StageBoard(props: StageBoardProps) {
           <span className="s font-semibold">Gear · drag onto the stage, or tap to add</span>
           <div className="flex flex-wrap gap-2" style={{ ["--ic-fill" as string]: "var(--surface)" }}>
             {TRAY.map((type) => (
-              <button key={type} type="button" data-testid={`tray-${type}`} title={ICONS[type].name} aria-label={`Add ${ICONS[type].name}`}
+              <button key={type} type="button" data-tile data-testid={`tray-${type}`} title={ICONS[type].name} aria-label={`Add ${ICONS[type].name}`}
                 onPointerDown={(e) => begin(e, { kind: "tray", type })}
                 onClick={(e) => { if (e.detail === 0) { const s = plot.stage; props.onAddItems([{ type, x: snap(s.widthFt / 2), y: snap(s.depthFt / 2) }]); } }}
                 style={{ touchAction: "none" }}
-                className="grid size-12 cursor-grab place-items-center rounded-lg border border-line bg-surface text-ink select-none hover:border-accent">
+                className="grid size-12 cursor-grab place-items-center rounded-control border border-line bg-surface text-ink select-none hover:border-accent">
                 <svg viewBox="-26 -26 52 52" width={36} height={36} aria-hidden dangerouslySetInnerHTML={{ __html: iconSvg(type) }} />
               </button>
             ))}
@@ -231,7 +231,7 @@ export function StageBoard(props: StageBoardProps) {
         <div aria-hidden className="pointer-events-none fixed z-50 -translate-x-1/2 -translate-y-1/2" style={{ left: drag.cx, top: drag.cy, ["--ic-fill" as string]: "var(--surface)" }}>
           {drag.src.kind === "tray"
             ? <svg viewBox="-26 -26 52 52" width={44} height={44} className="text-ink opacity-80" dangerouslySetInnerHTML={{ __html: iconSvg(drag.src.type) }} />
-            : <span className="grid size-9 place-items-center rounded-full bg-accent font-mono text-sm font-bold text-on-accent opacity-80">{chipLabel(plot, drag.src.kind === "chip" ? drag.src.id : "")}</span>}
+            : <span className="grid size-9 place-items-center rounded-full bg-accent tabular-nums text-sm font-semibold text-on-accent opacity-80">{chipLabel(plot, drag.src.kind === "chip" ? drag.src.id : "")}</span>}
         </div>
       )}
     </div>

@@ -156,7 +156,7 @@ async function main() {
   const fox = await v("Heron Theatre", "theater", "Boulder", "boulder", { capacity: 625, ages: "all", contactIds: [desmond], promoterIds: [promo1] });
   const creamery = await v("Creamery Arts Center", "listening", "Boulder", "boulder", { capacity: 200, ages: "all", sound: { provider: "venueProvided" }, contactIds: [wren], promoterIds: [promo2] });
   await db.update(ctx, "venues", deepend, { instagram: "deependdenver" });
-  const marisol = await v("Marisol' Other Side", "club", "Denver", "denver", { capacity: 400, ages: "21" });
+  const marisol = await v("Marisol's Other Side", "club", "Denver", "denver", { capacity: 400, ages: "21" });
   const washingtons = await v("Washington's", "club", "Fort Collins", "north", { capacity: 450, ages: "21" });
   const swallow = await v("Swallow Hill Music", "listening", "Denver", "denver", { capacity: 250, ages: "all" });
   // Calendar e2e: the room for the SEED_DATES.conflict pitch date. No other seeded pitch targets it, and no e2e spec names it.
@@ -184,9 +184,6 @@ async function main() {
   await seedTwoBandMember(ctx, artist, duoProject, other);
   await execute(bandCtx, "venues.update", { id: deepend, patch: { loadInNotes: "Alley door on Broadway; 20 minutes to load in.", notes: "Ask for Sam at the bar." } });
   await execute(other.ctx, "venues.update", { id: deepend, patch: { loadInNotes: "Fern Valley loads in the side door.", notes: "Ask for Rae. Fern Valley's own notes." } });
-  // The same room entered twice ("The Deep End" does not dedupe against "Deep End"): venues.mergeInto fixes it.
-  const deependDup = await v("The Deep End", "bar", "Denver", "denver", { website: "https://deep-end.example", notes: "Possible duplicate of Deep End." });
-  await execute(other.ctx, "venues.update", { id: deependDup, patch: { notes: "Fern Valley saw this room as The Deep End." } });
 
   const ums = await create("festivals", { name: "Riverbend Music Fest", type: "festival", address: { city: "Denver", state: "CO" }, genres: "Indie, rock, folk", typicalMonth: 7, website: "https://rmffest.example", sources: src("https://rmffest.example") });
   const levitt = await create("festivals", { name: "Levitt Pavilion Summer Series", type: "series", address: { city: "Littleton", state: "CO" }, typicalMonth: 6 });
@@ -200,7 +197,7 @@ async function main() {
 
   const pitch = (target: { kind: string; id: string; name: string }, status: string, extra: Record<string, unknown> = {}) =>
     create("pitches", { target, status, artistId: artist, pitchedAs: "trio", personnel: ["nora", "rudy", "hugo"].map((k) => mid[k]), assigneeId: uid.rudy, showIds: [], ...extra });
-  await pitch({ kind: "venue", id: marisol, name: "Marisol' Other Side" }, "idea");
+  await pitch({ kind: "venue", id: marisol, name: "Marisol's Other Side" }, "idea");
   await pitch({ kind: "venue", id: creamery, name: "Creamery Arts Center" }, "toPitch", { nextStep: { text: "Fill out the spring submission form", due: "2026-11-05" }, dates: [SEED_DATES.creamery1, SEED_DATES.creamery2] });
   const pLost = await pitch({ kind: "venue", id: pinehollow, name: "Pine Hollow Lounge" }, "pitched", { nextStep: { text: "Follow up with Rosa", due: "2026-10-28" }, notes: "Support slot, winter.", dates: ["2026-09-12", SEED_DATES.hold, SEED_DATES.holdAlt] });
   await pitch({ kind: "edition", id: folksEd, name: "Rocky Mountain Folks Festival 2027" }, "pitched", { assigneeId: uid.nora, nextStep: { text: "Check for decision", due: "2026-12-15" }, dates: ["2027-07-23"] });
@@ -290,6 +287,10 @@ async function main() {
   await create("setlists", {
     items: songIds.slice(0, 11).map((id, i) => ({ type: "song", songId: id, title: songSpecs[i][0], lengthSec: songSpecs[i][2], key: songSpecs[i][1] })),
   }, hiShow);
+  // One setlist template, one stage plot and one act to watch, so those pages have a record to open (and the size check can reach it).
+  await execute(bandCtx, "setlistTemplates.create", { name: "Two-hour dinner set", items: songIds.slice(0, 8).map((id) => ({ type: "song", songId: id })) });
+  await execute(bandCtx, "stagePlots.create", { name: "Full band", configurationId: "full-band", inputs: 8 });
+  await execute(bandCtx, "acts.create", { name: "Maple Street Collective", genres: ["Folk", "Americana"], shortlist: true });
   await create("showDeals", { pitchId: pDeepend, contactIds: [], deal: "guarantee" }, hiShow);
   await db.update(ctx, "pitches", pDeepend, { showIds: [hiShow] });
 
@@ -306,11 +307,11 @@ async function main() {
     linkTokens: {}, sentAt: new Date(),
   });
 
-  // Calendar e2e: a confirmed show on SEED_DATES.conflict at Marisol' Other Side (the same day as the Bluebird Room pitch date above).
+  // Calendar e2e: a confirmed show on SEED_DATES.conflict at Marisol's Other Side (the same day as the Bluebird Room pitch date above).
   await create("shows", {
-    ...showBase, date: SEED_DATES.conflict, status: "confirmed", venue: { id: marisol, name: "Marisol' Other Side", address: "Denver", city: "Denver" },
+    ...showBase, date: SEED_DATES.conflict, status: "confirmed", venue: { id: marisol, name: "Marisol's Other Side", address: "Denver", city: "Denver" },
     times: { loadIn: "19:00", soundcheck: "19:30", doors: "20:30", set: "21:15", setLengthSec: 2700 }, billedAs: "trio", personnel: cfg("trio"),
-    sound: { provider: "venueProvided", notes: "House engineer" }, dayOfContact: { name: "Marisol' door manager", phone: "(303) 555-0188" },
+    sound: { provider: "venueProvided", notes: "House engineer" }, dayOfContact: { name: "Marisol's door manager", phone: "(303) 555-0188" },
   });
 
   const playedShow = await create("shows", {
@@ -319,6 +320,24 @@ async function main() {
     needs: { poster: false, backline: false, merch: true }, checklists: [],
   });
   await create("showDeals", { contactIds: [wren], deal: "guarantee", paidAttendance: 112 }, playedShow);
+
+  // --- a tour (#11): Front Range Spring 2027, planned on Spring West's money project: one booked show, two options (pitches with dates) and open nights ---
+  const tourShow = ((await execute(bandCtx, "shows.create", { date: SEED_DATES.tourShow, venueId: fox, status: "confirmed", billedAs: "trio", personnel: cfg("trio"), deal: { deal: "guarantee", guarantee: 60000 } })).result as { id: string }).id;
+  const frontRange = ((await execute(bandCtx, "tours.create", {
+    name: "Front Range Spring 2027", projectId: tourProject, status: "planning", startDate: SEED_DATES.tourStart, endDate: SEED_DATES.tourEnd, billedAs: "trio",
+    notes: "Five nights along the Front Range before the festival season. Two rooms still to confirm.",
+    leavingFrom: { name: "Denver", address: "Denver, CO, USA", lat: 39.7392, lng: -104.9903 },
+  })).result as { id: string }).id;
+  await execute(bandCtx, "tours.addShow", { tourId: frontRange, showId: tourShow });
+  // One drive on the show day, Denver to Boulder. Seeding runs before the fake maps service is up, so the entry may get no miles and
+  // minutes from directions: write the fake's fixed answer (18.4 mi, 26 min) so the Drive column has something to show on dev and in e2e.
+  const drive = (await execute(bandCtx, "tours.entries.add", {
+    tourId: frontRange, kind: "drive", date: SEED_DATES.tourShow, leaveBy: "15:00",
+    from: { name: "Denver", address: "Denver, CO, USA", lat: 39.7392, lng: -104.9903 }, to: { name: "Boulder", address: "Boulder, CO, USA", lat: 40.015, lng: -105.2705 },
+  })).result as { id: string; miles?: number };
+  if (drive.miles === undefined) await db.update(ctx, pathOf("entries", { artistId: artist, parent: { kind: "tours", id: frontRange } }), drive.id, { miles: 18.4, minutes: 26 });
+  await execute(bandCtx, "tours.addPitch", { tourId: frontRange, venueId: bluebird, dates: [SEED_DATES.tourOption1, SEED_DATES.tourOption2] });
+  await execute(bandCtx, "tours.addPitch", { tourId: frontRange, venueId: marisol, dates: [SEED_DATES.tourOption2] });
 
   // --- fans (the email list): one already sent to the email provider, two not, one with no city ---
   const fan = (email: string, extra: Record<string, unknown>) =>
@@ -360,7 +379,15 @@ async function main() {
   await create("statSnapshots", { source: "spotifyApi", date: "2026-10-21", followers: 1840, popularity: 31 }, snapshotId(artist, "spotifyApi", "2026-10-21"));
   await create("statSnapshots", { source: "spotifyApi", date: "2026-10-22", followers: 1852, popularity: 31 }, snapshotId(artist, "spotifyApi", "2026-10-22"));
 
-  console.log("Seeded: 7 musicians, 6 users in 2 artists (Fern Valley Trio shares the venue directory), artist with 4 configurations, 9 venues, 3 festivals, 10 pitches, 4 shows, 12 songs, 1 show setlist, 5 projects, 1 release with 10 tracks, 6 expenses, 4 income, 3 payouts.");
+  // The e2e run asks everyone to start in the List (SEED_LIST_VIEW=list): the specs read rows and header cells, and the grid is the
+  // default on a desktop. Specs of the grid itself clear it for their own person.
+  if (process.env.SEED_LIST_VIEW === "list") {
+    const artists = await db.list(systemCtx("seed"), "artists");
+    for (const u of (await adminAuth().listUsers()).users) {
+      await firestore().doc(`userPrefs/${u.uid}`).set({ uid: u.uid, listViews: Object.fromEntries(artists.map((a) => [a.id, { "*": { view: "list" } }])) }, { merge: true });
+    }
+  }
+  console.log("Seeded: 7 musicians, 6 users in 2 artists (Fern Valley Trio shares the venue directory), artist with 4 configurations, 8 venues, 3 festivals, 10 pitches, 4 shows, 12 songs, 1 show setlist, 5 projects, 1 release with 10 tracks, 6 expenses, 4 income, 3 payouts.");
 }
 
 /** The second artist: Fern Valley Trio, with one admin (Olga), one song and one expense. Returns a context for her band. */
@@ -411,7 +438,7 @@ async function seedTwoBandMember(noraCtx: ReturnType<typeof importCtx>, nora: st
 async function seedEmailTemplates(create: (path: string, doc: Record<string, unknown>, id?: string) => Promise<string>) {
   await create("emailTemplates", { name: "First pitch", subject: "{{venue.name}} · Nora Quill Band", body: "Hi {{contact.firstName}},\n\nWe're a Denver band... Live video: {{artist.video}}\n\nThanks,\n{{user.name}}", targetKinds: ["venue", "promoter"] });
   await create("emailTemplates", { name: "Follow up", subject: "Following up · {{artist.name}}", body: "Hi {{contact.firstName}},\n\nChecking back on {{target.name}}. Live video: {{artist.video}}\n\nThanks,\n{{user.firstName}}", targetKinds: [] });
-  await create("emailTemplates", { name: "Follow up", subject: "Following up · Nora Quill Band", body: "Hi {{contact.firstName}},\n\nChecking back on {{venue.name}}.\n\nThanks,\n{{user.name}}", targetKinds: ["venue", "promoter", "edition"] });
+  await create("emailTemplates", { name: "Venue follow-up", subject: "Following up · Nora Quill Band", body: "Hi {{contact.firstName}},\n\nChecking back on {{venue.name}}.\n\nThanks,\n{{user.name}}", targetKinds: ["venue", "promoter", "edition"] });
 }
 
 /** This seed's artist is written with db.create rather than artists.create, so it needs the checklist templates too. */

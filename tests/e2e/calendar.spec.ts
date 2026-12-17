@@ -26,7 +26,7 @@ test("admin sees shows, pitch dates and deadlines, and a day with a show and a p
   await expect(page.getByRole("heading", { name: "Calendar", exact: true })).toBeVisible();
 
   const conflict = page.getByRole("button", { name: SEED.conflict });
-  await expect(conflict).toContainText("Marisol' Other Side");
+  await expect(conflict).toContainText("Marisol's Other Side");
   await expect(conflict).toContainText("Bluebird Room");
   await conflict.click();
   await expect(page.getByRole("heading", { level: 2, name: longDay(SEED.conflict) })).toBeVisible();
@@ -50,14 +50,14 @@ test("the legend's boxes and the All / Confirmed / Possible picks show just what
   await page.goto(A(`/calendar?m=${monthOf(SEED.conflict)}`));
   const day = page.getByRole("button", { name: SEED.conflict });
   const filter = page.getByTestId("calendar-filter");
-  await expect(day).toContainText("Marisol' Other Side");
+  await expect(day).toContainText("Marisol's Other Side");
   await expect(day).toContainText("Bluebird Room");
   await expect(filter.getByRole("tab", { name: "All" })).toHaveAttribute("aria-selected", "true");
 
   // Possible: holds and pitch dates only.
   await filter.getByRole("tab", { name: "Possible" }).click();
   await expect(day).toContainText("Bluebird Room");
-  await expect(day).not.toContainText("Marisol' Other Side");
+  await expect(day).not.toContainText("Marisol's Other Side");
   await expect(page.getByTestId("legend-pitchDate")).toBeChecked();
   await expect(page.getByTestId("legend-confirmed")).not.toBeChecked();
   // The conflict still shows: it is worked out from every item, whatever is ticked.
@@ -66,7 +66,7 @@ test("the legend's boxes and the All / Confirmed / Possible picks show just what
 
   // Confirmed: confirmed shows and rehearsals only.
   await filter.getByRole("tab", { name: "Confirmed" }).click();
-  await expect(day).toContainText("Marisol' Other Side");
+  await expect(day).toContainText("Marisol's Other Side");
   await expect(day).not.toContainText("Bluebird Room");
 
   // A hand-picked mix selects no quick pick, and survives a reload.

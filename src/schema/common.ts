@@ -54,6 +54,13 @@ export const commonShape = {
   via,
   runId: z.string(),
   deletedAt: ts.nullable(),
+  /**
+   * Create, then edit: a record someone started with "New" that isn't finished. A draft has no side effects (no calendar event,
+   * Bandsintown item, pitch link or money) and is left out of every list, search and total (db.list / db.query hide it unless asked,
+   * and so do the client hooks); only its own page shows it. Written by `drafts.start` and cleared by `drafts.publish` (never auto-promoted);
+   * "Discard draft" deletes it. Server-stamped: no command input or patch can set it.
+   */
+  draft: z.boolean().optional(),
   /** +1 on every write (create = 1). Documents written before this existed have none: treat as 0. */
   rev: z.number().int().optional(),
   /**
@@ -66,7 +73,7 @@ export const commonKeys = Object.keys(commonShape) as (keyof typeof commonShape)
 /** Mask to `.omit()` the server-stamped fields to get the input schema. */
 export const serverMask = {
   id: true, schemaVersion: true, createdAt: true, updatedAt: true, createdBy: true, updatedBy: true,
-  via: true, runId: true, deletedAt: true, rev: true, adoptedAt: true,
+  via: true, runId: true, deletedAt: true, rev: true, adoptedAt: true, draft: true,
 } as const;
 
 /** Booking data keeps where each fact came from. */

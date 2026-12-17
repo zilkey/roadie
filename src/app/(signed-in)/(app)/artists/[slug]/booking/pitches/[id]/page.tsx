@@ -2,7 +2,7 @@
 import { useParams } from "next/navigation";
 import Link, { useMaybeArtist } from "@/lib/artist";
 import { AdminOnly } from "@/components/Guard";
-import { PageTitle } from "@/components/ui";
+import { PageHeader } from "@/components/ui";
 import { useDoc } from "@/lib/firestore-hooks";
 import { MemberDates } from "@/components/shows/PitchAvailability";
 import { PitchBody } from "@/components/booking/PitchBody";
@@ -35,8 +35,8 @@ function PitchRoute() {
 function MemberAsks() {
   const { id } = useParams<{ id: string }>();
   return (
-    <div className="mx-auto grid w-full max-w-md gap-5" data-testid="member-asks">
-      <PageTitle title="Can you play?" />
+    <div className="mx-auto grid w-full max-w-md gap-6" data-testid="member-asks">
+      <PageHeader title="Can you play?" />
       <MemberDates pitchId={id}
         empty={<div className="card"><p className="s" data-testid="member-asks-none">Nothing to answer here. <Link href="/calendar">Back to the calendar</Link></p></div>} />
     </div>

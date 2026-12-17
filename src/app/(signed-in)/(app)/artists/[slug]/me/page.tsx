@@ -4,7 +4,7 @@ import { useProfile } from "@/lib/auth";
 import { useDoc } from "@/lib/firestore-hooks";
 import { runCommand } from "@/lib/commands";
 import type { SaveState } from "@/lib/autosave";
-import { ErrorBox, PageTitle } from "@/components/ui";
+import { ErrorBox, PageHeader, StatusBadge } from "@/components/ui";
 import { SaveStatus } from "@/components/SaveStatus";
 import { DrivingFields, DrivingValues, carsChanged, draftsToCars, homeLabel, mergeSaved, toDrafts, type CarDraft, type DrivingPatch } from "@/components/people/DrivingFields";
 import type { DrivingSettings, User } from "@/schema";
@@ -16,8 +16,8 @@ export default function MySettingsPage() {
   // users/{uid}: the signed-in person reads their own (firestore.rules). Writes go through me.updateDriving.
   const { doc, loading, error } = useDoc<User>("users", uid);
   return (
-    <div className="grid gap-5">
-      <PageTitle title="My settings" />
+    <div className="grid gap-6">
+      <PageHeader title="Your profile" meta="Your own settings. Only you and the band's admins see them." />
       <ErrorBox error={error ?? null} />
       {loading ? null : <Driving saved={doc?.driving} />}
     </div>
@@ -61,18 +61,18 @@ function Driving({ saved }: { saved?: DrivingSettings }) {
     <section className={`card${editing ? " editing" : ""}`} data-testid="me-driving-card" aria-labelledby="driving-title">
       <div className="card-head">
         <div>
-          <h2 id="driving-title" className="text-lg font-bold">Driving &amp; gas</h2>
+          <h2 id="driving-title" className="text-lg font-extrabold">Driving &amp; gas</h2>
           {!editing && <p className="s">Used to fill in gas expenses for rehearsals and shows.</p>}
         </div>
-        {editing ? <span className="tag">Editing</span>
+        {editing ? <StatusBadge status="editing" tone="active" />
           : <button type="button" className="card-edit" onClick={() => { setError(null); setEditing(true); }} data-testid="me-edit">Edit</button>}
       </div>
 
       {editing ? (
         <div className="grid gap-4" data-testid="me-form">
           {empty && (
-            <div className="grid gap-2 rounded-[14px] bg-accent-soft p-4">
-              <p className="font-bold">Make gas expenses one tap</p>
+            <div className="grid gap-2 rounded-card bg-divider p-4">
+              <p className="font-semibold">Make gas expenses one tap</p>
               <p className="s">Add your home address and your car&apos;s MPG once. After that, logging gas for a rehearsal or show fills itself in. Drive more than one car? Add each; you pick one when you log gas.</p>
             </div>
           )}

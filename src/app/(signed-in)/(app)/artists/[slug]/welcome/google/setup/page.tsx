@@ -1,10 +1,11 @@
 "use client";
+import { OnboardingPage } from "@/components/welcome/Onboarding";
 import { useEffect, useRef, useState } from "react";
 import NextLink from "next/link";
 import { AdminOnly } from "@/components/Guard";
 import { FolderCard } from "@/components/google/FolderCard";
 import { list, type Calendar, type Status } from "@/components/google/shared";
-import { ErrorBox, useCommand } from "@/components/ui";
+import { ErrorBox, TableLoading, useCommand } from "@/components/ui";
 import { useArtist } from "@/lib/artist";
 import { runCommand } from "@/lib/commands";
 import { artistPath } from "@/lib/routes";
@@ -32,11 +33,8 @@ function Setup() {
 
   const me = status?.me;
   return (
-    <div className="mx-auto grid max-w-xl gap-5" data-testid="welcome-google-setup">
-      <div className="grid gap-1 text-center">
-        <h1 className="page-title" data-testid="page-title">Set up Google</h1>
-      </div>
-      {!status ? <p className="s" data-testid="google-loading">Loading…</p> : (
+    <OnboardingPage step="google" testid="welcome-google-setup" title="Set up Google" sub="Pick the band's Drive folder and calendar.">
+      {!status ? <TableLoading testid="google-loading" rows={3} /> : (
         <>
           {me?.features.length ? (
             <p className="m-0 font-semibold" style={{ color: "var(--success-text)" }} role="status" data-testid="google-connected">Connected as {me.googleEmail} for {list(me.features)}.</p>
@@ -52,8 +50,8 @@ function Setup() {
           {status.calendarReady && <CalendarPick status={status} onChange={setStatus} />}
         </>
       )}
-      <NextLink href={artistPath(artist.slug, "/welcome")} className="btn text" data-testid="google-finish-later">Finish later in Settings</NextLink>
-    </div>
+      <NextLink href={artistPath(artist.slug, "/welcome")} className="btn quiet justify-self-center" data-testid="google-finish-later">Finish later in Settings</NextLink>
+    </OnboardingPage>
   );
 }
 
@@ -82,7 +80,7 @@ function CalendarPick({ status, onChange }: { status: Status; onChange(s: Status
       {cals && cals.length === 0 && <span className="s" data-testid="calendar-empty">No calendars in your Google account.</span>}
       <div className="grid gap-0" role="radiogroup" aria-labelledby="welcome-calendar-title" data-testid="calendar-list">
         {(cals ?? []).map((c) => (
-          <label key={c.id} className="inline-flex min-h-11 cursor-pointer items-center gap-2.5 self-start" data-testid={`calendar-hit-${c.name}`}>
+          <label key={c.id} className="inline-flex min-h-control cursor-pointer items-center gap-3 self-start" data-testid={`calendar-hit-${c.name}`}>
             <input type="radio" name="band-calendar" className="m-0 h-[18px] w-[18px]" checked={pick === c.id} disabled={!c.canWrite}
               onChange={() => { setPick(c.id); setSaved(false); }} data-testid="calendar-choose" />
             <span><b>{c.name}</b> <span className="s">· {c.primary ? "Your own calendar" : c.canWrite ? "You can add events" : "View only"}</span></span>

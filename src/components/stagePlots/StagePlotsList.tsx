@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link, { useArtist, useArtistRouter as useRouter } from "@/lib/artist";
 import { draftPath } from "@/schema/drafts";
 import type { StagePlot } from "@/schema";
-import { ErrorBox, PageTitle, Select, useCommand } from "@/components/ui";
+import { Button, Drawer, EmptyState, ErrorBox, PageHeader, PlusIcon, Select, useCommand, TextInput } from "@/components/ui";
 import { DraftNote } from "@/components/drafts/UnfinishedCard";
 import { useCollection } from "@/lib/firestore-hooks";
 import { useDraft, useHasDraft } from "@/lib/drafts";
@@ -38,13 +38,13 @@ function NewPlot({ plots, onClose }: { plots: (StagePlot & { id: string })[]; on
     }, { clientMutationId: mutationId.current, clearDraft: draft.draftId });
     if (r?.id) { await draft.clear(); router.push(`/stage-plots/${r.id}`); }
   }
-  async function cancel() { await draft.clear({ reset: true }); onClose(); }
+  async function cancel() { await draft.discard(); onClose(); }
 
   return (
-    <form className="card" onSubmit={add} data-testid="new-plot-form">
-      <h2>New stage plot</h2>
+    <Drawer open onClose={() => void cancel()} title="New stage plot" header={<b>New stage plot</b>} testid="new-plot-drawer">
+    <form className="grid gap-3 p-4" onSubmit={add} data-testid="new-plot-form">
       <label className="grid gap-1"><span className="s">Name</span>
-        <input className="input" placeholder="Full band" value={v.name} disabled={!draft.ready} onChange={(e) => set({ name: e.target.value })} data-testid="new-plot-name" aria-label="Plot name" /></label>
+        <TextInput placeholder="Full band" value={v.name} disabled={!draft.ready} onChange={(e) => set({ name: e.target.value })} data-testid="new-plot-name" aria-label="Plot name" /></label>
       {lineups.length > 0 && (
         <label className="grid gap-1"><span className="s">Lineup (optional)</span>
           <Select value={v.configurationId} options={lineups.map((c) => [c.id, c.name] as const)} placeholder="Any lineup" onChange={(x) => set({ configurationId: x })} testid="new-plot-lineup" label="Lineup" /></label>
@@ -55,15 +55,16 @@ function NewPlot({ plots, onClose }: { plots: (StagePlot & { id: string })[]; on
       )}
       {!copying && (
         <label className="grid gap-1"><span className="s">How many inputs?</span>
-          <input className="input" type="number" min={0} max={64} inputMode="numeric" value={v.inputs} onChange={(e) => set({ inputs: e.target.value })} data-testid="new-plot-inputs" aria-label="How many inputs?" /></label>
+          <TextInput type="number" min={0} max={64} inputMode="numeric" value={v.inputs} onChange={(e) => set({ inputs: e.target.value })} data-testid="new-plot-inputs" aria-label="How many inputs?" /></label>
       )}
       <div className="flex gap-2">
-        <button className="btn acc" disabled={busy || !draft.ready || !v.name.trim() || (!copying && !okCount)} data-testid="new-plot-add">Create</button>
-        <button type="button" className="btn ghost" onClick={cancel} data-testid="new-plot-cancel">Cancel</button>
+        <Button variant="primary" type="submit" disabled={busy || !draft.ready || !v.name.trim() || (!copying && !okCount)} testid="new-plot-add">Create</Button>
+        <Button onClick={cancel} testid="new-plot-cancel">Cancel</Button>
       </div>
       <DraftNote restoredAt={draft.restoredAt} status={draft.status} onStartOver={() => void draft.clear({ reset: true })} />
       <ErrorBox error={error} />
     </form>
+    </Drawer>
   );
 }
 
@@ -80,25 +81,25 @@ export function StagePlotsList() {
   const shown = rows.filter((p) => !lineup || (lineup === "none" ? !p.configurationId : p.configurationId === lineup));
   const lineupName = (id?: string | null) => lineups.find((c) => c.id === id)?.name;
 
+  // The empty state repeats the header's button under its own testid, so the two never clash.
+  const newPlot = (testid: string) => admin ? <Button variant="primary" icon={<PlusIcon />} onClick={() => setAdding(true)} testid={testid}>New stage plot</Button> : undefined;
   return (
-    <div className="grid gap-3" data-testid="stage-plots-list">
-      <PageTitle
-        title="Stage plots"
-        center
-        pill={lineups.length > 0 && rows.length > 0 && (
-          <div className="w-56"><Select value={lineup} options={[...lineups.map((c) => [c.id, c.name] as const), ["none", "No lineup"] as const]} placeholder="All lineups" onChange={setLineup} testid="plot-filter" label="Filter by lineup" /></div>
-        )}
-        actions={admin && !adding && <button type="button" className="btn acc" onClick={() => setAdding(true)} data-testid="add-plot">+ New stage plot</button>}
-      />
+    <div className="grid gap-4" data-testid="stage-plots-list">
+      <PageHeader title="Stage plots" center primary={newPlot("add-plot")} />
+      {lineups.length > 0 && rows.length > 0 && (
+        <div className="w-56"><Select value={lineup} options={[...lineups.map((c) => [c.id, c.name] as const), ["none", "No lineup"] as const]} placeholder="All lineups" onChange={setLineup} testid="plot-filter" label="Filter by lineup" /></div>
+      )}
       {admin && adding && <NewPlot plots={rows} onClose={() => setAdding(false)} />}
-      {!col.loading && rows.length === 0 && <div className="empty"><span>No stage plots yet.</span></div>}
-      {!col.loading && rows.length > 0 && shown.length === 0 && <div className="empty"><span>No stage plots for that lineup.</span></div>}
-      {shown.map((p) => (
-        <Link key={p.id} href={`/stage-plots/${p.id}`} className="card" data-testid={`plot-${p.id}`}>
-          <div className="flex items-center justify-between gap-2"><b>{p.name}</b><span className="s font-semibold">Open ›</span></div>
-          <span className="s">{lineupName(p.configurationId) ?? "Any lineup"} · v{p.version} · {summary({ inputs: p.inputs ?? [], items: p.items ?? [], monitors: p.monitors ?? [] }).text}</span>
-        </Link>
-      ))}
+      {!col.loading && rows.length === 0 && <EmptyState title="No stage plots yet" body="A stage plot shows where everyone stands, with a channel list for the sound engineer." action={newPlot("add-plot-empty")} />}
+      {!col.loading && rows.length > 0 && shown.length === 0 && <EmptyState compact title="No stage plots for that lineup." />}
+      <div className="grid gap-2">
+        {shown.map((p) => (
+          <Link key={p.id} href={`/stage-plots/${p.id}`} className="card" data-testid={`plot-${p.id}`}>
+            <div className="flex items-center justify-between gap-2"><b>{p.name}</b><span className="s font-semibold">Open ›</span></div>
+            <span className="s">{lineupName(p.configurationId) ?? "Any lineup"} · v{p.version} · {summary({ inputs: p.inputs ?? [], items: p.items ?? [], monitors: p.monitors ?? [] }).text}</span>
+          </Link>
+        ))}
+      </div>
     </div>
   );
 }

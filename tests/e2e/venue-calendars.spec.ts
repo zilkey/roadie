@@ -94,13 +94,16 @@ test("an admin browses every venue's upcoming shows, a page at a time, and opens
   await expect(shows(page)).toHaveCount(3);
   await expect(page.locator("html")).not.toHaveAttribute("data-list-restoring"); // its own scroll back is done (to the top)
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  // The click would scroll a link that sits half off the top of this short window into view; do that first, so the place read here is the one left.
+  const venueLink = shows(page).nth(2).getByTestId(/^calendar-show-venue-/);
+  await venueLink.scrollIntoViewIfNeeded();
   const y = await page.evaluate(() => window.scrollY);
   expect(y).toBeGreaterThan(100);
-  await shows(page).nth(2).getByTestId(/^calendar-show-venue-/).click();
+  await venueLink.click();
   await expect(page.getByTestId("venue-page")).toBeVisible();
   // the trail names the list it came from, and goes back to it
-  await expect(page.getByTestId("crumb-1")).toHaveText("Venue calendars");
-  await page.getByTestId("crumb-1").click();
+  await expect(page.getByTestId("breadcrumbs-1")).toHaveText("Venue calendars");
+  await page.getByTestId("breadcrumbs-1").click();
   await expect(page).toHaveURL(/\/booking\/calendars\?show=all$/);
   await expect(shows(page)).toHaveCount(3);
   // Where it was, or as far down as the list now goes (its New chips clear once it has been looked at, so it can come back shorter).
@@ -151,7 +154,7 @@ test("Pitch this: one click adds the show to the venue's pitch; the filled flag 
   await dlg.getByTestId("unpitch-open").click();
   await expect(page).toHaveURL(/\/booking\/pitches\/[^/]+$/);
   // a retry adds the note again, next to the earlier attempt's: any one of them will do
-  await expect(page.getByText("Added Headline Example Trio on Fri, May 9 (from the venue's calendar)").first()).toBeVisible();
+  await expect(page.getByText("Added Headline Example Trio on Fri, May 9, 2031 (from the venue's calendar)").first()).toBeVisible();
   await page.goBack();
   await everyShow(page);
 

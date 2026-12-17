@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { AdminOnly } from "@/components/Guard";
-import { ErrorBox, PageTitle, useCommand } from "@/components/ui";
+import { ConfirmDialog, ErrorBox, PageHeader, StatusBadge, TableLoading, useCommand } from "@/components/ui";
 import { runCommand } from "@/lib/commands";
 import { FolderCard } from "@/components/google/FolderCard";
 import { ShortcutCard } from "@/components/google/ShortcutCard";
@@ -50,12 +50,13 @@ function GoogleSettings() {
     if (s) setStatus(s);
   }
 
+  const [disconnecting, setDisconnecting] = useState(false);
   const me = status?.me;
   const adds = picked.some((f) => !me?.features.includes(f));
   return (
-    <div className="grid gap-5">
-      <PageTitle title="Google" sub="Send pitches from Gmail, put shows and rehearsals on the band calendar, and find song files in Drive." />
-      {!status ? <p className="s" data-testid="google-loading">Loading…</p> : !status.configured ? (
+    <div className="grid gap-6">
+      <PageHeader title="Google" meta="Send pitches from Gmail, put shows and rehearsals on the band calendar, and find song files in Drive." />
+      {!status ? <TableLoading testid="google-loading" rows={3} /> : !status.configured ? (
         <NotConfiguredCard />
       ) : (
         <>
@@ -65,14 +66,14 @@ function GoogleSettings() {
             </p>
           )}
           <section className="card" data-testid="google-me" aria-labelledby="google-me-title">
-            <div className="card-head"><h2 id="google-me-title">Your Google account</h2>{me && <span className="tag" data-testid="google-me-email">{me.googleEmail}</span>}</div>
+            <div className="card-head"><h2 id="google-me-title">Your Google account</h2>{me && <StatusBadge status="connected" tone="good" testid="google-me-email" label={me.googleEmail} />}</div>
             <p className="m-0" data-testid="google-me-status">
               {me?.features.length ? <>Connected for {list(me.features)}.</> : "Not connected. Roadie only gets the parts you tick, and you can disconnect any time."}
             </p>
             <div className="grid gap-0">
               <span className="lbl">Connect Google for</span>
               {FEATURES.map(([f, name, what]) => (
-                <label key={f} className="inline-flex min-h-11 cursor-pointer items-center gap-2.5 self-start">
+                <label key={f} className="inline-flex min-h-control cursor-pointer items-center gap-3 self-start">
                   <input type="checkbox" className="m-0 h-[18px] w-[18px]" checked={picked.includes(f)} data-testid={`google-pick-${f}`}
                     onChange={(e) => setPicked((p) => (e.target.checked ? [...p, f] : p.filter((x) => x !== f)))} />
                   <span><b>{name}</b> <span className="s">· {what}</span></span>
@@ -82,7 +83,7 @@ function GoogleSettings() {
             {note && <p className="s m-0" role="status" data-testid="google-note">{note}</p>}
             <ErrorBox error={error} />
             <div className="card-foot"><div className="end">
-              {me && <button type="button" className="btn text" disabled={busy} onClick={() => act("google.disconnect")} data-testid="google-disconnect">Disconnect</button>}
+              {me && <button type="button" className="btn quiet" disabled={busy} onClick={() => setDisconnecting(true)} data-testid="google-disconnect">Disconnect</button>}
               <button type="button" className="btn acc" disabled={busy || !picked.length} onClick={connect} data-testid="google-connect">
                 {!me ? "Connect Google" : adds ? "Add to connection" : "Reconnect"}
               </button>
@@ -90,7 +91,7 @@ function GoogleSettings() {
           </section>
 
           <section className="card" data-testid="google-booking-mail" aria-labelledby="google-booking-mail-title">
-            <div className="card-head"><h2 id="google-booking-mail-title">Booking mailbox</h2>{status.bookingMail && <span className="tag" data-testid="booking-mail-email">{status.bookingMail.email}</span>}</div>
+            <div className="card-head"><h2 id="google-booking-mail-title">Booking mailbox</h2>{status.bookingMail && <StatusBadge status="connected" tone="neutral" testid="booking-mail-email" label={status.bookingMail.email} />}</div>
             <p className="m-0" data-testid="booking-mail-status">
               {status.bookingMail
                 ? <>Every admin&apos;s booking emails go out from, and drafts land in, <b>{status.bookingMail.isMe ? "your" : `${status.bookingMail.name}’s`}</b> Gmail. Searches look there too, and each message shows which admin wrote it.
@@ -100,7 +101,7 @@ function GoogleSettings() {
             {(status.bookingMail?.isMe || me?.features.includes("gmail")) && (
               <div className="card-foot"><div className="end">
                 {status.bookingMail?.isMe
-                  ? <button type="button" className="btn text" disabled={busy} onClick={() => act("google.clearBookingMail")} data-testid="booking-mail-clear">Stop using my Gmail</button>
+                  ? <button type="button" className="btn quiet" disabled={busy} onClick={() => act("google.clearBookingMail")} data-testid="booking-mail-clear">Stop using my Gmail</button>
                   : <button type="button" className="btn" disabled={busy} onClick={() => act("google.useForBookingMail")} data-testid="booking-mail-use">Use my Gmail</button>}
               </div></div>
             )}
@@ -122,6 +123,9 @@ function GoogleSettings() {
           </section>
         </>
       )}
+      <ConfirmDialog open={disconnecting} title="Disconnect Google?" danger confirmLabel="Disconnect" busy={busy} testid="google-disconnect-confirm"
+        body="Roadie stops sending from your Gmail, adding to the band calendar and searching your Drive until you connect again. Nothing already sent or saved is removed."
+        onCancel={() => setDisconnecting(false)} onConfirm={() => { setDisconnecting(false); void act("google.disconnect"); }} />
       {status && <CalendarCard status={status} onChange={setStatus} />}
       {status && <FolderCard which="band" status={status} onChange={setStatus} />}
       {status && <FolderCard which="charts" status={status} onChange={setStatus} />}
@@ -192,7 +196,7 @@ function CalendarCard({ status, onChange }: { status: Status; onChange(s: Status
           <span className="lbl">Your calendars</span>
           {found.length === 0 && <span className="s" data-testid="calendar-empty">No calendars in your Google account.</span>}
           {found.map((c) => (
-            <div key={c.id} className="flex items-center gap-2 rounded-lg border border-line p-2" data-testid={`calendar-hit-${c.name}`}>
+            <div key={c.id} className="flex items-center gap-2 rounded-control border border-line p-2" data-testid={`calendar-hit-${c.name}`}>
               <span className="grid min-w-0 flex-1"><b className="truncate text-sm">{c.name}</b><span className="s">{c.primary ? "Your own calendar" : c.canWrite ? "You can add events" : "View only"}</span></span>
               <button type="button" className="btn acc sm" disabled={busy || !c.canWrite || c.id === cal?.id} onClick={() => void choose(c.id)} data-testid="calendar-choose">
                 {c.id === cal?.id ? "Current" : "Choose"}
@@ -205,7 +209,7 @@ function CalendarCard({ status, onChange }: { status: Status; onChange(s: Status
       {(found || cal) && (
         <div className="card-foot"><div className="end">
           {found
-            ? <button type="button" className="btn text" onClick={() => { setFound(null); setError(null); }} data-testid="calendar-cancel">Cancel</button>
+            ? <button type="button" className="btn quiet" onClick={() => { setFound(null); setError(null); }} data-testid="calendar-cancel">Cancel</button>
             : <button type="button" className="btn ghost" disabled={busy} onClick={() => void checkAccess()} data-testid="calendar-check-access">Check my access</button>}
         </div></div>
       )}

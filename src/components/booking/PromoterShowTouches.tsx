@@ -24,7 +24,7 @@ export function PromoterShowTouches({ pitchIds, onInsert }: { pitchIds: string[]
   if (!touches.length) return null;
   const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   return (
-    <div className="grid gap-1.5" data-testid="promoter-show-touches">
+    <div className="grid gap-2" data-testid="promoter-show-touches">
       <span className="lbl">Pitched shows</span>
       <ul className="grid gap-1">
         {touches.map((t) => (

@@ -1,12 +1,14 @@
 "use client";
+import { placeLabels } from "@/lib/booking";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { draftPath } from "@/schema/drafts";
-import { Dialog, ErrorBox, useCommand } from "@/components/ui";
+import { Dialog, ErrorBox, Segmented, useCommand, TextInput } from "@/components/ui";
 import { DraftNote } from "@/components/drafts/UnfinishedCard";
 import { FormFields, contactForm, useBooking, type Values } from "@/components/booking/common";
 import { useDraft, useHasDraft } from "@/lib/drafts";
 import { newMutationId } from "@/lib/commands";
 import { CONTACT_ROLES, ROLE_LABEL, type ContactRole } from "@/lib/venues";
+import { Icon } from "@/components/ui/icons";
 
 type Kind = "venues" | "promoters" | "festivals" | "acts";
 const NOUN: Record<Kind, string> = { venues: "venue", promoters: "promoter", festivals: "festival", acts: "act" };
@@ -49,10 +51,8 @@ export function AddContactDialog({ kind, parentId, parentName, open, onClose, on
     <Dialog open={open} onClose={close} title="Add a contact" testid="contact-add-dialog">
       <DialogClose onClose={close} testid="contact-add-close" />
       <span className="s -mt-2">To {parentName}</span>
-      <div className="seg wide" role="radiogroup" aria-label="Who">
-        <label><input type="radio" name={`${formId}-mode`} checked={mode === "exist"} onChange={() => setMode("exist")} data-testid="contact-add-exist" />Already in Contacts</label>
-        <label><input type="radio" name={`${formId}-mode`} checked={mode === "new"} onChange={() => setMode("new")} data-testid="contact-add-new" />New person</label>
-      </div>
+      <Segmented<"exist" | "new"> fill label="Who" value={mode} onChange={setMode}
+        options={[{ value: "exist", label: "Already in Contacts", testid: "contact-add-exist" }, { value: "new", label: "New person", testid: "contact-add-new" }]} />
       {mode === "exist"
         ? <ExistingPicker kind={kind} parentId={parentId} linkedIds={linkedIds} busy={busy} addLabel={`Add to ${noun}`} rolesBox={kind === "venues" && <RolesBox roles={roles} set={setRoles} />}
           onCancel={close} onPick={async (contactId) => {
@@ -81,9 +81,9 @@ function ExistingPicker({ kind, parentId, linkedIds, busy, addLabel, rolesBox, o
   const linked = useMemo(() => new Set(kind === "acts" ? linkedIds ?? [] : b[kind].find((p) => p.id === parentId)?.contactIds ?? []), [b, kind, parentId, linkedIds]);
   /** contact id → the places they're on, for the hit line and the search. */
   const works = useMemo(() => {
-    const m = new Map<string, string[]>();
-    for (const p of [...b.venues, ...b.promoters, ...b.festivals]) for (const c of p.contactIds ?? []) m.set(c, [...(m.get(c) ?? []), p.name]);
-    return m;
+    const at = new Map<string, { kind: string; name: string }[]>();
+    for (const [kind, list] of [["venue", b.venues], ["promoter", b.promoters], ["festival", b.festivals]] as const) for (const p of list) for (const c of p.contactIds ?? []) at.set(c, [...(at.get(c) ?? []), { kind, name: p.name }]);
+    return new Map([...at].map(([c, places]) => [c, placeLabels(places)] as const));
   }, [b.venues, b.promoters, b.festivals]);
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const hits = b.contacts
@@ -95,7 +95,7 @@ function ExistingPicker({ kind, parentId, linkedIds, busy, addLabel, rolesBox, o
     <>
       <label className="grid gap-1">
         <span className="lbl">Find them</span>
-        <input className="input" placeholder="Name, email or where they work" value={q} autoFocus data-testid="contact-find"
+        <TextInput placeholder="Name, email or where they work" value={q} autoFocus data-testid="contact-find"
           onChange={(e) => { setQ(e.target.value); setPicked(null); }} />
       </label>
       <div className="hit-list" data-testid="contact-hits">
@@ -126,6 +126,19 @@ function NewPersonForm({ path, formId, busy, rolesBox, onCreate, onCancel }: {
   const d = useDraft<Values>(path, contactForm.blank, { title: (v) => `New contact${v.name ? ` · ${v.name}` : ""}` });
   const mutationId = useRef(newMutationId());
   const [sending, setSending] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  // Name first: the dialog opens (and the draft loads) a frame or two after this mounts, so keep looking for the field.
+  useEffect(() => {
+    if (!d.ready) return;
+    let f = 0, tries = 0;
+    const look = () => {
+      const el = formRef.current?.querySelector<HTMLElement>("input");
+      if (el && el.offsetParent !== null) el.focus();
+      else if (tries++ < 60) f = requestAnimationFrame(look);
+    };
+    f = requestAnimationFrame(look);
+    return () => cancelAnimationFrame(f);
+  }, [d.ready]);
   if (!d.ready) return <div className="s">Loading…</div>;
   async function submit(e: React.FormEvent) {
     e.preventDefault(); setSending(true);
@@ -138,13 +151,13 @@ function NewPersonForm({ path, formId, busy, rolesBox, onCreate, onCancel }: {
   }
   return (
     <>
-      <form id={formId} onSubmit={submit} className="grid gap-2" data-testid="contact-form">
+      <form ref={formRef} id={formId} onSubmit={submit} className="grid gap-2" data-testid="contact-form">
         <FormFields fields={contactForm.fields} v={d.value} set={(k, val) => d.setValue((x) => ({ ...x, [k]: val }))} testid="contact-form" />
-        <span className="s">Half-finished? It&apos;s kept as a draft until you press Create contact.</span>
+        <span className="s">Half-finished? It&apos;s kept as a draft until you press Create contact or Cancel.</span>
         <DraftNote restoredAt={d.restoredAt} status={d.status} onStartOver={() => void d.clear({ reset: true })} />
       </form>
       {rolesBox}
-      <DialogFoot onCancel={onCancel}>
+      <DialogFoot onCancel={() => { void d.discard(); onCancel(); }}>
         <button type="submit" form={formId} className="btn acc" disabled={busy || sending} data-testid="contact-add-submit">Create contact</button>
       </DialogFoot>
     </>
@@ -155,7 +168,7 @@ function RolesBox({ roles, set }: { roles: ContactRole[]; set(r: ContactRole[]):
   return (
     <fieldset className="grid gap-0.5">
       <legend className="lbl">Role at this venue</legend>
-      <div className="flex flex-wrap gap-x-5">
+      <div className="flex flex-wrap gap-x-6">
         {CONTACT_ROLES.map((r) => (
           <label key={r} className="flex min-h-[44px] cursor-pointer items-center gap-2 font-semibold">
             <input type="checkbox" checked={roles.includes(r)} data-testid={`contact-add-${r}`}
@@ -172,7 +185,7 @@ function RolesBox({ roles, set }: { roles: ContactRole[]; set(r: ContactRole[]):
 export function DialogClose({ onClose, testid }: { onClose(): void; testid?: string }) {
   return (
     <button type="button" className="ib dlg-x" aria-label="Close" onClick={onClose} data-testid={testid}>
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12" /></svg>
+      <Icon name="close" size={20} />
     </button>
   );
 }

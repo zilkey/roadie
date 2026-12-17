@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { ErrorBox, useCommand } from "@/components/ui";
+import { ErrorBox, useCommand, NativeSelect, TextInput } from "@/components/ui";
 import { FileIcon } from "./common";
 import { KIND_LABEL, KIND_ORDER, driveIdFromUrl, type FileKind } from "@/lib/music";
 import { Link, useMaybeArtist } from "@/lib/artist";
@@ -105,7 +105,7 @@ export function DrivePicker({ syncWith, exclude = [], defaultKind, kinds = KIND_
     <div className="grid gap-2" data-testid={testid}>
       <span className="lbl">Found in Drive</span>
       <div className="flex gap-2">
-        <input className="input" placeholder={placeholder} value={q}
+        <TextInput placeholder={placeholder} value={q}
           // A pasted Drive link finds that file straight away, no Search press needed.
           onChange={(e) => { clearTimeout(follow.current); setQ(e.target.value); if (driveIdFromUrl(e.target.value)) search(e.target.value); }} data-testid="drive-q" aria-label="Search Drive"
           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); search(q); } }} />
@@ -120,7 +120,7 @@ export function DrivePicker({ syncWith, exclude = [], defaultKind, kinds = KIND_
       {(hits ?? []).map((h) => {
         const on = sel[h.driveFileId];
         return (
-          <div key={h.driveFileId} className={`grid gap-1.5 rounded-lg border border-line p-2 transition-opacity${searching !== null ? " opacity-50" : ""}`} data-testid={`hit-${h.name}`}>
+          <div key={h.driveFileId} className={`grid gap-2 rounded-control border border-line p-2 transition-opacity${searching !== null ? " opacity-50" : ""}`} data-testid={`hit-${h.name}`}>
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={!!on} onChange={() => toggle(h)} data-testid="hit-check" aria-label={`Pick ${h.name}`} />
               <FileIcon mime={h.mimeType} />
@@ -130,10 +130,10 @@ export function DrivePicker({ syncWith, exclude = [], defaultKind, kinds = KIND_
             {h.missing.length > 0 && <span className="s" data-testid="cant-open">Can&apos;t open: {h.missing.map(name).sort().join(", ")}</span>}
             {on && !single && (
               <div className="flex flex-wrap gap-2">
-                <select className="select !w-auto" value={on.kind} onChange={(e) => setPick(h.driveFileId, { kind: e.target.value as FileKind })} aria-label="Kind" data-testid="hit-kind">
+                <NativeSelect className="!w-auto" value={on.kind} onChange={(e) => setPick(h.driveFileId, { kind: e.target.value as FileKind })} aria-label="Kind" data-testid="hit-kind">
                   {kinds.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
-                </select>
-                {!noKey && kinds.includes("chart") && <input className="input !w-28" placeholder="Key" value={on.key} onChange={(e) => setPick(h.driveFileId, { key: e.target.value })} aria-label="Key" data-testid="hit-key" />}
+                </NativeSelect>
+                {!noKey && kinds.includes("chart") && <TextInput className="!w-28" placeholder="Key" value={on.key} onChange={(e) => setPick(h.driveFileId, { key: e.target.value })} aria-label="Key" data-testid="hit-key" />}
               </div>
             )}
           </div>

@@ -2,13 +2,14 @@
 import { useEffect, useRef, useState } from "react";
 import type { ChecklistLike } from "@/lib/shows";
 import { Menu } from "@/components/Menu";
-import { ErrorBox, useCommand } from "@/components/ui";
+import { ErrorBox, useCommand, useUndo, TextInput } from "@/components/ui";
 import { toast } from "@/components/Toasts";
 import { confetti } from "@/components/Celebrate";
 import { useBand } from "../common";
 import type { ChecklistHost } from "./ChecklistSidebar";
 import { ChecklistItem } from "./ChecklistItem";
 import { AssigneeSelect, activePeople } from "./shared";
+import { Icon } from "@/components/ui/icons";
 
 export interface ChecklistCardProps {
   host: ChecklistHost;
@@ -23,7 +24,9 @@ export interface ChecklistCardProps {
 export function ChecklistCard({ host, list, admin, templateLive, autoFocusAdd }: ChecklistCardProps) {
   const { musicians } = useBand();
   const people = activePeople(musicians);
-  const { call, busy, error } = useCommand();
+  const { call, busy: callBusy, error } = useCommand();
+  const undo = useUndo();
+  const busy = callBusy || undo.busy;
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(list.name);
   const [text, setText] = useState("");
@@ -58,16 +61,14 @@ export function ChecklistCard({ host, list, admin, templateLive, autoFocusAdd }:
     if (save && next && next !== list.name) await call("checklists.rename", { ...base, name: next });
   }
   async function remove() {
-    if (!confirm(`Delete the list "${list.name}"?`)) return;
-    await call("checklists.remove", base);
+    await undo.run("checklists.remove", base, { done: `List "${list.name}" deleted` });
   }
   async function template() {
-    if (templateLive && !confirm(`Replace the "${list.name}" template with this list? Lists already made from it don't change.`)) return;
-    const r = await call(templateLive ? "checklists.updateTemplate" : "checklists.saveAsTemplate", base);
+    const r = templateLive ? await undo.run("checklists.updateTemplate", base, { done: `Template "${list.name}" replaced` }) : await call("checklists.saveAsTemplate", base);
     if (r) setSaved(true);
   }
   async function pin(itemId: string, pinned: boolean) {
-    if (await call("checklists.pin", { ...base, itemId, pinned })) toast({ key: `pin:${itemId}`, text: pinned ? "Pinned to To Dos" : "Unpinned from To Dos" });
+    if (await call("checklists.pin", { ...base, itemId, pinned })) toast({ key: `pin:${itemId}`, text: pinned ? "Pinned to To-dos" : "Unpinned from To-dos" });
   }
   async function add() {
     const label = text.trim();
@@ -86,7 +87,7 @@ export function ChecklistCard({ host, list, admin, templateLive, autoFocusAdd }:
     <section className="card @container" data-testid={`checklist-${list.id}`}>
       <div className="card-head">
         {renaming ? (
-          <input ref={renameRef} className="input" aria-label="List name" value={name} autoFocus data-testid={`checklist-rename-${list.id}`}
+          <TextInput ref={renameRef}  aria-label="List name" value={name} autoFocus data-testid={`checklist-rename-${list.id}`}
             onChange={(e) => setName(e.target.value)} onBlur={() => void finishRename(true)}
             onKeyDown={(e) => {
               if (e.key === "Enter") { e.preventDefault(); void finishRename(true); }
@@ -96,10 +97,9 @@ export function ChecklistCard({ host, list, admin, templateLive, autoFocusAdd }:
           <div className="flex min-w-0 items-center gap-1">
             {complete && <button type="button" className="icon-btn shrink-0" aria-expanded={!shut} aria-label={`${shut ? "Show" : "Hide"} ${list.name}`}
               onClick={() => setExpanded(shut)} data-testid={`checklist-fold-${list.id}`}>
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden
-                style={{ transform: shut ? "rotate(-90deg)" : undefined }}><path d="M3.5 6 8 10.5 12.5 6" /></svg>
+              <Icon name="chevronDown" size={16} style={{ transform: shut ? "rotate(-90deg)" : undefined }} />
             </button>}
-            <h3 className="min-w-0 break-words text-[1.125rem] font-bold" data-testid={`checklist-title-${list.id}`}>{list.name}</h3>
+            <h3 className="min-w-0 break-words text-lg font-extrabold" data-testid={`checklist-title-${list.id}`}>{list.name}</h3>
           </div>
         )}
         <div className="flex shrink-0 items-center gap-2">
@@ -132,9 +132,9 @@ export function ChecklistCard({ host, list, admin, templateLive, autoFocusAdd }:
         </ul>
       )}
       <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); void add(); }}>
-        <input ref={addRef} className="input basis-full @md:grow @md:basis-0" placeholder="Add a to-do…" aria-label={`New to-do for ${list.name}`}
+        <TextInput ref={addRef} className="basis-full @tablet:grow @tablet:basis-0" placeholder="Add a to-do…" aria-label={`New to-do for ${list.name}`}
           value={text} onChange={(e) => setText(e.target.value)} data-testid={`checklist-add-${list.id}`} />
-        <AssigneeSelect className="!w-auto grow @md:grow-0" value={owner} onChange={setOwner} people={people} musicians={musicians}
+        <AssigneeSelect className="!w-auto grow @tablet:grow-0" value={owner} onChange={setOwner} people={people} musicians={musicians}
           testid={`checklist-add-owner-${list.id}`} />
         <button type="submit" className="btn ghost" disabled={!text.trim() || busy} data-testid={`checklist-add-btn-${list.id}`}>Add</button>
       </form>

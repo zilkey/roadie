@@ -6,7 +6,7 @@
 import { Fragment, useMemo, useState } from "react";
 import Link, { useArtist, useZone } from "@/lib/artist";
 import { useArrayContainsAny, useCollection } from "@/lib/firestore-hooks";
-import { useCommand, ErrorBox } from "@/components/ui";
+import { useCommand, ErrorBox, Icon } from "@/components/ui";
 import { DetailCard } from "@/components/booking/DetailCards";
 import { hrefFor, useBooking } from "@/components/booking/common";
 import { knownActIds, promoterNetwork, venueNetwork, venuesWeKnow, type NetworkLink, type NetworkPerson, type PromoterNetwork, type NetworkAct, type Named, type PlayedShow, type TraceData, type TraceVenue, type VenueNetwork } from "@/lib/whoWeKnow";
@@ -53,10 +53,11 @@ export function WeKnowToggle({ kind, id, on, knownBy = [] }: { kind: "contact" |
   const flip = (m: string) => call(command, { id, patch: { knownBy: who.has(m) ? [...who].filter((x) => x !== m) : [...who, m] } });
   return (
     <>
-      <button type="button" className={on ? "btn soft" : "btn"} aria-pressed={on} data-on={on ? "1" : "0"} disabled={busy}
-        title={on ? "Someone in the band knows them. Click to unmark." : "Mark that someone in the band knows them: venues they're linked to show it."}
+      <button type="button" className={`btn ghost${on ? " on" : ""}`} aria-pressed={on} data-on={on ? "1" : "0"} disabled={busy}
+        title={`${on ? "On: someone in the band knows them" : "Off"}. Turn it on if someone in the band knows them personally: the places they work show it, and Network can find a way in through them.`}
         onClick={() => void call(command, { id, patch: { weKnow: !on } })} data-testid="we-know">
-        {on ? "✓ We know them" : "We know them"}
+        <span className={`we-know-box${on ? " on" : ""}`} aria-hidden>{on && <Icon name="check" size={12} weight={3} />}</span>
+        We know them
       </button>
       {on && members.length > 0 && (
         <span className="flex flex-wrap items-center gap-1" role="group" aria-label="Who knows them" data-testid="known-by">

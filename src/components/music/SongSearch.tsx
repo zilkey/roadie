@@ -1,6 +1,7 @@
 "use client";
 import { useRef, useState } from "react";
 import { STATUS_LABEL, type SongStatus } from "@/lib/music";
+import { TextInput } from "@/components/ui";
 
 interface SongLike { id: string; title: string; status: SongStatus }
 
@@ -31,7 +32,7 @@ export function SongSearch({ songs, exclude, onAdd, testid = "song-search" }: {
 
   return (
     <div className="relative grid gap-1">
-      <input ref={input} className="input" value={q} placeholder="Add a song…" autoComplete="off" aria-label="Add a song" role="combobox"
+      <TextInput ref={input}  value={q} placeholder="Add a song…" autoComplete="off" aria-label="Add a song" role="combobox"
         aria-expanded={open && hits.length > 0} data-testid={testid}
         onChange={(e) => { setQ(e.target.value); setHi(0); setOpen(true); }}
         onFocus={() => setOpen(true)}
@@ -43,11 +44,11 @@ export function SongSearch({ songs, exclude, onAdd, testid = "song-search" }: {
           else if (e.key === "Escape") setOpen(false);
         }} />
       {open && t && (
-        <ul role="listbox" className="absolute top-full right-0 left-0 z-10 m-0 mt-1 grid list-none gap-0.5 rounded-[10px] border p-1 shadow-lg"
+        <ul role="listbox" className="absolute top-full right-0 left-0 z-10 m-0 mt-1 grid list-none gap-0.5 rounded-control border p-1 shadow-raised"
           style={{ background: "var(--surface)", borderColor: "var(--input-border)" }}>
           {hits.map((s, i) => (
             <li key={s.id} role="option" aria-selected={i === hi} data-testid="song-search-option">
-              <button type="button" className={`min-h-[44px] w-full cursor-pointer rounded-md border-0 px-3 py-2 text-left ${i === hi ? "bg-soft" : "bg-transparent"}`}
+              <button type="button" className={`min-h-[44px] w-full cursor-pointer rounded-control border-0 px-3 py-2 text-left ${i === hi ? "bg-soft" : "bg-transparent"}`}
                 style={{ color: "var(--ink)", font: "inherit" }}
                 onMouseDown={(e) => e.preventDefault()} onMouseEnter={() => setHi(i)} onClick={() => add(s.id)}>
                 {s.title}{s.status !== "active" && <span className="s"> · {STATUS_LABEL[s.status]}</span>}

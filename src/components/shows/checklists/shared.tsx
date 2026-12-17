@@ -3,6 +3,7 @@
 import { useCollection, type Row } from "@/lib/firestore-hooks";
 import { nameOf } from "../common";
 import type { ChecklistTemplate, Musician } from "@/schema";
+import { NativeSelect } from "@/components/ui";
 
 export type TemplateRow = Row<ChecklistTemplate>;
 
@@ -29,12 +30,12 @@ export function AssigneeSelect({ value, onChange, people, musicians, label = "As
   label?: string; testid?: string; className?: string; disabled?: boolean; onKeyDown?(e: React.KeyboardEvent<HTMLSelectElement>): void;
 }) {
   return (
-    <select className={`select${className ? ` ${className}` : ""}`} aria-label={label} value={value} disabled={disabled} data-testid={testid}
+    <NativeSelect bare className={`select${className ? ` ${className}` : ""}`} aria-label={label} value={value} disabled={disabled} data-testid={testid}
       onChange={(e) => onChange(e.target.value)} onKeyDown={onKeyDown}>
       <option value="">Anyone</option>
       {people.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
       {value && !people.some((m) => m.id === value) && <option value={value}>{nameOf(musicians, value)}</option>}
-    </select>
+    </NativeSelect>
   );
 }
 

@@ -77,6 +77,7 @@ test("Settings > Google: the voice memo shortcut card makes a token (shown once)
   await expect(card.getByTestId("shortcut-token-status")).toBeVisible();
   if (await card.getByTestId("shortcut-revoke").count()) {
     await card.getByTestId("shortcut-revoke").click();
+    await page.getByTestId("shortcut-confirm-ok").click();
   }
   await expect(card.getByTestId("shortcut-token-status")).toContainText("No token yet");
   await card.getByTestId("shortcut-make-token").click();
@@ -98,6 +99,7 @@ test("Settings > Google: the voice memo shortcut card makes a token (shown once)
   await expect(card.getByTestId("shortcut-install")).toHaveAttribute("href", "https://www.icloud.com/shortcuts/0123456789abcdef");
 
   await card.getByTestId("shortcut-revoke").click();
+  await page.getByTestId("shortcut-confirm-ok").click();
   await expect(card.getByTestId("shortcut-token-status")).toContainText("No token yet");
 });
 

@@ -1,11 +1,12 @@
 "use client";
-import { Crumbs, campaignCrumb, placeTrail } from "@/components/booking/BookingNav";
+import { campaignCrumb, parentsOf, placeTrail } from "@/components/booking/BookingNav";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link, { useArtist, useArtistRouter as useRouter } from "@/lib/artist";
 import { AdminOnly } from "@/components/Guard";
-import { ErrorBox, PageTitle, PickChip, Select, useCommand } from "@/components/ui";
-import { BackLink, hrefFor, useBooking } from "@/components/booking/common";
+import { toast, UNDO_MS } from "@/components/Toasts";
+import { ButtonLink, EmptyState, ErrorBox, PageHeader, PickChip, Select, useCommand, TextInput } from "@/components/ui";
+import { hrefFor, useBooking } from "@/components/booking/common";
 import { RichTextEditor } from "@/components/email/RichTextEditor";
 import { SignatureBlock, useSignature } from "@/components/email/SignatureBlock";
 import { useProfile } from "@/lib/auth";
@@ -20,12 +21,13 @@ import { PersonalTouches } from "@/components/booking/PersonalTouches";
 import { PromoterShowTouches } from "@/components/booking/PromoterShowTouches";
 
 const escapeHtml = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-import { buildTemplateContext, fillTemplate, isActive, unfilledFields } from "@/lib/booking";
+import { buildTemplateContext, fillTemplate, isActive, templateLabels, unfilledFields } from "@/lib/booking";
 import { fillTemplateHtml, htmlToText, textToHtml } from "@/lib/email-html";
 import { fieldsInWords, nameFromAddress, parseTarget } from "@/lib/email-compose";
 import { ROLE_LABEL, rolesOf, roleFirst, type ContactRole } from "@/lib/venues";
 import { statsTemplateFields } from "@/lib/stats";
 import { email as emailSchema, type ActDoc, type ActNote, type Contact, type EmailTemplate, type EmailThread, type StatSnapshot } from "@/schema";
+import { Icon } from "@/components/ui/icons";
 
 export default function Page() {
   return <AdminOnly><Suspense fallback={null}><Compose /></Suspense></AdminOnly>;
@@ -137,6 +139,7 @@ function ComposeForm({ thread }: { thread: Row<EmailThread> | null }) {
   const kind: Kind = target?.kind ?? "venue";
   // An act only gets the generic templates (none of the templates' target kinds is "act").
   const templates = allTemplates.filter((t) => !t.targetKinds.length || (t.targetKinds as string[]).includes(kind) || (kind === "festival" && t.targetKinds.includes("edition")));
+  const templateNames = templateLabels(templates);
   const chosen = templates.find((t) => t.id === f.tpl);
   const applied = useRef<{ subject: string; html: string } | null>(null);
   const dirty = (subject.trim() !== "" || htmlToText(f.html).trim() !== "") && (!applied.current || applied.current.subject !== subject || applied.current.html !== f.html);
@@ -153,12 +156,14 @@ function ComposeForm({ thread }: { thread: Row<EmailThread> | null }) {
   function pick(id: string) {
     const t = templates.find((x) => x.id === id);
     if (!t) { set({ tpl: "" }); return; }
-    if (dirty && !confirm("Replace what you've written with this template?")) return;
+    // Replaces what's written, with an Undo toast that puts the words back (a local draft, so not a history run).
+    const before = dirty ? { tpl: f.tpl, subject: f.subject, html: f.html } : null;
     const ctx = context();
     // A follow-up in the queue replies in its thread: the template fills the message, the subject stays "Re: …".
     const next = { subject: thread ? subject : fillTemplate(t.subject, ctx), html: t.html ? fillTemplateHtml(t.html, ctx) : textToHtml(fillTemplate(t.body, ctx)) };
     applied.current = next;
     set({ tpl: id, ...next });
+    if (before) toast({ key: "email-template-swap", text: "Template applied. Your words were replaced", ms: UNDO_MS, onUndo: () => { applied.current = null; set(before); } });
   }
 
   // Recipients
@@ -179,7 +184,7 @@ function ComposeForm({ thread }: { thread: Row<EmailThread> | null }) {
     set(field === "to" ? { to: to.filter((x) => x !== addr) } : { cc: cc.filter((x) => x !== addr) });
   };
   const addressInput = (field: "to" | "cc") => (
-    <input className="input min-w-[12rem] flex-1 !border-0 !shadow-none" placeholder={field === "to" ? "Type a name or address…" : "Add a Cc…"} aria-label={field === "to" ? "Add a recipient" : "Add a Cc"}
+    <TextInput className="min-w-[12rem] flex-1 !border-0 !shadow-none" placeholder={field === "to" ? "Type a name or address…" : "Add a Cc…"} aria-label={field === "to" ? "Add a recipient" : "Add a Cc"}
       value={typed[field]} data-testid={`${field}-input`}
       onChange={(e) => { setTyped({ ...typed, [field]: e.target.value }); setTypedError(null); }}
       onKeyDown={(e) => { if (e.key === "Enter" || e.key === ",") { e.preventDefault(); addTyped(field); } }}
@@ -188,7 +193,7 @@ function ComposeForm({ thread }: { thread: Row<EmailThread> | null }) {
   const chips = (field: "to" | "cc") => (field === "to" ? to : cc).map((a) => (
     <span key={a} className="chip w lg" data-testid={`${field}-chip-${a}`}>
       {contactOf(a) ? <>{labelOf(a)}<span className="ml-1 font-normal text-[var(--muted)]">&lt;{a}&gt;</span></> : a}
-      <button type="button" aria-label={`Remove ${labelOf(a)}`} onClick={() => removeAddr(field, a)} data-testid={`${field}-remove-${a}`}>×</button>
+      <button type="button" aria-label={`Remove ${labelOf(a)}`} onClick={() => removeAddr(field, a)} data-testid={`${field}-remove-${a}`}><Icon name="close" size={16} /></button>
     </span>
   ));
 
@@ -253,18 +258,18 @@ function ComposeForm({ thread }: { thread: Row<EmailThread> | null }) {
   }
 
   if (!target || (target.kind === "act" ? !actLoading && !place : b.venues.length + b.promoters.length + b.festivals.length > 0 && !place)) {
-    return <div className="empty" data-testid="compose-missing">Pick a venue, promoter, festival or act to write to. <Link href="/booking" className="underline">Back to Booking</Link></div>;
+    return <EmptyState testid="compose-missing" title="Who is this email to?" body="Open a venue, promoter, festival or act and write from there." action={<ButtonLink href="/booking">Back to Booking</ButtonLink>} />;
   }
   const word = place?.kind === "festival" ? "festival" : place?.kind === "promoter" ? "promoter" : place?.kind === "act" ? "act" : "venue";
   const words = chosen ? fieldsInWords(chosen.subject, chosen.body) : "";
 
   return (
     <div className="show-page" data-testid="compose-page">
-      <PageTitle back={<Crumbs items={[...(place ? placeTrail(place.kind, place.id, place.name, pitchId ?? undefined, campaign) : []), ...(thread ? [{ label: "Email", href: `/booking/email/${thread.id}` }] : []), { label: thread ? "Reply" : "New email" }]} back={<BackLink href={back} label={backLabel} />} />} title={thread ? "Reply" : "New email"}
-        sub={thread ? <>Reply on {thread.subject} · from {artist?.bookingMail?.email ?? profile.email}</> : <>Starts a thread on {place?.name ?? "…"} · from {artist?.bookingMail?.email ?? profile.email}</>}
-        actions={place?.kind === "act" ? undefined : <Link href={`/booking/email/search?${query}`} className="btn ghost" data-testid="reply-instead">Reply to one they sent instead</Link>} />
+      <PageHeader title={thread ? "Reply" : "New email"} parents={parentsOf([...(place ? placeTrail(place.kind, place.id, place.name, pitchId ?? undefined, campaign) : []), ...(thread ? [{ label: "Email", href: `/booking/email/${thread.id}` }] : [])])}
+        meta={thread ? <>Reply on {thread.subject} · from {artist?.bookingMail?.email ?? profile.email}</> : <>Starts a thread on {place?.name ?? "…"} · from {artist?.bookingMail?.email ?? profile.email}</>}
+        primary={place?.kind === "act" ? undefined : <ButtonLink href={`/booking/email/search?${query}`} variant="secondary" testid="reply-instead">Reply to one they sent instead</ButtonLink>} />
       {queue.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-[#1c1b22] px-3 py-2 text-white" data-testid="email-queue">
+        <div className="flex flex-wrap items-center gap-2 rounded-control bg-[var(--strong)] px-3 py-2 text-[var(--on-strong)]" data-testid="email-queue">
           <b className="mr-auto" data-testid="email-queue-step">{thread ? "Follow-up" : "Email"} {at + 1} of {queue.length}{place ? ` · ${place.name}` : ""}</b>
           <button type="button" className="btn" onClick={nextInQueue} data-testid="email-queue-skip">{at + 1 < queue.length ? "Skip" : "Skip, done"}</button>
           <Link href={queueBack} className="btn" data-testid="email-queue-stop">Stop</Link>
@@ -274,9 +279,9 @@ function ComposeForm({ thread }: { thread: Row<EmailThread> | null }) {
 
       <section className="card">
         {people.length > 0 && (
-          <div className="grid gap-1.5" data-testid="compose-contacts">
+          <div className="grid gap-2" data-testid="compose-contacts">
             <span className="lbl">Contacts here</span>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-2">
               {people.map((c) => (
                 <PickChip key={c.id} on={c.emails.some((e) => to.includes(e))} onToggle={() => togglePerson(c)} testid={`contact-pick-${c.name}`}>
                   {c.name}
@@ -289,9 +294,9 @@ function ComposeForm({ thread }: { thread: Row<EmailThread> | null }) {
           </div>
         )}
 
-        <div className="grid gap-1.5">
+        <div className="grid gap-2">
           <span className="lbl">To</span>
-          <div className="input flex flex-wrap items-center gap-1.5" data-testid="to-row">
+          <div className="input flex flex-wrap items-center gap-2" data-testid="to-row">
             {chips("to")}
             {addressInput("to")}
             {!f.ccOpen && <button type="button" className="btn sm ghost" onClick={() => set({ ccOpen: true })} data-testid="cc-toggle">Cc</button>}
@@ -299,9 +304,9 @@ function ComposeForm({ thread }: { thread: Row<EmailThread> | null }) {
           {typedError?.field === "to" && <span className="s" role="alert" data-testid="to-error">{typedError.msg}</span>}
         </div>
         {f.ccOpen && (
-          <div className="grid gap-1.5">
+          <div className="grid gap-2">
             <span className="lbl">Cc</span>
-            <div className="input flex flex-wrap items-center gap-1.5" data-testid="cc-row">{chips("cc")}{addressInput("cc")}</div>
+            <div className="input flex flex-wrap items-center gap-2" data-testid="cc-row">{chips("cc")}{addressInput("cc")}</div>
             {typedError?.field === "cc" && <span className="s" role="alert" data-testid="cc-error">{typedError.msg}</span>}
           </div>
         )}
@@ -313,14 +318,14 @@ function ComposeForm({ thread }: { thread: Row<EmailThread> | null }) {
               {adding ? (
                 <div className="grid gap-2" data-testid="add-contact-form">
                   <label className="grid gap-1"><span className="lbl">Name</span>
-                    <input className="input" value={newName} onChange={(e) => setNewName(e.target.value)} data-testid="add-contact-name" /></label>
+                    <TextInput value={newName} onChange={(e) => setNewName(e.target.value)} data-testid="add-contact-name" /></label>
                   {place?.kind === "venue" && (
                     <label className="grid gap-1"><span className="lbl">Role</span>
                       <Select<"booking" | "dayOf" | "both"> testid="add-contact-role" label="Role" value={newRole} onChange={setNewRole}
                         options={[["booking", "Booking"], ["dayOf", "Day-of"], ["both", "Booking and day-of"]]} /></label>
                   )}
                   <label className="grid gap-1"><span className="lbl">Email</span>
-                    <input className="input" value={unknown} readOnly data-testid="add-contact-email" /></label>
+                    <TextInput value={unknown} readOnly data-testid="add-contact-email" /></label>
                   <div className="flex gap-2">
                     <button type="button" className="btn acc" disabled={busy || !newName.trim()} onClick={() => void addContact()} data-testid="add-contact-save">Add</button>
                     <button type="button" className="btn ghost" onClick={() => setAdding(false)} data-testid="add-contact-cancel">Cancel</button>
@@ -336,28 +341,28 @@ function ComposeForm({ thread }: { thread: Row<EmailThread> | null }) {
           </div>
         )}
 
-        <div className="grid gap-1.5">
+        <div className="grid gap-2">
           <span className="lbl">From</span>
           <span className="text-sm" data-testid="email-from">{profile.name} <span className="s">&lt;{profile.email}&gt;</span></span>
         </div>
 
-        <label className="grid gap-1.5">
+        <label className="grid gap-2">
           <span className="lbl">Subject</span>
-          <input className="input" value={subject} onChange={(e) => set({ subject: e.target.value })} data-testid="email-subject" disabled={!draft.ready} />
+          <TextInput value={subject} onChange={(e) => set({ subject: e.target.value })} data-testid="email-subject" disabled={!draft.ready} />
         </label>
 
         {(!thread || queue.length > 0) && (
-          <div className="grid gap-1.5">
+          <div className="grid gap-2">
             <span className="lbl">Start from a template</span>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <Select testid="template" label="Start from a template" value={f.tpl} placeholder="No template" onChange={pick} options={templates.map((t) => [t.id, t.name] as [string, string])} />
+              <Select testid="template" label="Start from a template" value={f.tpl} placeholder="No template" onChange={pick} options={templates.map((t) => [t.id, templateNames.get(t.id) ?? t.name] as [string, string])} />
               {words && <span className="s" data-testid="template-fills">Fills in {words}</span>}
             </div>
             {templates.length === 0 && <span className="s">No templates yet. <Link href="/booking/templates" className="underline">Add one</Link>.</span>}
           </div>
         )}
 
-        <div className="grid gap-1.5">
+        <div className="grid gap-2">
           <span className="lbl">Message</span>
           {draft.ready
             ? <RichTextEditor value={f.html} onChange={(h) => set({ html: h })} placeholder="Write your message…" testid="email-body" />

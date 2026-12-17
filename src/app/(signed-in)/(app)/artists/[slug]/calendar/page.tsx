@@ -1,8 +1,8 @@
 "use client";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { PageTitle } from "@/components/ui";
-import { Tabs } from "@/components/booking/common";
+import { PageHeader } from "@/components/ui";
+import { TabBar as Tabs } from "@/components/ui";
 import { todayStr } from "@/lib/booking";
 import { ADMIN_KEYS, itemsByDay, keyOf, monthGrid, presetKeys, presetOf, type CalendarKey, type CalendarPreset } from "@/lib/calendar";
 import { useCalendarItems } from "@/lib/calendarData";
@@ -18,6 +18,8 @@ import { Legend } from "@/components/calendar/Legend";
 import { ReviewBanner } from "@/components/review/ReviewBanner";
 import s from "@/components/calendar/calendar.module.css";
 import { useZone } from "@/lib/artist";
+import { monthLabel } from "@/lib/format";
+import { Icon } from "@/components/ui/icons";
 
 const PRESETS: [CalendarPreset, string][] = [["all", "All"], ["confirmed", "Confirmed"], ["possible", "Possible"]];
 /** This browser's hidden legend keys (the off list, so a kind added later starts on). */
@@ -55,7 +57,7 @@ function shiftMonth(ym: string, n: number): string {
   const [y, m] = ym.split("-").map(Number);
   return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7);
 }
-const monthTitle = (ym: string) => new Date(ym + "-01T00:00:00Z").toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+const monthTitle = (ym: string) => monthLabel(ym, { long: true });
 
 export default function CalendarPage() {
   return <Suspense fallback={null}><Calendar /></Suspense>;
@@ -97,18 +99,18 @@ function Calendar() {
   const preset = presetOf(keys.on, admin);
 
   return (
-    <div className="grid gap-5" data-testid="calendar-page">
+    <div className="grid gap-6" data-testid="calendar-page">
       {feeds}
-      <PageTitle title="Calendar" />
+      <PageHeader title="Calendar" />
       {admin && <ReviewBanner />}
       {admin && <FinishSetupCard />}
       <div className={s.bar}>
         <Tabs<CalendarPreset | "custom"> testid="calendar-filter" value={preset ?? "custom"} onChange={(p) => p !== "custom" && keys.pick(p, admin)} options={PRESETS} />
         <div className={s.controls}>
-          <button type="button" className={s.nav} aria-label="Previous month" onClick={() => go(shiftMonth(ym, -1))}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M15 6l-6 6 6 6" /></svg></button>
+          <button type="button" className={s.nav} aria-label="Previous month" onClick={() => go(shiftMonth(ym, -1))}><Icon name="chevronLeft" size={18} /></button>
           <span className={s.month} data-testid="calendar-month" aria-live="polite">{monthTitle(ym)}</span>
-          <button type="button" className={s.nav} aria-label="Next month" onClick={() => go(shiftMonth(ym, 1))}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M9 6l6 6-6 6" /></svg></button>
-          <button type="button" className="btn ghost" style={{ minHeight: 44 }} onClick={() => go(today.slice(0, 7))}>Today</button>
+          <button type="button" className={s.nav} aria-label="Next month" onClick={() => go(shiftMonth(ym, 1))}><Icon name="chevronRight" size={18} /></button>
+          <button type="button" className="btn ghost" onClick={() => go(today.slice(0, 7))}>Today</button>
         </div>
       </div>
       <div className={s.layout}>

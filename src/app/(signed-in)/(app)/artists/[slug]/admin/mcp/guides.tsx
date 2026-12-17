@@ -4,17 +4,17 @@
  */
 
 function Code({ children, testid }: { children: string; testid?: string }) {
-  return <pre className="overflow-x-auto rounded-xl bg-soft p-3 text-sm font-mono whitespace-pre-wrap break-all" data-testid={testid}>{children}</pre>;
+  return <pre className="overflow-x-auto rounded-card bg-soft p-3 text-sm font-mono whitespace-pre-wrap break-all" data-testid={testid}>{children}</pre>;
 }
 
 function H({ children }: { children: React.ReactNode }) {
-  return <h2 className="font-display text-lg font-bold">{children}</h2>;
+  return <h2 className="font-display text-lg font-extrabold">{children}</h2>;
 }
 
-const Inline = ({ children }: { children: string }) => <code className="rounded bg-soft px-1 font-mono text-xs">{children}</code>;
+const Inline = ({ children }: { children: string }) => <code className="rounded-control bg-soft px-1 font-mono text-xs">{children}</code>;
 
 function Steps({ children }: { children: React.ReactNode }) {
-  return <ol className="s grid list-decimal gap-1.5 pl-5">{children}</ol>;
+  return <ol className="s grid list-decimal gap-2 pl-6">{children}</ol>;
 }
 
 // ---------- Users ----------
@@ -29,7 +29,7 @@ const EXAMPLES = [
 
 export function UsersGuide({ connectorUrl }: { connectorUrl: string }) {
   return (
-    <div className="grid gap-5" data-testid="mcp-users">
+    <div className="grid gap-6" data-testid="mcp-users">
       <div className="card grid gap-3">
         <H>What this does</H>
         <p className="s">
@@ -104,7 +104,7 @@ export function UsersGuide({ connectorUrl }: { connectorUrl: string }) {
 
 export function DevelopersGuide() {
   return (
-    <div className="grid gap-5" data-testid="mcp-developers">
+    <div className="grid gap-6" data-testid="mcp-developers">
       <div className="card grid gap-3">
         <span className="chip m w-fit">Only shown on localhost</span>
         <p className="s">

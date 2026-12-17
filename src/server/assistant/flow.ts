@@ -16,6 +16,7 @@ import { GROUPS, groupsFor, selectTools } from "./toolset";
 import { allowUrls, newWebTurn, WEB_NOTICE } from "./web";
 import { dateInZone, fmtInstant } from "@/lib/timezone";
 import { zoneOf } from "../zone";
+import { dropRepeats, unrecovered } from "./dedupe";
 
 // Genkit bundles zod 3; the app uses zod 4. Flow schemas use Genkit's z, the types come from src/schema/assistant.ts.
 export const ChatFlowInput = z.object({
@@ -88,6 +89,7 @@ const stable = () =>
   `Adding a place that isn't in the band's data: call venues.draft (the name, the city, any link they gave, the type they said), one call per venue, then venues.create with its draft; the person confirms on a card. No city given? Still call venues.draft first: it searches the web and usually finds the city; ask only if it comes back without one. A type that isn't on the list is not your problem: send your best guess and the card offers the list plus "add as a new type"; never call venueTypes.add while adding a venue. ` +
   `Add what was found even when fields are blank: only a name, city, state and type are required; street, zip, capacity, website and ages are optional and never worth a question. If the type isn't clear, send your best guess: the card lets them pick or add one. ` +
   `An Instagram or Facebook link is the venue's instagram field, not a page to read. Several venues in one message: draft them all in one step, then create them all in one step; each gets its own card. ` +
+  `A "[Found: …]" line in an earlier message is what a lookup already found (its booking emails, the website): "add them" uses exactly those, never a new search. If the web's website differs from the saved venue's, venues.draft says so: offer the change with venues.update. ` +
   `What the request does with a new place (put it on the Pitch List, in a campaign) can't wait for the Yes: you never get another turn after it. Call that command in the same message with "card:<pendingId>" (from the venue's card) as its id, and it runs with the Yes. ` +
   `For a venue fact the band's data doesn't have, call web.search (it checks the band's data too), then web.read on a source if you need the details. ` +
   `Say where every web fact came from (the link). Never put the band's money, notes, emails or phone numbers in a web search. Never save a web fact without asking: after web content, every change gets a Yes / Cancel card. ` +
@@ -132,7 +134,8 @@ const stable = () =>
 /** How replies read: Roadie's words sit next to cards and actions that already show what happened. */
 export const TERSE =
   `Keep every reply short: no preamble ("Sure!", "Great question"), no restating the request, no list of the tools you called or the fields you set (the cards and the Undo line show that), ` +
-  `no closing offer unless there is a real next step, and no markdown headings, bold or bullet lists unless they asked for a list. Between tool calls, say nothing unless the person needs to know.`;
+  `no closing offer unless there is a real next step, and no markdown headings, and bold or bullet lists only when they asked for a list (then **bold** the names). Between tool calls, say nothing unless the person needs to know. ` +
+  `Say each thing once: when a card or a note already says what will be saved or what is blank, add at most one short line about the next step; never a second summary of the same thing.`;
 
 /** What changes from message to message: the date, the page, then (appended by the flow) the band context and the page's record. */
 const volatile = (ctx: PageContext, now: Date, zone: string) =>
@@ -205,7 +208,8 @@ export function getChatFlow() {
         for (const h of input.history) if (h.role === "user") allowUrls(web, h.text);
         allowUrls(web, input.message);
         // Each step's words are held until the step ends: a final reply that claims a change nobody made is never shown.
-        const say = (part: string) => {
+        const say = (words: string) => {
+          const part = dropRepeats(words, text); // a sentence the reply already said (the card's note, an earlier step) isn't said twice
           const cut = part.slice(0, Math.max(0, MAX_REPLY_CHARS - sent));
           if (!cut) return;
           sent += cut.length; text += cut; sendChunk({ type: "text", delta: cut });
@@ -265,6 +269,10 @@ export function getChatFlow() {
           return gemini(step);
         };
         let calls = 0;
+        let lastOk = 0;
+        const held: { a: AssistantAction; at: number }[] = [];
+        /** Failed steps nothing later made up for, said once in plain words. */
+        const showFailures = () => { for (const a of unrecovered(held, lastOk)) { if (!actions.some((x) => x.label === a.label)) { actions.push(a); sendChunk({ type: "action", label: a.label }); } } held.length = 0; };
         let otherCalls = 0;
         let stopped = false;
         let nudged = false;
@@ -314,8 +322,11 @@ export function getChatFlow() {
                 text = text.trimEnd() + said;
                 sendChunk({ type: "text", delta: said });
               }
+              if (error === undefined) lastOk = calls;
               for (const a of [out.action, out.also, ...(out.choices ?? [])]) {
                 if (!a) continue;
+                // A failed step's line waits: if a later step worked, the model recovered and the person never sees it.
+                if (out.failedStep && a === out.action) { held.push({ a, at: calls }); continue; }
                 actions.push(a);
                 if (a.kind === "action") sendChunk({ type: "action", label: a.label });
                 else if (a.kind === "reply") sendChunk({ type: "reply", label: a.label });
@@ -338,6 +349,7 @@ export function getChatFlow() {
         // What this message cost and which model answered: logged as one line, returned for the eval.
         const spent = { ...usage, ...(fellBack ? { fellBack } : {}) };
         console.info(JSON.stringify({ roadieUsage: spent, threadId: s.threadId, runId: s.runId }));
+        showFailures();
         if (abortSignal.aborted) return { text: text.trim(), actions, stopped: true, trace, usage: spent };
         if (failed) return { text: text.trim(), actions, failed, trace, usage: spent };
         // A pitch made (or found) this message: offer to open it, unless Roadie already took them there.

@@ -1,16 +1,17 @@
 "use client";
 import { useEffect, useState } from "react";
-import { ErrorBox, useCommand } from "@/components/ui";
+import { ConfirmDialog, ErrorBox, TableLoading, useCommand, TextInput } from "@/components/ui";
 import { CopyButton } from "@/components/booking/common";
 import { runCommand } from "@/lib/commands";
 import { SHORTCUT_PATH, SHORTCUT_VERSION } from "@/lib/shortcut-file";
+import { date } from "@/lib/format";
 
 export interface ShortcutStatus {
   installUrl: string | null;
   token: { createdAt: string; lastUsedAt: string | null } | null;
   endpoints: { now: string; rehearsals: string; songs: string; upload: string };
 }
-const when = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+const when = (iso: string) => date(iso);
 
 /**
  * Settings > Google: the "Send to Roadie" iOS Shortcut. Share a voice memo to it and it asks which rehearsal and
@@ -27,13 +28,12 @@ export function ShortcutCard() {
   const [url, setUrl] = useState("");
   useEffect(() => { runCommand<ShortcutStatus>("shortcut.status", {}).then(setStatus, (e: Error) => setError(e.message)); }, [setError]);
 
+  const [asking, setAsking] = useState<"new" | "revoke" | null>(null);
   async function makeToken() {
-    if (status?.token && !confirm("Make a new token? The Shortcut stops working until you put the new one in it.")) return;
     const r = await call<ShortcutStatus & { newToken: string }>("shortcut.createToken", {});
     if (r) { setToken(r.newToken); setStatus(r); }
   }
   async function revoke() {
-    if (!confirm("Revoke your token? The Shortcut stops working until you make a new one.")) return;
     const r = await call<ShortcutStatus>("shortcut.revokeToken", {});
     if (r) { setToken(null); setStatus(r); }
   }
@@ -52,21 +52,21 @@ export function ShortcutCard() {
       <p className="m-0">
         Record a song in Voice Memos, share it to <b>Send to Roadie</b>, pick the songs (one or several, for a run of songs in one memo) and the rehearsal, unless one is on right now, and it lands in that rehearsal&apos;s Drive folder and on each song, like an upload from the app. A notification says what happened: uploaded, or why not.
       </p>
-      {!status ? <p className="s m-0" data-testid="shortcut-loading">Loading…</p> : (
+      {!status ? <TableLoading testid="shortcut-loading" rows={2} /> : (
         <>
           <div className="grid gap-1">
             <span className="lbl">1 · Your token</span>
             {token ? (
               <div className="grid gap-1" data-testid="shortcut-token-box">
-                <div className="flex flex-wrap items-center gap-2"><code className="break-all rounded bg-soft px-2 py-1 text-sm" data-testid="shortcut-token">{token}</code><CopyButton text={token} /></div>
+                <div className="flex flex-wrap items-center gap-2"><code className="break-all rounded-control bg-soft px-2 py-1 text-sm" data-testid="shortcut-token">{token}</code><CopyButton text={token} /></div>
                 <span className="s text-sm">Copy it now; it isn&apos;t shown again. The Shortcut asks for it when you install it.</span>
               </div>
             ) : status.token ? (
               <p className="m-0" data-testid="shortcut-token-status">You have a token, made {when(status.token.createdAt)}, {status.token.lastUsedAt ? `last used ${when(status.token.lastUsedAt)}` : "not used yet"}.</p>
             ) : <p className="m-0" data-testid="shortcut-token-status">No token yet. Make one, then put it in the Shortcut when you install it.</p>}
             <div className="flex flex-wrap gap-2">
-              <button type="button" className={`btn ${status.token ? "ghost" : "acc"} sm`} disabled={busy} onClick={() => void makeToken()} data-testid="shortcut-make-token">{status.token ? "Make a new token" : "Make a token"}</button>
-              {status.token && <button type="button" className="btn text sm" disabled={busy} onClick={() => void revoke()} data-testid="shortcut-revoke">Revoke</button>}
+              <button type="button" className={`btn ${status.token ? "ghost" : "acc"} sm`} disabled={busy} onClick={() => status.token ? setAsking("new") : void makeToken()} data-testid="shortcut-make-token">{status.token ? "Make a new token" : "Make a token"}</button>
+              {status.token && <button type="button" className="btn quiet sm" disabled={busy} onClick={() => setAsking("revoke")} data-testid="shortcut-revoke">Revoke</button>}
             </div>
           </div>
           <div className="grid gap-1">
@@ -82,16 +82,16 @@ export function ShortcutCard() {
             <form className="grid gap-2" onSubmit={saveUrl} data-testid="shortcut-url-form">
               <label htmlFor="shortcut-url" className="lbl">The Shortcut&apos;s iCloud link (Share › Copy iCloud Link); blank removes it</label>
               <div className="flex gap-2">
-                <input id="shortcut-url" className="input" value={url} autoFocus placeholder="https://www.icloud.com/shortcuts/…" onChange={(e) => { setUrl(e.target.value); setError(null); }} data-testid="shortcut-url" />
+                <TextInput id="shortcut-url"  value={url} autoFocus placeholder="https://www.icloud.com/shortcuts/…" onChange={(e) => { setUrl(e.target.value); setError(null); }} data-testid="shortcut-url" />
                 <button className="btn acc" disabled={busy} data-testid="shortcut-url-save">Save</button>
               </div>
-              <div className="card-foot"><div className="end"><button type="button" className="btn text" onClick={() => { setEditUrl(false); setError(null); }} data-testid="shortcut-url-cancel">Cancel</button></div></div>
+              <div className="card-foot"><div className="end"><button type="button" className="btn quiet" onClick={() => { setEditUrl(false); setError(null); }} data-testid="shortcut-url-cancel">Cancel</button></div></div>
             </form>
           )}
           <ErrorBox error={error} />
           <details className="text-sm" data-testid="shortcut-recipe">
             <summary className="cursor-pointer font-semibold">What the Shortcut does (to build one by hand)</summary>
-            <ol className="mt-2 grid gap-1 pl-5">
+            <ol className="mt-2 grid gap-1 pl-6">
               <li>A shortcut named <b>Send to Roadie</b> with <b>Show in Share Sheet</b> on, share sheet types <b>Files</b> and <b>Media</b>.</li>
               <li><b>Text</b>: your token. When sharing the Shortcut, mark this Text as an import question (&ldquo;Your Roadie shortcut token&rdquo;) so each admin enters their own.</li>
               <li><b>Get Contents of URL</b>: <code className="break-all">{status.endpoints.now}</code>, method GET, header <code>Authorization</code> = <code>Bearer</code> + the Text. If a rehearsal is on (today, between its start and end time) the answer has a <code>rehearsal</code>; otherwise it has the <code>rehearsals</code> list (the older <code className="break-all">{status.endpoints.rehearsals}</code> still answers the list alone). Every answer with an <code>error</code> also has a <code>message</code>: <b>If</b> error has any value → <b>Show Notification</b> message → <b>Stop This Shortcut</b>.</li>
@@ -103,6 +103,10 @@ export function ShortcutCard() {
           </details>
         </>
       )}
+      <ConfirmDialog open={asking !== null} testid="shortcut-confirm" danger={asking === "revoke"} busy={busy}
+        title={asking === "revoke" ? "Revoke your token?" : "Make a new token?"} confirmLabel={asking === "revoke" ? "Revoke" : "Make a new token"}
+        body={asking === "revoke" ? "The Shortcut stops working until you make a new one." : "The Shortcut stops working until you put the new one in it."}
+        onCancel={() => setAsking(null)} onConfirm={() => { const k = asking; setAsking(null); void (k === "revoke" ? revoke() : makeToken()); }} />
     </section>
   );
 }

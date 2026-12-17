@@ -7,12 +7,13 @@ import { useBooking } from "@/components/booking/common";
 import { AUTO_CHECK_MS, agoText } from "@/lib/email-text";
 import { hasNewReply, type EmailThread } from "@/schema";
 import { gmailDraftLink } from "@/lib/email-compose";
+import { date } from "@/lib/format";
 
 type Stamp = { toMillis(): number };
 const ms = (t?: unknown) => (t as Stamp | undefined)?.toMillis?.() ?? 0;
 /** When Roadie last read the thread from Gmail. */
 const checkedAt = (t: EmailThread) => ms(t.syncedAt) || ms((t as unknown as { updatedAt?: unknown }).updatedAt);
-const short = (iso: string, zone: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: zone });
+const short = (iso: string, zone: string) => date(iso, { zone });
 
 /**
  * The Email card on a pitch: the Gmail threads of the pitch's place (venue, promoter or festival), newest first. Threads
@@ -80,7 +81,7 @@ export function EmailCard({ target, pitchId }: { target: { kind: "venue" | "prom
       {drafts.length > 0 && (
         <div className="grid gap-1" data-testid="email-drafts">
           {drafts.map((d) => (
-            <div key={d.draftId || d.messageId} className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed p-3" style={{ borderColor: "var(--line)" }} data-testid={`email-draft-${d.draftId || d.messageId}`}>
+            <div key={d.draftId || d.messageId} className="flex flex-wrap items-center gap-2 rounded-card border border-dashed p-3" style={{ borderColor: "var(--border)" }} data-testid={`email-draft-${d.draftId || d.messageId}`}>
               <span className={d.scheduled ? "chip a" : "chip"} data-testid={`email-draft-state-${d.draftId || d.messageId}`}>{d.scheduled ? "Scheduled in Gmail" : "Draft in Gmail"}</span>
               <span className="grid min-w-0 flex-1"><b className="truncate">{d.subject || "(no subject)"}</b><span className="s truncate">To {d.to}</span></span>
               <a href={gmailDraftLink(d)} target="_blank" rel="noreferrer" className="btn sm" data-testid={`email-draft-open-${d.draftId || d.messageId}`}>Open in Gmail</a>
@@ -95,7 +96,7 @@ export function EmailCard({ target, pitchId }: { target: { kind: "venue" | "prom
             const who = t.participants[0] ?? t.lastFrom;
             const isNew = hasNewReply(t);
             return (
-              <Link key={t.id} href={`/booking/email/${t.id}`} className="flex items-start gap-3 rounded-xl border p-3" style={{ borderColor: "var(--line)" }} data-testid={`thread-${t.id}`}>
+              <Link key={t.id} href={`/booking/email/${t.id}`} className="flex items-start gap-3 rounded-card border p-3" style={{ borderColor: "var(--border)" }} data-testid={`thread-${t.id}`}>
                 <span className="avatar" aria-hidden>{nameOf(who).charAt(0).toUpperCase()}</span>
                 <span className="grid min-w-0 flex-1 gap-0.5">
                   <span className="flex flex-wrap items-center gap-2">

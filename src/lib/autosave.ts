@@ -1,7 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CommandError, newMutationId, runCommandFull } from "./commands";
-import { toast, UNDO_MS } from "@/components/Toasts";
 import { useProfile } from "./auth";
 import { DraftChannel, openDraft } from "./draftSync";
 import { useChannelLifecycle } from "./drafts";
@@ -24,7 +23,7 @@ const emptyToNull = (s: string) => (s.trim() === "" ? null : s);
  * Patches merge per key and go out one request at a time. Each request carries a clientMutationId (a double tap or a
  * retry after a lost response is applied once), baseRev (a field someone else changed meanwhile comes back as a
  * conflict instead of being overwritten) and autosave:true (the server folds bursts into one history entry).
- * After each save a toast with Undo (10s) is shown. Offline: the patch is kept and retried.
+ * Each save shows only the quiet Saved status (no toast: toasts are for Undo and errors); History has the Undo. Offline: the patch is kept and retried.
  * Unsent patches are also kept as an unsubmitted draft at unsubmittedDrafts/{uid}__{collection}~{id} (plus `#{scope}` when
  * two pages split one record's fields between them; last write wins, see
  * src/lib/draftSync.ts), so a closed tab doesn't lose them. When the record is opened again they are restored (`onRestore`,
@@ -47,6 +46,8 @@ export function useAutosave({ command, id, rev, scope, delay = AUTOSAVE_MS, onUs
 }) {
   const [status, setStatus] = useState<SaveState>("idle");
   const [error, setError] = useState<string | null>(null);
+  /** The run of the last save, so the quiet "Saved" can offer an inline Undo for a few seconds. */
+  const [runId, setRunId] = useState<string | null>(null);
   const [conflict, setConflict] = useState<{ message: string; currentRev: number } | null>(null);
   const [edits, setEdits] = useState<Record<string, string>>({});
   const pending = useRef<Record<string, unknown>>({});
@@ -107,9 +108,7 @@ export function useAutosave({ command, id, rev, scope, delay = AUTOSAVE_MS, onUs
           for (const k of Object.keys(job.patch)) if (JSON.stringify(unsaved.current[k]) === JSON.stringify(job.patch[k])) delete unsaved.current[k];
           unsavedRev.current = baseRev.current;
           persist(); // nothing left unsaved: clears the draft
-          if (Object.keys(out.revs).length) {
-            toast({ key: `${cmd}:${rid}:${out.runId}`, text: `Saved ${Object.keys(job.patch).join(", ")}`, undoRunId: out.runId, ms: UNDO_MS });
-          }
+          setRunId(out.runId);
           setStatus(held.current ? "conflict" : "saved");
         } catch (e) {
           sending.current = null;
@@ -217,6 +216,6 @@ export function useAutosave({ command, id, rev, scope, delay = AUTOSAVE_MS, onUs
   return {
     status, error, conflict, restored, patch, hold, flush, bind, isBusy,
     /** Spread onto <SaveStatus />. */
-    statusProps: { status, error, conflict, onKeepMine: keepMine, onUseTheirs: acceptTheirs },
+    statusProps: { status, error, conflict, undoRunId: runId, onKeepMine: keepMine, onUseTheirs: acceptTheirs },
   };
 }

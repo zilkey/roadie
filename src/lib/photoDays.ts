@@ -3,6 +3,7 @@
  * rehearsals. Pure, so the page and the tests share it.
  */
 import { showName, type ShowPlaceLike } from "./shows";
+import { longDateYear } from "./format";
 
 /** A photo taken before this hour counts toward the day before, so late-show photos land on the show's day. */
 export const DAY_STARTS_AT_HOUR = 4;
@@ -53,5 +54,5 @@ export function groupByDay<P extends { takenAt: string }>(photos: readonly P[], 
 /** "Sat, Oct 10, 2026" for a YYYY-MM-DD day; "No date" for null. */
 export function dayTitle(day: string | null): string {
   if (!day) return "No date";
-  return new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+  return longDateYear(day);
 }

@@ -204,6 +204,19 @@ test("tours.book: the option becomes the show (same id), its other dates go, and
   await code(cmd("tours.book", { tourId: t, entryId: stay.id, date: "2026-11-06" }), "invalid_input");
 });
 
+test("tours.book: another option that day set to drop waits in No date yet, still on the tour", async () => {
+  const t = (await newTour()).id;
+  const p = (await cmd("pitches.flag", { kind: "venue", id: velour, dates: ["2026-11-06"] })).id;
+  const q = (await cmd("pitches.flag", { kind: "venue", id: muse, dates: ["2026-11-06"] })).id;
+  await cmd("tours.addPitch", { tourId: t, pitchId: p });
+  await cmd("tours.addPitch", { tourId: t, pitchId: q });
+  const opt = (await entriesOf(t)).find((e) => e.pitchId === p)!;
+  await cmd("tours.book", { tourId: t, entryId: opt.id, date: "2026-11-06", others: { [q]: "drop" } });
+  const waiting = (await entriesOf(t)).filter((e) => e.kind === "option");
+  assert.deepEqual(waiting.map((e) => [e.pitchId, e.date]), [[q, undefined]]);
+  assert.equal((await db.get(SYS, "pitches", q))!.tourId, t);
+});
+
 test("tours.summary: totals are this tour's records the incomeSoFar way, by day, and the warnings", async () => {
   const t = (await newTour()).id;
   const played = await showWithMoney("2026-11-05");

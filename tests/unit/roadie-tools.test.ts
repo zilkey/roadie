@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { registry } from "@/server/commands/registry";
 import { EXCLUDED, needsConfirm } from "@/server/assistant/policy";
-import { toolDefs } from "@/server/assistant/tools";
+import { createdRoute, savedId, toolDefs } from "@/server/assistant/tools";
 import { MAX_REPLY_CHARS, MAX_STEPS } from "@/server/assistant/flow";
 
 test("tool list comes from the registry and leaves out what Roadie must not do", () => {
@@ -73,4 +73,17 @@ test("tool schemas: no boolean enum or const (Vertex rejects a boolean enum, e.g
   };
   for (const role of ["admin", "member"] as const) for (const d of toolDefs(role)) walk(d.inputJsonSchema, `${role}:${d.name}`);
   assert.deepEqual(bad, []);
+});
+
+test("a readback for a record Roadie just made links to its page", () => {
+  assert.equal(createdRoute("venues.create"), "venue");
+  assert.equal(createdRoute("promoters.create"), "promoter");
+  assert.equal(createdRoute("contacts.create"), "contact");
+  assert.equal(createdRoute("shows.create"), "show");
+  assert.equal(createdRoute("pitches.flag"), "pitch");
+  assert.equal(createdRoute("venues.update"), null);
+  assert.equal(createdRoute("income.create"), null);
+  assert.deepEqual(savedId({ id: "v1" }, "venues.create"), { params: { id: "v1" }, route: "venue" });
+  assert.deepEqual(savedId({ id: "v1" }, "venues.update"), { params: { id: "v1" } });
+  assert.deepEqual(savedId({ ok: true }, "venues.create"), {});
 });

@@ -35,14 +35,14 @@ export default function AskPage() {
   }
 
   return (
-    <main className="mx-auto grid min-h-dvh max-w-md content-start gap-4 p-4 pt-10" data-testid="ask-page">
+    <main className="mx-auto grid min-h-dvh max-w-md content-start gap-4 p-4 pt-12" data-testid="ask-page">
       {problem && !view && <div className="card" data-testid="ask-problem"><span>{problem}</span></div>}
       {!view && !problem && <span className="s">Loading…</span>}
       {view && (
         <>
-          <div className="grid gap-1.5">
+          <div className="grid gap-2">
             <h1 className="page-title">Can you play?</h1>
-            <p className="s text-[15px]" data-testid="ask-label">{place(view.label)}. {view.askedBy} is asking. Tap an answer for each date.</p>
+            <p className="s text-base" data-testid="ask-label">{place(view.label)}. {view.askedBy} is asking. Tap an answer for each date.</p>
           </div>
           <div className="grid gap-3">
             {view.asks.map((x) => (

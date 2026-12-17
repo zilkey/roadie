@@ -4,7 +4,7 @@ import { runCommandQuiet } from "@/lib/commands";
 import { useProfile } from "@/lib/auth";
 import { isGoogleDoc } from "@/lib/music";
 import { ErrorBox, useCommand } from "@/components/ui";
-import { Tabs } from "@/components/booking/common";
+import { TabBar as Tabs } from "@/components/ui";
 import { docContentFromText, type DocBlock, type DocContent, type DocRun } from "@/schema/docContent";
 import type { FileRow } from "./common";
 
@@ -121,17 +121,17 @@ function DocFullScreen({ title, content, open, onClose }: { title: string; conte
   const bar = "btn ghost sm";
   return (
     <dialog ref={ref} aria-label={title} data-testid="doc-fullscreen-view"
-      className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none border-0 bg-[var(--bg)] p-0 text-[var(--ink)] backdrop:bg-[var(--bg)]"
+      className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none border-0 bg-[var(--page)] p-0 text-[var(--ink)] backdrop:bg-[var(--page)]"
       onCancel={(e) => { e.preventDefault(); onClose(); }}>
       {open && (
         <div className="grid h-full grid-rows-[auto_minmax(0,1fr)]">
-          <div className="flex items-center gap-2 border-b border-[var(--line)] px-3 py-2">
-            <span className="min-w-0 flex-1 truncate font-bold" data-testid="doc-fullscreen-title">{title}</span>
+          <div className="flex items-center gap-2 border-b border-[var(--border)] px-3 py-2">
+            <span className="min-w-0 flex-1 truncate font-semibold" data-testid="doc-fullscreen-title">{title}</span>
             <button type="button" className={bar} aria-label="Smaller text" disabled={size === 0} onClick={() => pick(size - 1)} data-testid="doc-fullscreen-smaller">A−</button>
             <button type="button" className={bar} aria-label="Bigger text" disabled={size === SIZES.length - 1} onClick={() => pick(size + 1)} data-testid="doc-fullscreen-bigger">A+</button>
             <button type="button" className="btn sm" onClick={onClose} data-testid="doc-fullscreen-close" autoFocus>Done</button>
           </div>
-          <div className="doc-full overflow-auto px-4 py-4 sm:px-8" style={{ "--doc-size": `${SIZES[size]}rem` } as React.CSSProperties} data-testid="doc-fullscreen-body">
+          <div className="doc-full overflow-auto px-4 py-4 tablet:px-8" style={{ "--doc-size": `${SIZES[size]}rem` } as React.CSSProperties} data-testid="doc-fullscreen-body">
             <DocView content={content} />
           </div>
         </div>

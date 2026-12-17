@@ -265,12 +265,28 @@ export function resolveSource(u: string): Promise<string | undefined> {
   });
 }
 
+/**
+ * Grounded sources with every Google redirect swapped for the page it points at (what gets stored as a venue's Source and shown
+ * to the person), duplicates dropped. A redirect that can't be followed is left out: better no source than a long Google link.
+ */
+export async function unwrapSources(sources: WebSource[], resolve: (u: string) => Promise<string | undefined> = resolveSource): Promise<WebSource[]> {
+  const out: WebSource[] = [];
+  for (const src of await Promise.all(sources.map(async (x) => ({ title: x.title, url: await resolve(x.url) })))) {
+    if (src.url && !out.some((o) => o.url === src.url)) out.push({ title: src.title, url: src.url });
+  }
+  return out;
+}
+
 export const FAKE_SOURCE = "https://example.com/roadie-fake-result";
 const fakeSearch = (q: string): WebAnswer => ({ answer: `Canned web answer for "${q}".`, sources: [{ title: "example.com", url: FAKE_SOURCE }] });
 const fakeRead = (u: string): WebPage => ({ url: u, title: "Canned page", text: `Canned page text for ${u}.`, emails: [], truncated: false });
 
 /** The tools' network side. Swapped for canned results whenever the model is fake. */
 export const web = {
-  search: (q: string) => (modelMode() === "fake" ? Promise.resolve(fakeSearch(q)) : searchWeb(q)),
+  search: async (q: string) => {
+    if (modelMode() === "fake") return fakeSearch(q);
+    const found = await searchWeb(q);
+    return { ...found, sources: await unwrapSources(found.sources) };
+  },
   read: (u: string) => (modelMode() === "fake" ? Promise.resolve((checkUrl(u), fakeRead(u))) : fetchPage(u)),
 };

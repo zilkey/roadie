@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { useTourEntries, useTours } from "../tours/money";
 import type { MoneyDefaults } from "./modals";
+import { NativeSelect } from "@/components/ui";
 
 /**
  * A money form's tour tag: the tour (from the context, or picked on the Money page) and the "On" entry (a drive, stay or show; "" = whole tour).
@@ -43,20 +44,20 @@ export type TourPick = ReturnType<typeof useTourPick>;
 export function TourFields({ t, prefix }: { t: TourPick; prefix: string }) {
   if (!t.canPick && !t.tourId) return null;
   return (
-    <div className={`grid gap-[14px]${t.canPick && t.tourId ? " sm:grid-cols-2" : ""}`}>
+    <div className="grid gap-4 pair">
       {t.canPick && <label className="grid gap-1">
         <span className="lbl">Tour <span className="font-normal">(optional)</span></span>
-        <select className="select" value={t.tourId} onChange={(e) => t.setTour(e.target.value)} data-testid={`${prefix}-tour`}>
+        <NativeSelect value={t.tourId} onChange={(e) => t.setTour(e.target.value)} data-testid={`${prefix}-tour`}>
           <option value="">None</option>
           {t.tours.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-        </select>
+        </NativeSelect>
       </label>}
       {t.tourId && <label className="grid gap-1">
         <span className="lbl">On <span className="font-normal">(optional)</span></span>
-        <select className="select" value={t.entry} onChange={(e) => t.setEntry(e.target.value)} data-testid={`${prefix}-on`}>
+        <NativeSelect value={t.entry} onChange={(e) => t.setEntry(e.target.value)} data-testid={`${prefix}-on`}>
           <option value="">Whole tour</option>
           {t.entries.options.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
-        </select>
+        </NativeSelect>
       </label>}
     </div>
   );

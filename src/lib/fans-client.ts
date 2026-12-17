@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { useMaybeArtist } from "./artist";
 import { runCommand } from "./commands";
+import type { FanSubscription } from "./fans";
 
 /** Result shapes of the fans.* commands (src/server/commands/fans.ts). */
 export interface FanRow {
@@ -11,9 +12,10 @@ export interface FanRow {
   kit: { state: string | null; error: string | null } | null;
   /** A website signup still to be sent to Kit (fans.retryKit). */
   kitWaiting?: boolean;
+  subscription: FanSubscription;
 }
 export interface FanCounts {
-  total: number; byCity: Record<string, number>; byShow: { showId: string; label: string; count: number }[]; notSent: number;
+  total: number; unsubscribed: number; byCity: Record<string, number>; byShow: { showId: string; label: string; count: number }[]; notSent: number;
 }
 export interface FanExport { total: number; ids: string[]; csv: string }
 
@@ -66,5 +68,5 @@ export function useFanCounts(): FanCounts | null {
 /** The fans themselves (admins only: members never ask). */
 export function useFanList(enabled: boolean): FanRow[] | null {
   const on = useFansOn() && enabled;
-  return useFansRead<FanRow[] | null>("fans.list", { limit: 1000 }, on, (r: { fans: FanRow[] }) => r.fans, null);
+  return useFansRead<FanRow[] | null>("fans.list", { limit: 1000, status: "all" }, on, (r: { fans: FanRow[] }) => r.fans, null);
 }

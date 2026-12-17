@@ -1,3 +1,4 @@
+import { newTour } from "./create";
 import { test, expect, type APIRequestContext, type Browser } from "@playwright/test";
 import { APP, AUTH, FIRESTORE, A, ARTIST_SLUG } from "./env";
 
@@ -49,16 +50,7 @@ test.describe.serial("tours: the member's day sheet", () => {
   test("admin makes a tour under way with Hugo on it, a drive with a leave-by and a stay today", async ({ browser }) => {
     const { page, close } = await as(browser, "rudy", true); // planned at a desk: the + between entries is desktop only
     await expect(page).toHaveURL(/\/calendar$/); // admins are never sent to a sheet
-    await page.goto(A("/tours/new"));
-    await page.getByTestId("tour-name-input").fill("Day Sheet Run");
-    await page.getByTestId("tour-start").fill(YESTERDAY);
-    await page.getByTestId("tour-end").fill(TOMORROW);
-    await page.getByTestId("tour-act").selectOption({ label: "Duo" });
-    await page.getByTestId("tour-who-Hugo").click();
-    await expect(page.getByTestId("tour-who-Hugo")).toHaveAttribute("aria-pressed", "true");
-    await page.getByTestId("create-tour").click();
-    await expect(page).toHaveURL(/\/tours\/(?!new)[^/?]+$/);
-    tourUrl = new URL(page.url()).pathname;
+    tourUrl = await newTour(page, { name: "Day Sheet Run", start: YESTERDAY, end: TOMORROW, act: "Duo", coming: ["Hugo"] });
 
     const day = page.getByTestId(`plan-day-${TODAY}`);
     await day.getByTestId(`plan-plus-${TODAY}-0-actions`).click();
@@ -85,7 +77,7 @@ test.describe.serial("tours: the member's day sheet", () => {
     await expect(page).toHaveURL(new RegExp(`/day/${TODAY}$`));
     await expect(page.getByTestId("day-sheet")).toBeVisible();
     await expect(page.getByTestId("day-sheet-tour")).toHaveText("Day Sheet Run · Day 2 of 3");
-    await expect(page.getByTestId("day-sheet-title")).toContainText("Today, ");
+    await expect(page.getByTestId("page-title")).toContainText("Today, ");
     const drive = page.getByTestId("day-sheet-drive");
     await expect(drive).toContainText("Leave by 3:20 pm");
     await expect(drive).toContainText("→");

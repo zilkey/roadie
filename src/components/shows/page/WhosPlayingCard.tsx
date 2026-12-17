@@ -1,6 +1,6 @@
 "use client";
 import { useRef, useState } from "react";
-import { ErrorBox, PickChip, useCommand } from "@/components/ui";
+import { ErrorBox, PickChip, useCommand, NativeSelect } from "@/components/ui";
 import { InlineValue } from "@/components/InlineValue";
 import { AskWhoIsFree, WhosFree } from "@/components/shows/Availability";
 import { fmtInstant } from "@/lib/timezone";
@@ -71,33 +71,33 @@ export function WhosPlayingCard({ show, admin }: { show: ShowRow; admin: boolean
 
   return (
     <ShowCard title="Who’s playing" testid="whos-playing"
-      aside={admin ? <button type="button" className="btn ghost" onClick={openAsk} data-testid="whos-playing-ask">Ask who&apos;s free</button> : undefined}>
+      aside={admin && !show.draft ? <button type="button" className="btn ghost" onClick={openAsk} data-testid="whos-playing-ask">Ask who&apos;s free</button> : undefined}>
       {empty && (
         <UnfinishedPlaceholder lead="Nobody’s on this show yet." testid="whos-empty">
           {admin ? "Tap the people playing, or pick a lineup to fill them in." : undefined}
         </UnfinishedPlaceholder>
       )}
       {admin ? (
-        <div className="grid gap-1.5">
+        <div className="grid gap-2">
           <div role="group" aria-label="Players" className="flex flex-wrap gap-2" data-testid="whos-players">
             {chips.map((m) => <PickChip key={m.id} on={personnel.includes(m.id)} onToggle={() => toggle(m.id)} testid={`whos-pick-${m.name}`}>{m.name}</PickChip>)}
             {subs.length > 0 && <button type="button" className="pick" aria-expanded={subOpen} onClick={() => setSubOpen(!subOpen)} data-testid="whos-sub">+ Sub</button>}
           </div>
           {subOpen && subs.length > 0 && (
-            <select className="input select" aria-label="Add a sub" value="" data-testid="whos-sub-select"
+            <NativeSelect className="input" aria-label="Add a sub" value="" data-testid="whos-sub-select"
               onChange={(e) => { if (e.target.value) { void setPlayers([...personnel, e.target.value]); setSubOpen(false); } }}>
               <option value="">Pick a sub</option>
               {subs.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-            </select>
+            </NativeSelect>
           )}
           <ErrorBox error={players.error} />
         </div>
       ) : !empty && (
-        <div className="grid gap-3 sm:grid-cols-3" data-testid="whos-players">
+        <div className="grid gap-3 tablet:grid-cols-3" data-testid="whos-players">
           {personnel.map((id) => {
             const name = nameOf(id);
             return (
-              <div key={id} className="flex items-center gap-2.5" data-testid={`whos-player-${name}`}>
+              <div key={id} className="flex items-center gap-3" data-testid={`whos-player-${name}`}>
                 <span className="avatar" aria-hidden>{initials(name)}</span>
                 <b>{name}</b>
               </div>
@@ -113,7 +113,7 @@ export function WhosPlayingCard({ show, admin }: { show: ShowRow; admin: boolean
         </div>
       ) : <WhosFree showId={show.id} musicians={b.musicians} extraIds={show.personnel} />}
       <div className="grid gap-1" data-testid="whos-billed-view">
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-3">
           <span className="lbl">Billed as</span>
           {/* Sent without `personnel`: the server fills the players from the lineup. */}
           <InlineValue testid="whos-billed" label="Billed as" kind="select" value={show.billedAs ?? ""} options={billedOptions} canEdit={admin}

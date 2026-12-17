@@ -55,7 +55,7 @@ function BookForm({ target, entries, nameOf, cityOf, onClose }: {
     <div data-testid="book-form">
       <ModalHead title={`Book ${nameOf(pitchId)}`} onClose={onClose} testid="book-close"
         sub={n > 1 ? `This pitch offered ${n} dates. Which one did they confirm?` : `This pitch offered ${dayLabel(date)}. Is that the one they confirmed?`} />
-      <div className="grid gap-4" style={{ padding: "18px 22px" }}>
+      <div className="grid gap-4" style={{ padding: "16px 24px" }}>
         <div className="grid gap-2" role="radiogroup" aria-label="Date">
           {mine.map((e) => {
             const also = othersOn(e.date!).map((o) => [nameOf(o.pitchId!), cityOf(o.pitchId!)].filter(Boolean).join(" · "));
@@ -63,7 +63,7 @@ function BookForm({ target, entries, nameOf, cityOf, onClose }: {
               <label key={e.id} className="flex items-start gap-3" style={{ minHeight: 44 }}>
                 <input type="radio" name="book-date" checked={date === e.date} onChange={() => { setDate(e.date!); setStay(null); }} data-testid={`book-date-${e.date}`} />
                 <span className="grid"><b>{dayLabel(e.date!)}</b>
-                  <span className="text-[0.875rem] text-muted">{also.length ? `Also an option that day: ${also.join(", ")}` : "No other options that day"}</span></span>
+                  <span className="text-sm text-muted">{also.length ? `Also an option that day: ${also.join(", ")}` : "No other options that day"}</span></span>
               </label>
             );
           })}
@@ -88,12 +88,12 @@ function BookForm({ target, entries, nameOf, cityOf, onClose }: {
           <input type="checkbox" checked={addStay} onChange={(e) => setStay(e.target.checked)} data-testid="book-stay" />
           {city ? `Add a stay in ${city} that night` : "Add a stay that night"}
         </label>
-        <p className="text-[0.8125rem] text-muted">
+        <p className="text-sm text-muted">
           The pitch becomes a show in the same spot on the tour.{gone.length ? ` ${gone.join(", ")} ${gone.length === 1 ? "comes" : "come"} off.` : ""} You&apos;ll land on the new show to fill in the deal and times.
         </p>
         <ErrorBox error={error} />
       </div>
-      <div className="flex justify-end gap-2 border-t border-divider" style={{ padding: "14px 22px 20px" }}>
+      <div className="flex justify-end gap-2 border-t border-divider" style={{ padding: "16px 24px 24px" }}>
         <button type="button" className="btn ghost" onClick={onClose} data-testid="book-cancel">Cancel</button>
         <button type="button" className="btn acc" disabled={busy} onClick={() => void book()} data-testid="book-submit">Book {dayLabel(date)}</button>
       </div>

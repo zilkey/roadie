@@ -47,7 +47,7 @@ export function NewRecordings({ rehearsalId, songs }: { rehearsalId: string; son
             : fresh.files.length === 0 ? <span className="s text-sm" data-testid="reh-new-none">Nothing new in {fresh.folder.name}. Share a recording into it from the Drive app, then check again.</span>
             : <span className="lbl">New in {fresh.folder.name}</span>}
           {fresh.files.map((f) => (
-            <div key={f.driveFileId} className="flex flex-wrap items-center gap-2 rounded-lg border border-line p-2" data-testid={`reh-new-${f.name}`}>
+            <div key={f.driveFileId} className="flex flex-wrap items-center gap-2 rounded-control border border-line p-2" data-testid={`reh-new-${f.name}`}>
               <span className="grid min-w-0 flex-1"><b className="truncate text-sm">{f.name}</b><span className="s">{f.mimeType.startsWith("video/") ? "Video" : "Audio"}</span></span>
               <Select value={(pick[f.driveFileId] ?? "") as string} options={options} placeholder="Which song?" onChange={(v) => setPick({ ...pick, [f.driveFileId]: v })} testid="reh-new-song" label={`Song for ${f.name}`} />
               <button type="button" className="btn acc sm" disabled={busy || !pick[f.driveFileId]} onClick={() => void attach(f.driveFileId)} data-testid="reh-new-attach">Attach</button>

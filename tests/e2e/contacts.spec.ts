@@ -7,20 +7,27 @@ async function signInAs(page: Page, key: string) {
   await expect(page).toHaveURL(/\/calendar$/);
 }
 
-test("Contacts starts in More for an admin and opens the list", async ({ page }) => {
+test("Contacts has one home, Booking > Contacts: not in the menu or More, and Booking is lit on its pages", async ({ page }) => {
   await signInAs(page, "rudy");
-  await expect(page.getByTestId("tab-contacts")).toHaveCount(0); // not in the main bar
+  await expect(page.getByTestId("tab-contacts")).toHaveCount(0);
   await page.getByTestId("more-toggle").click();
-  await page.getByTestId("more-contacts").click();
-  await expect(page).toHaveURL(/\/contacts$/);
-  await expect(page.getByTestId("contacts-list")).toBeVisible();
-  await expect(page.getByTestId("tab-booking")).toBeVisible();
-  await expect(page.getByTestId("booking-nav")).toHaveCount(0); // its own section, not a Booking page
-  // Booking's sub-nav lists Contacts under Places and opens this same page
+  await expect(page.getByTestId("more-contacts")).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await page.getByTestId("tab-booking").click();
   await page.getByTestId("booking-seg-contacts").click();
   await expect(page).toHaveURL(/\/contacts$/);
   await expect(page.getByTestId("contacts-list")).toBeVisible();
+  // Booking is the highlighted section, and Contacts is lit in its sub-nav
+  await expect(page.getByTestId("tab-booking")).toHaveAttribute("aria-current", "page");
+  await expect(page.getByTestId("booking-seg-contacts")).toHaveAttribute("aria-current", "page");
+  await page.getByTestId("booking-seg-venues").click();
+  await expect(page).toHaveURL(/\/booking\/venues/);
+  await page.getByTestId("booking-seg-contacts").click();
+  await expect(page).toHaveURL(/\/contacts$/);
+  await expect(page.getByTestId("contacts-list")).toBeVisible();
+  // a pasted /contacts link still works and still lights Booking
+  await page.goto(A("/contacts"));
+  await expect(page.getByTestId("tab-booking")).toHaveAttribute("aria-current", "page");
 });
 
 test("the old Booking contact URLs redirect to the new pages", async ({ page }) => {
@@ -43,22 +50,23 @@ test("search and a filter chip narrow the list; a name opens the contact", async
   await expect(page.getByTestId(/^row-contact-/).filter({ hasText: "Rosa Jackson" })).toHaveCount(1);
   await page.getByTestId("contacts-search-clear").click();
   await expect(page.getByTestId(/^row-contact-/)).toHaveCount(all);
-  await page.getByTestId("contacts-filter-festival").click();
-  await expect(page.getByTestId("contacts-filter-festival")).toHaveAttribute("aria-pressed", "true");
+  await page.getByTestId("contacts-filter").click();
+  await page.getByTestId("contacts-filter-festival").check();
+  await expect(page.getByTestId("contacts-filter-festival")).toBeChecked();
   await expect(page.getByTestId(/^row-contact-/).filter({ hasText: "Anika Shah" })).toHaveCount(1);
   expect(await page.getByTestId(/^row-contact-/).count()).toBeLessThan(all);
-  await page.getByTestId("contacts-filter-email").click(); // filters combine
+  await page.getByTestId("contacts-filter-email").check(); // filters combine
   await expect(page.getByTestId(/^row-contact-/).filter({ hasText: "Anika Shah" })).toHaveCount(1);
-  await page.getByTestId("contacts-filter-clear").click();
+  await page.getByTestId("contacts-filter-clear-top").click();
   await expect(page.getByTestId(/^row-contact-/)).toHaveCount(all);
-  await page.getByTestId("contacts-filter-manager").click(); // Desmond is a "Booking manager"
+  await page.getByTestId("contacts-filter-manager").check(); // Desmond is a "Booking manager"
   await expect(page.getByTestId(/^row-contact-/).filter({ hasText: "Desmond Webb" })).toHaveCount(1);
   await expect(page.getByTestId(/^row-contact-/).filter({ hasText: "Rosa Jackson" })).toHaveCount(0);
-  await page.getByTestId("contacts-filter-clear").click();
-  await page.getByTestId("contacts-filter-agent").click(); // the seed has no booking agents
-  await expect(page.getByTestId("contacts-filter-agent")).toHaveAttribute("aria-pressed", "true");
+  await page.getByTestId("contacts-filter-clear-top").click();
+  await page.getByTestId("contacts-filter-agent").check(); // the seed has no booking agents
+  await expect(page.getByTestId("contacts-filter-agent")).toBeChecked();
   await expect(page.getByTestId(/^row-contact-/).filter({ hasText: "Desmond Webb" })).toHaveCount(0);
-  await page.getByTestId("contacts-filter-clear").click();
+  await page.getByTestId("contacts-filter-clear-top").click();
   await page.getByTestId("contacts-search").fill("desmond");
   await page.getByTestId(/^contact-full-/).click();
   await expect(page.getByTestId("contact-page")).toBeVisible();
@@ -74,7 +82,8 @@ test("We know in the table marks a contact; the filter finds them; their promote
   await expect(box).toBeChecked();
   await page.reload();
   await expect(page.getByTestId(/^row-contact-/).filter({ hasText: "Desmond Webb" }).getByTestId(/^we-know-/)).toBeChecked();
-  await page.getByTestId("contacts-filter-known").click();
+  await page.getByTestId("contacts-filter").click();
+  await page.getByTestId("contacts-filter-known").check();
   await expect(page.getByTestId(/^row-contact-/)).toHaveCount(1);
   await expect(page.getByTestId(/^row-contact-/)).toContainText("Desmond Webb");
 
@@ -96,23 +105,20 @@ test("We know in the table marks a contact; the filter finds them; their promote
   await expect(page.getByTestId(/^row-contact-/).filter({ hasText: "Desmond Webb" }).getByTestId(/^we-know-/)).not.toBeChecked();
 });
 
-test("Add contact makes nothing until Add is pressed; Cancel clears the draft so the form stays shut on reload", async ({ page }) => {
+test("New contact opens a drawer and makes nothing until Save is pressed; Cancel closes it empty", async ({ page }) => {
   await signInAs(page, "rudy");
   const name = `Draft Person ${Date.now()}`;
   await page.goto(A("/contacts"));
   await page.getByTestId("add-contact").click();
+  await expect(page.getByTestId("new-contact-name")).toBeFocused();
   await page.getByTestId("new-contact-name").fill(name);
-  await expect(page.getByTestId("draft-status")).toHaveText("Draft saved");
-  await page.reload(); // an unfinished draft opens its form again...
-  await expect(page.getByTestId("new-contact-name")).toHaveValue(name);
   await page.getByTestId("new-contact").getByRole("button", { name: "Cancel" }).click();
-  await expect(page.getByTestId("new-contact")).toHaveCount(0);
-  await page.reload(); // ...but Cancel threw it away
+  await expect(page.getByTestId("new-contact-drawer")).toBeHidden();
+  await page.reload();
   await expect(page.getByTestId("contacts-list")).toBeVisible();
-  await expect(page.getByTestId("new-contact")).toHaveCount(0);
   await page.getByTestId("contacts-search").fill(name);
   await expect(page.getByTestId("no-results")).toBeVisible(); // nothing was created
-  // Add creates the contact and opens its page
+  // Save creates the contact and opens its page
   await page.getByTestId("add-contact").click();
   await page.getByTestId("new-contact-name").fill(name);
   await page.getByTestId("new-contact-submit").click();

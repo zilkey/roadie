@@ -38,7 +38,11 @@ interface ConnectionDoc {
   /** The last delivery from Kit that carried this connection's signature, and the last one that didn't. */
   lastDeliveryAt?: Timestamp;
   lastRefusedAt?: Timestamp;
+  /** Unsubscribes Roadie has promised Kit but not yet sent, so an Undo inside the window never reaches Kit (src/server/kit/unsubscribe.ts). */
+  pending?: PendingUnsubscribe[];
 }
+
+export interface PendingUnsubscribe { email: string; /** ISO: when the Undo window ends and Kit is told. */ due: string; /** Why the last try failed. */ error?: string }
 
 /** What callers may see of the connection. */
 export interface KitConnection {
@@ -147,4 +151,48 @@ export async function disconnectKit(artistId: string): Promise<void> {
   const d = await raw(artistId);
   if (d) await dropWebhook(d);
   await ref(artistId).delete();
+}
+
+// ---------- unsubscribes waiting out their Undo window ----------
+
+const sameEmail = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** Promise Kit an unsubscribe at `due`. A second call for the same address replaces the first. */
+export async function queueUnsubscribe(artistId: string, email: string, due: Date): Promise<void> {
+  await firestore().runTransaction(async (tx) => {
+    const d = (await tx.get(ref(artistId))).data() as ConnectionDoc | undefined;
+    if (!d?.apiKey) return;
+    tx.update(ref(artistId), { pending: [...(d.pending ?? []).filter((p) => !sameEmail(p.email, email)), { email: email.trim().toLowerCase(), due: due.toISOString() }] });
+  });
+}
+
+/** Take an address off the queue: true when it was still waiting (Kit never heard of it), false when it wasn't queued (Kit may already have been told). */
+export async function cancelQueuedUnsubscribe(artistId: string, email: string): Promise<boolean> {
+  return firestore().runTransaction(async (tx) => {
+    const d = (await tx.get(ref(artistId))).data() as ConnectionDoc | undefined;
+    const rest = (d?.pending ?? []).filter((p) => !sameEmail(p.email, email));
+    if (!d || rest.length === (d.pending ?? []).length) return false;
+    tx.update(ref(artistId), { pending: rest });
+    return true;
+  });
+}
+
+/** Whether an address is queued and not yet due (an Undo still catches it). */
+export async function queuedUnsubscribes(artistId: string): Promise<PendingUnsubscribe[]> {
+  return ((await ref(artistId).get()).data() as ConnectionDoc | undefined)?.pending ?? [];
+}
+
+/** Record how a try went: done (leaves the queue) or failed (stays, with why). Another call that already cancelled it is left alone. */
+export async function settleUnsubscribe(artistId: string, email: string, error?: string): Promise<void> {
+  await firestore().runTransaction(async (tx) => {
+    const d = (await tx.get(ref(artistId))).data() as ConnectionDoc | undefined;
+    if (!d?.pending?.some((p) => sameEmail(p.email, email))) return;
+    tx.update(ref(artistId), { pending: d.pending.flatMap((p) => (!sameEmail(p.email, email) ? [p] : error ? [{ ...p, error }] : [])) });
+  });
+}
+
+/** The artists that have unsubscribes waiting. */
+export async function artistsWithPending(): Promise<string[]> {
+  const all = await firestore().collection("kitConnections").get();
+  return all.docs.filter((d) => ((d.data() as ConnectionDoc).pending?.length ?? 0) > 0).map((d) => d.id);
 }

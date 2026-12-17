@@ -56,7 +56,7 @@ test("song page: add a band member and an outside writer, remove one; members se
   await signInAs(page, "rudy");
   await page.goto(A(`/songs/${song}`));
   const box = page.getByTestId("field-writers");
-  await expect(box.getByTestId("writer-chip")).toHaveText(["Wren Writerly✕"]);
+  await expect(box.getByTestId("writer-chip")).toHaveText(["Wren Writerly"]);
 
   await box.getByTestId("writer-add").fill("Rudy"); // a band member, picked from the list
   await expect(box.getByTestId("writer-chip")).toHaveCount(2);
@@ -69,7 +69,7 @@ test("song page: add a band member and an outside writer, remove one; members se
   await box.getByRole("button", { name: "Remove Wren Writerly" }).click();
   await expect.poll(writersOf).toEqual([{ musicianId: expect.any(String) }, { name: "Ada Quillfeather" }]);
   await page.reload();
-  await expect(page.getByTestId("field-writers").getByTestId("writer-chip")).toHaveText(["Rudy✕", "Ada Quillfeather✕"]);
+  await expect(page.getByTestId("field-writers").getByTestId("writer-chip")).toHaveText(["Rudy", "Ada Quillfeather"]);
 
   await page.goto(A("/songs"));
   await page.getByTestId("songs-filter").fill("quillfeather");

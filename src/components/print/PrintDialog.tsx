@@ -8,17 +8,18 @@ import { FIELD_ALTS, FIELD_BREAKS, FIELD_TRANSITIONS, FIELD_KEY, FIELD_LENGTH, F
 import type { PrintOptions, PrintPaper } from "@/schema/print";
 import { PrintSheets } from "./PrintSheets";
 import { usePrintSheets } from "./usePrintSheets";
+import { Icon } from "@/components/ui/icons";
 
 /** The printer from the wireframe; sits before the label on every Print button. */
-export const PrintIcon = () => <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M6 9V3h12v6M6 18H4a1 1 0 0 1-1-1v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1h-2" /><rect x="6" y="14" width="12" height="7" /></svg>;
+export const PrintIcon = () => <Icon name="print" size={18} />;
 
 type Fit = { px: number; overflow: boolean; sheetCount: number };
 
 /** Same breakpoint the Roadie panel uses for "desktop". */
 const useDesktop = () =>
   useSyncExternalStore(
-    (cb) => { const m = window.matchMedia("(min-width: 900px)"); m.addEventListener("change", cb); return () => m.removeEventListener("change", cb); },
-    () => window.matchMedia("(min-width: 900px)").matches,
+    (cb) => { const m = window.matchMedia("(min-width: 720px)"); m.addEventListener("change", cb); return () => m.removeEventListener("change", cb); },
+    () => window.matchMedia("(min-width: 720px)").matches,
     () => true,
   );
 
@@ -85,9 +86,9 @@ export function PrintDialog({ setlistId, onClose }: { setlistId: string; onClose
   const seg = <T extends string>(label: string, value: T, choices: { v: T; label: string; testid: string; disabled?: boolean }[], onPick: (v: T) => void) => (
     <div className="grid gap-2">
       <div className="lbl">{label}</div>
-      <div role="group" aria-label={label} className="flex flex-wrap gap-1.5">
+      <div role="group" aria-label={label} className="flex flex-wrap gap-2">
         {choices.map((c) => (
-          <button key={c.v} type="button" className="btn outline print-seg" aria-pressed={value === c.v} disabled={c.disabled} data-testid={c.testid} onClick={() => onPick(c.v)}>{c.label}</button>
+          <button key={c.v} type="button" className="btn ghost print-seg" aria-pressed={value === c.v} disabled={c.disabled} data-testid={c.testid} onClick={() => onPick(c.v)}>{c.label}</button>
         ))}
       </div>
     </div>
@@ -107,7 +108,7 @@ export function PrintDialog({ setlistId, onClose }: { setlistId: string; onClose
         <legend className="lbl mb-1">Extra fields</legend>
         <div className="grid grid-cols-2 gap-x-3">
           {fields.map(([id, label]) => (
-            <label key={id} className="check flex min-h-11 items-center gap-2.5 text-sm">
+            <label key={id} className="check flex min-h-control items-center gap-3 text-sm">
               <input type="checkbox" checked={opts.fields.includes(id)} onChange={() => toggleField(id)} data-testid="print-field" data-field={id} />
               <span>{label}</span>
             </label>
@@ -122,12 +123,12 @@ export function PrintDialog({ setlistId, onClose }: { setlistId: string; onClose
         ], (v) => set({ titles: v }))}
         <p className="s">Short title is a field on the song. Songs without one always wrap.</p>
       </div>
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
-        <label className="check flex min-h-11 items-center gap-2 text-sm">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
+        <label className="check flex min-h-control items-center gap-2 text-sm">
           <input type="checkbox" checked={opts.header} onChange={(e) => set({ header: e.target.checked })} data-testid="print-header" />
           Show name and date at top
         </label>
-        <label className="check flex min-h-11 items-center gap-2 text-sm">
+        <label className="check flex min-h-control items-center gap-2 text-sm">
           <input type="checkbox" checked={opts.transitions !== false} onChange={(e) => set({ transitions: e.target.checked })} data-testid="print-transitions" />
           Count transitions in set lengths
         </label>

@@ -17,10 +17,10 @@ test("the avatar menu pins Dark or Light on every device, and Auto follows the d
   await signInAs(page, "nora");
   const light = await bg(page);
   await page.getByTestId("account-menu").click();
-  await expect(page.getByTestId("theme-auto")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("theme-auto")).toHaveAttribute("aria-pressed", "true");
   await page.getByTestId("theme-dark").click();
   // the menu stays open, and the page turns dark although the device says light
-  await expect(page.getByTestId("theme-dark")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("theme-dark")).toHaveAttribute("aria-pressed", "true");
   await expect.poll(() => theme(page)).toBe("dark");
   await expect.poll(() => bg(page)).not.toBe(light);
 

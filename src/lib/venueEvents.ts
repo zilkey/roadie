@@ -1,5 +1,6 @@
 /** Venue calendars on the client (issue #60): labels, the opener-chance guess and the room's record, shared with the server's post-step. */
 import { ARTIST_LINKS, type Act, type ArtistLinkKey, type CalendarType, type VenueCalendar, type VenueEvent } from "@/schema";
+import { longDate as fmtLongDate, longDateYear } from "./format";
 
 export const CALENDAR_LABEL: Record<CalendarType, string> = {
   squarespace: "Squarespace events", tribe: "The Events Calendar (WordPress)", ics: "iCal feed", jsonld: "Event data on the page (JSON-LD)",
@@ -146,11 +147,10 @@ export function roomStats(events: Pick<VenueEvent, "acts" | "bill" | "title" | "
 
 // ---------- how a show reads (the venue Events tab and Booking's Venue calendars tab) ----------
 
-const DAY = new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
 /** "Sat, Mar 14" for a YYYY-MM-DD date (a calendar day, so no zone math). */
-export const fmtEventDay = (d: string) => DAY.format(new Date(`${d}T12:00:00Z`));
+export const fmtEventDay = (d: string) => fmtLongDate(d);
 /** "Sat, Feb 8, 2020" (past shows). */
-export const fmtEventYear = (d: string) => `${fmtEventDay(d)}, ${d.slice(0, 4)}`;
+export const fmtEventYear = (d: string) => longDateYear(d);
 /** "8 PM", "7:30 PM" for HH:MM; "" for none. */
 export function fmtClock(t?: string) {
   if (!t) return "";

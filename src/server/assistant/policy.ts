@@ -3,6 +3,7 @@
  * to the model and is refused again at run time. One place to read, one place to change.
  */
 import { registry } from "../commands/registry";
+import { toolLabel } from "./labels";
 import type { Role } from "../ctx";
 import { formatCents, INCOME_LABEL, METHOD_LABEL, PROJECT_KIND_LABEL } from "@/lib/money";
 import { RELEASE_KIND_LABEL } from "@/lib/releases";
@@ -44,6 +45,7 @@ export const EXCLUDED: readonly string[] = [
   "fans.retryKit",   // sends addresses out to Kit: the Email list page's button
   "emailList.",       // the band's Kit account itself, read and written live: the Email list page's, by a person
   "dayOf.",           // hiding a row of the day-of banner (#66): the banner's own ×, personal to whoever taps it
+  "prefs.setListView", // every list page's grid / list, columns and grouping: personal UI state, a person's click only
   "prefs.setCampaignView", // the campaign pages' List / Spreadsheet toggle: personal UI state, a person's click only
 ];
 /** Under an excluded prefix but fine: adding a Band Member (a name on a roster) grants no sign-in or access, unlike the rest of users.*. */
@@ -75,7 +77,8 @@ export const ALWAYS_CONFIRM: readonly string[] = [
   "stats.pull",                                                                          // calls out
   "musicians.archive", "musicians.removeFromBand",                                      // someone leaves the band
   "artists.removeSongField", "artists.removeShowField",                                  // deletes every value
-  "fans.markSent",                                                                       // marks addresses as sent for good (fans.remove asks too: *.remove)
+  "fans.markSent",                                                                       // marks addresses as sent for good
+  "fans.unsubscribe", "fans.resubscribe",                                                // stops a fan's emails; the other may make Kit email a real fan a confirm link
   "songs.merge",                                                                         // folds duplicate songs into one: their files, setlists, rehearsals and release tracks move
   "venues.mergeInto",                                                                    // moves every band's shows, pitches and notes, then archives a room
   "tours.book", "tours.removeItem",                                                      // books a show (and can drop other options); takes a show or pitch off a tour (tours.remove asks too: *.remove)
@@ -227,10 +230,12 @@ const SUMMARY: Record<string, (i: Record<string, any>, before?: Before) => strin
   "releases.tracks.add": (i, b) => `Put ${i.setlistId ? "a setlist's songs" : `${Array.isArray(i.songIds) ? i.songIds.length : "some"} song${Array.isArray(i.songIds) && i.songIds.length === 1 ? "" : "s"}`} on the release${b?.title ? ` ${b.title}` : ""}`,
   "releases.files.approve": (i, b) => (i.approved ? `Sign off ${b?.title ?? "the mix"}: the track moves on` : `Take back the sign-off on ${b?.title ?? "the mix"}`),
   "pitches.sendEmail": () => "Send an email from Gmail",
+  "pitches.flag": (i) => `Add ${i.label ?? "it"} to the Pitch List`,
   "email.send": () => "Send an email from Gmail",
   "availability.ask": () => "Ask musicians if they can play (sends an email)",
   "fans.markSent": (i) => `Mark ${Array.isArray(i.ids) ? i.ids.length : "these"} fan${Array.isArray(i.ids) && i.ids.length === 1 ? "" : "s"} as sent to the email provider: they won't be offered for export again`,
-  "fans.remove": () => "Delete this fan and their history for good (it can't be undone)",
+  "fans.unsubscribe": () => "Unsubscribe this fan (and in Kit): they stay in Roadie, marked unsubscribed, and can be resubscribed",
+  "fans.resubscribe": () => "Resubscribe this fan: Kit may email them a link to confirm",
   "availability.remind": () => "Email a reminder to musicians who haven't answered",
   "stagePlots.shareLink": (i) => `${i.rotate ? "Make a new" : "Turn on the"} public engineer link${i.label ? ` for the stage plot ${i.label}` : ""}: anyone with it can see the plot, no login${i.rotate ? " (the old link stops working)" : ""}`,
   "stagePlots.remove": (i) => `Archive the stage plot${i.label ? ` ${i.label}` : ""}: its engineer link stops working and shows that picked it are cleared`,
@@ -256,11 +261,6 @@ const SUMMARY: Record<string, (i: Record<string, any>, before?: Before) => strin
   "site.publishStaging": () => "Publish the website draft to staging",
   "site.links.update": (i) => `Change the band's public links: ${Object.entries((i.links ?? {}) as Record<string, string | null>).map(([k, v]) => `${k} → ${v ?? "removed"}`).join("; ")}. The website shows them within about 10 minutes`,
   "venues.mergeInto": () => "Merge a duplicate venue into another one for EVERY band: shows, pitches and notes move, and the duplicate is archived",
-  "venues.update": (i, before) => {
-    const patch = (i.patch ?? {}) as Record<string, unknown>;
-    const diffs = sharedVenueFields(i).map((k) => `${k}: ${fmtField(k, before?.[k])} → ${fmtField(k, patch[k])}`);
-    return `Change the shared room${i.label ? ` ${i.label}` : ""} for every band that uses Roadie (${diffs.join("; ")})`;
-  },
 };
 /** True when the command has its own card headline (cancel, pay, send...): those cards need no field rows. */
 export const hasSummary = (name: string) => name in SUMMARY;
@@ -276,5 +276,7 @@ export function summarize(name: string, input: unknown, label?: string, before?:
   const one = kind.replace(/(ch|sh|ss|x)es$/, "$1").replace(/s$/, "");
   if (verb === "create" || verb === "add") return `Add ${typeof i.name === "string" ? `the ${one} ${i.name}` : `a ${one}`}`;
   if (verb === "update") return `Update ${label ?? `the ${one}`}`;
-  return `Run ${name}${label ? ` on ${label}` : ""}`;
+  // Whatever else: the tool's own words, never its command name ("Draft that email", not "Run pitches.draftEmail").
+  const to = toolLabel(name).to;
+  return `${to.charAt(0).toUpperCase()}${to.slice(1)}${label ? ` (${label})` : ""}`;
 }

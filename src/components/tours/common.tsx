@@ -4,6 +4,7 @@ import { runCommand } from "@/lib/commands";
 import type { Row } from "@/lib/firestore-hooks";
 import { TOUR_STATUS_LABEL, type TourWarning } from "@/lib/tours";
 import type { Artist, Project, Tour, TourStatus } from "@/schema";
+import { StatusBadge, type StatusTone } from "@/components/ui";
 
 export type TourRow = Row<Tour> & { rev?: number; updatedAt?: { toMillis(): number } };
 
@@ -29,8 +30,9 @@ export function useTourSummaries(tours: readonly TourRow[]): Record<string, Tour
   return out;
 }
 
+export const TOUR_TONE: Record<TourStatus, StatusTone> = { idea: "maybe", planning: "active", booked: "good", done: "neutral" };
 export function TourStatusPill({ status }: { status: TourStatus }) {
-  return <span className={`pill${status === "booked" || status === "done" ? " ok" : ""}`} data-testid="tour-status-pill">{TOUR_STATUS_LABEL[status]}</span>;
+  return <StatusBadge status={status} tone={TOUR_TONE[status]} label={TOUR_STATUS_LABEL[status]} testid="tour-status-pill" />;
 }
 
 /** The act's name ("Duo"), from the artist's configurations. */

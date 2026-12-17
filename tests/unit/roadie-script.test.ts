@@ -44,7 +44,7 @@ test("routes: booking tabs, show tabs and shows filters resolve", () => {
   assert.equal(resolveRoute("campaign", { id: "c1" })?.href, "/booking/campaigns/c1");
   assert.equal(resolveRoute("bookingVenues", {}, "nora-quill")?.href, "/artists/nora-quill/booking/venues");
   assert.equal(resolveRoute("showSetlist", { id: "abc" })?.href, "/shows/abc?tab=setlist");
-  assert.equal(resolveRoute("showFinances", { id: "abc" }, "nora-quill")?.href, "/artists/nora-quill/shows/abc?tab=finances");
+  assert.equal(resolveRoute("showFinances", { id: "abc" }, "nora-quill")?.href, "/artists/nora-quill/shows/abc?tab=money");
   assert.equal(resolveRoute("showSetlist", {}), null);
   assert.equal(resolveRoute("showSetlist", { id: "a?b" }), null);
   assert.equal(resolveRoute("showsPlayed")?.href, "/shows#played");
@@ -55,7 +55,7 @@ test("routes: reverse lookup ignores query and hash and keeps the plain route", 
   assert.deepEqual(routeForPath("/booking/campaigns/ongoing"), { route: "bookingPitches", params: {} });
   assert.deepEqual(routeForPath("/booking/campaigns/c1"), { route: "campaign", params: { id: "c1" } });
   assert.deepEqual(routeForPath("/shows/abc?tab=setlist"), { route: "show", params: { id: "abc" } });
-  assert.deepEqual(routeForPath("/artists/nora-quill/shows/abc?tab=finances"), { route: "show", params: { id: "abc" }, artist: "nora-quill" });
+  assert.deepEqual(routeForPath("/artists/nora-quill/shows/abc?tab=money"), { route: "show", params: { id: "abc" }, artist: "nora-quill" });
   assert.deepEqual(routeForPath("/shows#played"), { route: "shows", params: {} });
 });
 

@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import * as cheerio from "cheerio";
 import { sanitizeCss, sanitizeHtml, EMBED_HOSTS } from "./sanitize";
 import { SiteConfig, kindOfPath, urlOfPage, type SiteFileKind, type SiteTarget } from "@/schema/sites";
+import { longDateYear } from "@/lib/format";
 
 export interface SiteFile { path: string; kind: SiteFileKind; body: string }
 export interface PublicShow { date: string; name: string; place?: string; ticketUrl?: string; time?: string }
@@ -85,8 +86,7 @@ const versionedCss = (by: Map<string, SiteFile>, css: string) =>
   css.replace(/url\(\s*(['"]?)\/?(img\/[^'")\s?#]+)\1\s*\)/g, (m, _q, p: string) => (by.get(p)?.kind === "image" ? `url("${versioned(by, `/${p}`)}")` : m));
 
 function fmtDate(d: string) {
-  const [y, m, day] = d.split("-").map(Number);
-  return new Date(Date.UTC(y, m - 1, day)).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+  return longDateYear(d);
 }
 
 function showsBlock(d: BlockData, limit: number, preview: boolean) {

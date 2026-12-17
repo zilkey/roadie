@@ -3,7 +3,8 @@ import { useState } from "react";
 import { PlusButton } from "@/components/InlineValue";
 import { AddContactDialog } from "@/components/booking/AddContactDialog";
 import { DetailCard } from "@/components/booking/DetailCards";
-import { ContactsPanel, useBooking } from "@/components/booking/common";
+import { useBooking } from "@/components/booking/common";
+import { ContactsGrid } from "@/components/booking/ContactsGrid";
 import { isActive } from "@/lib/booking";
 import { contactPlaceOf } from "@/lib/placeContacts";
 
@@ -22,13 +23,13 @@ export function PlaceContactsCard({ target, detail = false }: { target: { kind: 
   const plus = <PlusButton label="Add a contact" testid="contact-add" onClick={() => setAdding(true)} />;
   const body = (
     <>
-      <ContactsPanel kind={kind} parentId={id} contactIds={contactIds} contacts={b.contacts} roles={roles} pitchId={pitchId} />
+      <ContactsGrid kind={kind} parentId={id} contactIds={contactIds} contacts={b.contacts} roles={roles} pitchId={pitchId} />
       <AddContactDialog kind={kind} parentId={id} parentName={name} open={adding} onClose={() => setAdding(false)} />
     </>
   );
-  if (detail) return <DetailCard private title="Contacts" testid="place-contacts" headerExtra={plus}>{body}</DetailCard>;
+  if (detail) return <DetailCard wide private title="Contacts" testid="place-contacts" headerExtra={plus}>{body}</DetailCard>;
   return (
-    <section className="card" data-testid="place-contacts">
+    <section className="card" data-span="all" data-testid="place-contacts">
       <div className="card-head"><h2>Contacts</h2>{plus}</div>
       {body}
     </section>

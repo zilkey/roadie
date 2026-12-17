@@ -7,15 +7,16 @@
  * Search Google is always there, and each show in Where they've played links to the venue's event page.
  * Email (under Contacts) is the pitch page's Email card with no pitch: the Gmail threads with the act's team, Search Gmail and New email.
  */
-import { Crumbs, sectionCrumb } from "@/components/booking/BookingNav";
+import { parentsOf, sectionCrumb } from "@/components/booking/BookingNav";
 import { useParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import Link, { useArtist, useZone } from "@/lib/artist";
 import { AdminOnly } from "@/components/Guard";
-import { ErrorBox, useCommand } from "@/components/ui";
+import { Button, ButtonLink, ErrorBox, StatusBadge, buttonClass, useCommand, NativeSelect, TextInput } from "@/components/ui";
 import { useCollection, useDoc } from "@/lib/firestore-hooks";
-import { BackLink, ContactsPanel, hrefFor, useBooking, useNotFound } from "@/components/booking/common";
+import { hrefFor, useBooking, useNotFound } from "@/components/booking/common";
 import { CardGroup, DetailCard, DetailPage, KV } from "@/components/booking/DetailCards";
+import { ContactsGrid } from "@/components/booking/ContactsGrid";
 import { AddContactDialog } from "@/components/booking/AddContactDialog";
 import { EmailCard } from "@/components/booking/EmailCard";
 import { InlineValue, PlusButton } from "@/components/InlineValue";
@@ -30,11 +31,13 @@ import { dateInZone, fmtInstant } from "@/lib/timezone";
 import { useCanEditShared } from "@/lib/sharedEdit";
 import { AskToEdit } from "@/components/booking/AskToEdit";
 import { ACT_RELATIONSHIPS, ARTIST_LINKS, RELATIONSHIP_HINT, RELATIONSHIP_LABEL, type ActDoc, type ActNote, type ActRelationship, type ArtistLinkKey, type Show, type VenueEvent } from "@/schema";
+import { date } from "@/lib/format";
+import { Icon } from "@/components/ui/icons";
 
 export default function Page() { return <AdminOnly><ActPage /></AdminOnly>; }
 
 const LINK_LABEL = Object.fromEntries(ARTIST_LINKS) as Record<ArtistLinkKey, string>;
-const shortDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+const shortDay = (d: string) => date(d);
 
 function ActPage() {
   const { id } = useParams<{ id: string }>();
@@ -82,24 +85,24 @@ function ActPage() {
   const lonely = played.filter((e) => e.date >= today && e.acts.length === 1 && e.acts[0].actId === id);
 
   return (
-    <DetailPage testid="act-page" back={<Crumbs items={[sectionCrumb("act"), { label: act.name }]} back={<BackLink mode="back" href="/booking/acts" label="All acts" />} />}
-      title={<span className="flex items-center gap-4"><ActThumb src={act.imageUrl} size={72} /><span>{act.name}</span></span>}
+    <DetailPage testid="act-page" parents={parentsOf([sectionCrumb("act")])}
+      title={<span className="flex items-center gap-4"><ActThumb src={act.imageUrl} size={72} /><span>{act.name}</span></span>} label={act.name}
       meta={(opened > 0 || next) && (
-        <span className="flex flex-wrap items-center gap-1.5">
-          {opened > 0 && <span className="chip a" data-testid="act-opened-chip">Opened at {opened} room{opened === 1 ? "" : "s"} we play</span>}
-          {next && <span className="chip" data-testid="act-next-chip">{next.role === "headliner" ? "Headlining" : "Opening at"} {next.name} {shortDay(next.date)}</span>}
+        <span className="flex flex-wrap items-center gap-2">
+          {opened > 0 && <StatusBadge status="opened" tone="active" label={`Opened at ${opened} room${opened === 1 ? "" : "s"} we play`} testid="act-opened-chip" />}
+          {next && <StatusBadge status="next" tone="neutral" label={`${next.role === "headliner" ? "Headlining" : "Opening at"} ${next.name} ${shortDay(next.date)}`} testid="act-next-chip" />}
         </span>
       )}
-      more={<>
-        <button type="button" className={on ? "btn soft" : "btn"} aria-pressed={on} data-on={on ? "1" : "0"} disabled={busy} onClick={() => void call("acts.shortlist", { id, on: !on })} data-testid="act-shortlist">
+      primary={<>
+        <Button variant={on ? "quiet" : "secondary"} aria-pressed={on} data-on={on ? "1" : "0"} disabled={busy} onClick={() => void call("acts.shortlist", { id, on: !on })} testid="act-shortlist">
           <StarIcon on={on} size={16} />{on ? "Watching" : "Watch"}
-        </button>
+        </Button>
         <WeKnowToggle kind="act" id={id} on={!!take?.weKnow} knownBy={take?.knownBy} />
         {reachable
-          ? <Link href={`/booking/email/new?target=act:${id}`} className="btn acc" data-testid="act-pitch">Pitch them</Link>
+          ? <ButtonLink href={`/booking/email/new?target=act:${id}`} variant="primary" testid="act-pitch">Pitch them</ButtonLink>
           : social
-            ? <a href={social.url} target="_blank" rel="noreferrer" className="btn acc" title={`No contact with an email yet: message them on ${social.where}`} data-testid="act-pitch">Pitch them ↗</a>
-            : <button type="button" className="btn acc" disabled title="Add a contact or a link first" data-testid="act-pitch">Pitch them</button>}
+            ? <a href={social.url} target="_blank" rel="noreferrer" className={buttonClass("primary")} title={`No contact with an email yet: message them on ${social.where}`} data-testid="act-pitch">Pitch them ↗</a>
+            : <Button variant="primary" disabled title="Add a contact or a link first" testid="act-pitch">Pitch them</Button>}
       </>}>
       <ErrorBox error={error} />
       <CardGroup kind="shared">
@@ -123,7 +126,7 @@ function ActPage() {
                         : <EventPoster src={e.imageUrl} alt="" size={48} testid="played-poster" />}
                       <b className="whitespace-nowrap max-sm:hidden">{e.date >= today ? fmtEventDay(e.date) : fmtEventYear(e.date)}</b>
                       <span className="min-w-0">
-                        <b className="sm:hidden">{e.date >= today ? fmtEventDay(e.date) : fmtEventYear(e.date)} · </b>
+                        <b className="tablet:hidden">{e.date >= today ? fmtEventDay(e.date) : fmtEventYear(e.date)} · </b>
                         {v ? <Link href={`${hrefFor("venue", v.id)}?tab=events`}>{v.name}</Link> : "A venue"}
                         <span className="s">{v?.address.city ? ` · ${v.address.city}` : ""}{others.length ? ` · with ${others.join(", ")}` : ""}</span>
                         {e.ticketUrl && <> <a className="s whitespace-nowrap" href={e.ticketUrl} target="_blank" rel="noreferrer" data-testid={`played-link-${e.id}`}>Event page ↗</a></>}
@@ -152,10 +155,9 @@ function ActPage() {
           <KV rows={[["Note", <InlineValue key="note" testid="act-note" label="Note" kind="textarea" value={take?.note ?? ""} emptyLabel="Add a note…" canEdit error={error} onSave={saveNote} />]]} />
         </DetailCard>
 
-        <DetailCard private title="Contacts" testid="act-contacts" headerExtra={<span className="flex items-center gap-2"><FindTeamButton busy={team.busy} onClick={() => void findTeam()} /><PlusButton label="Add a contact" testid="contact-add" onClick={() => setAddingContact(true)} /></span>}>
-          {contactIds.length === 0
-            ? <div className="empty"><span>No one yet. Add their booker, manager or a member: they&apos;re your contacts, linked to this act.</span></div>
-            : <ContactsPanel kind="acts" parentId={id} contactIds={contactIds} contacts={b.contacts} />}
+        <DetailCard wide private title="Contacts" testid="act-contacts" headerExtra={<span className="flex items-center gap-2"><FindTeamButton busy={team.busy} onClick={() => void findTeam()} /><PlusButton label="Add a contact" testid="contact-add" onClick={() => setAddingContact(true)} /></span>}>
+          <ContactsGrid kind="acts" parentId={id} contactIds={contactIds} contacts={b.contacts}
+            emptyText="No one yet. Add their booker, manager or a member: they're your contacts, linked to this act." />
           <ErrorBox error={team.error} />
           {team.busy && !teamFound && <span className="s" data-testid="act-team-busy">Looking for their booking agent, manager and publicist on their website and Google…</span>}
           {teamFound && (
@@ -205,7 +207,7 @@ function About({ id, act, error, update, onLookup, rooms, cities, posters }: {
   const the = rooms.map((r) => `the ${r}`);
   const where = the.length ? `Which one played ${the.length > 1 ? `${the.slice(0, -1).join(", ")} and ${the[the.length - 1]}` : the[0]}?` : "Which one is it?";
   const picker = cands.length > 0 && (
-    <div className="grid gap-3 rounded-xl border border-[var(--divider)] p-3" data-testid="act-same-band">
+    <div className="grid gap-3 rounded-card border border-[var(--divider)] p-3" data-testid="act-same-band">
       <span>More than one band goes by this name. {where}</span>
       <span className="s">Spotify has {cands.length} artists called {act.name}. Compare their pictures with {empty ? "" : "what the web found above and "}{posters.length ? "the show poster" : "a Google search"}, or open one to hear it.</span>
       {posters.length > 0 && (
@@ -233,7 +235,7 @@ function About({ id, act, error, update, onLookup, rooms, cities, posters }: {
     return (
       <DetailCard title="About" testid="act-about" headerExtra={google}>
         {picker || (
-          <div className="empty grid justify-items-start gap-2.5" data-testid="act-about-empty">
+          <div className="empty grid justify-items-start gap-3" data-testid="act-about-empty">
             <span>Nothing about this act yet. Look up searches the web for their links, photo, where they&apos;re from and what they sound like. You can fix anything it gets wrong.</span>
             {act.lookedUpAt && <span data-testid="act-lookup-nothing">Look up found nothing for {act.name}. Try Search Google, and add what you know by hand.</span>}
             {(can || act.lineup) && <span className="flex items-center gap-2">Solo or band <LineupPill actId={act.id} act={act} testid="act-lineup" /></span>}
@@ -251,9 +253,9 @@ function About({ id, act, error, update, onLookup, rooms, cities, posters }: {
       <KV rows={[
         ["Sounds like", <InlineValue key="d" testid="act-description" label="Sounds like" kind="textarea" value={act.description ?? ""} canEdit={can} error={error} onSave={(v) => update({ description: v.trim() || null })} />],
         ["Genres", (
-          <span key="g" className="flex flex-wrap items-center gap-1.5" data-testid="act-genres">
+          <span key="g" className="flex flex-wrap items-center gap-2" data-testid="act-genres">
             {genres.map((g) => (
-              <span key={g} className="chip w lg">{g}{can && <button type="button" aria-label={`Remove ${g}`} onClick={() => void setGenres(genres.filter((x) => x !== g))}>×</button>}</span>
+              <span key={g} className="chip w lg">{g}{can && <button type="button" aria-label={`Remove ${g}`} onClick={() => void setGenres(genres.filter((x) => x !== g))}><Icon name="close" size={16} /></button>}</span>
             ))}
             {addingGenre
               ? <InlineValue testid="act-genre-new" label="New genre" kind="text" value="" autoStart canEdit={can} error={error}
@@ -290,10 +292,10 @@ function AddLink({ have, onSave, onCancel }: { have: Partial<Record<ArtistLinkKe
   };
   return (
     <span className="flex flex-wrap items-center gap-2" data-testid="act-link-form">
-      <select className="select !w-auto" value={kind} aria-label="Which link" onChange={(e) => { const k = e.target.value as ArtistLinkKey; setKind(k); setUrl(have[k] ?? ""); }}>
+      <NativeSelect className="!w-auto" value={kind} aria-label="Which link" onChange={(e) => { const k = e.target.value as ArtistLinkKey; setKind(k); setUrl(have[k] ?? ""); }}>
         {ARTIST_LINKS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-      </select>
-      <input className="input !w-[260px]" type="url" placeholder="https://…" aria-label="Link" value={url} onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") save(); }} data-testid="act-link-url" />
+      </NativeSelect>
+      <TextInput className="!w-[260px]" type="url" placeholder="https://…" aria-label="Link" value={url} onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") save(); }} data-testid="act-link-url" />
       <button type="button" className="btn acc sm" onClick={save} data-testid="act-link-save">Save</button>
       <button type="button" className="btn ghost sm" onClick={onCancel}>Cancel</button>
     </span>

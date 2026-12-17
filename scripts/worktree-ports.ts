@@ -13,6 +13,7 @@ import { execSync } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
+import { checkouts, readClaims, type Claim } from "./test-ports";
 
 const OFFSETS = [20, 30, 40, 50, 60, 70, 80, 90];
 // Dev ports the test run shifts: Next, fakes, Firestore, Auth, emulator hub, logging.
@@ -20,21 +21,12 @@ const DEV_PORTS = [3100, 3201, 3202, 3203, 3204, 3205, 3206, 3207, 3208, 3209, 8
 const CONFIG = "firebase.worktree.json";
 
 const git = (args: string) => execSync(`git ${args}`, { encoding: "utf8" }).trim();
-const worktree = git("rev-parse --show-toplevel");
-const mainCheckout = path.dirname(path.resolve(worktree, git("rev-parse --git-common-dir")));
-const FILE = path.join(mainCheckout, "emulators");
+const { worktree, mainCheckout, claimsFile: FILE } = checkouts();
 const LOCK = `${FILE}.lock`;
 
-interface Claim { offset: number; session: string; branch: string; worktree: string; claimed: string }
 const HEADER = "# offset  session  branch  worktree  claimed   (ports: dev port + offset; firestore 8280, auth 9319, next 3100, fakes 3201-3209, hub 4600, logging 4700)";
 
-function read(): Claim[] {
-  if (!fs.existsSync(FILE)) return [];
-  return fs.readFileSync(FILE, "utf8").split("\n").filter((l) => l.trim() && !l.startsWith("#")).map((l) => {
-    const [offset, session, branch, wt, claimed] = l.trim().split(/\s+/);
-    return { offset: Number(offset), session, branch, worktree: wt, claimed };
-  });
-}
+const read = (): Claim[] => readClaims(FILE);
 function write(claims: Claim[]) {
   const lines = claims.sort((a, b) => a.offset - b.offset).map((c) => [c.offset, c.session, c.branch, c.worktree, c.claimed].join("  "));
   fs.writeFileSync(FILE, [HEADER, ...lines, ""].join("\n"));

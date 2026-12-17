@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import { bandMembers } from "@/lib/parts";
 import { joinNames, resolveWriters, songWriters, writerNames } from "@/lib/writers";
 import type { SongWriter } from "@/schema/songs";
+import { Icon } from "@/components/ui/icons";
+import { TextInput } from "@/components/ui";
 
 interface Member { id: string; name: string; active?: boolean; archivedAt?: unknown }
 
@@ -46,10 +48,10 @@ export function WriterChips({ musicians, writers, admin, onSave, saving = false,
       {list.map((w) => (
         <span key={"musicianId" in w ? w.musicianId : `n:${w.name}`} className="chip w" data-testid="writer-chip" data-member={"musicianId" in w ? "yes" : "no"}>
           <span className="instr-name">{label(w)}</span>
-          <button type="button" aria-label={`Remove ${label(w)}`} title="Remove" data-testid="writer-remove" onClick={() => save(list.filter((x) => x !== w))}>✕</button>
+          <button type="button" aria-label={`Remove ${label(w)}`} title="Remove" data-testid="writer-remove" onClick={() => save(list.filter((x) => x !== w))}><Icon name="close" size={16} /></button>
         </span>
       ))}
-      <input className="instr-input" value={text} placeholder="Add a writer…" aria-label="Add a writer" data-testid="writer-add" list="writer-choices"
+      <TextInput bare className="instr-input" value={text} placeholder="Add a writer…" aria-label="Add a writer" data-testid="writer-add" list="writer-choices"
         onChange={(e) => {
           // Picking a band member from the list adds them straight away; anything typed waits for Enter.
           const m = choices.find((x) => x.name === e.target.value);

@@ -1,17 +1,16 @@
 "use client";
 import { useEffect, useState } from "react";
-import { ErrorBox, useCommand } from "@/components/ui";
+import { ErrorBox, useCommand, useUndo, TextInput } from "@/components/ui";
 import { InlineValue } from "@/components/InlineValue";
 import { Icons } from "@/components/people/shared";
 import { useCollection } from "@/lib/firestore-hooks";
 import { useDragReorder } from "@/lib/drag-reorder";
 import { moved } from "@/components/shows/checklists/shared";
 import type { Artist, Show, Song, SongField } from "@/schema";
+import { Icon } from "@/components/ui/icons";
 
 const Grip = () => (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-    <circle cx="9" cy="6" r="1.6" /><circle cx="15" cy="6" r="1.6" /><circle cx="9" cy="12" r="1.6" /><circle cx="15" cy="12" r="1.6" /><circle cx="9" cy="18" r="1.6" /><circle cx="15" cy="18" r="1.6" />
-  </svg>
+  <Icon name="grip" size={18} weight={3.2} />
 );
 
 export type FieldKind = "song" | "show";
@@ -35,6 +34,7 @@ export function CustomFieldsEditor({ artist, kind }: { artist: Artist; kind: Fie
   const c = COPY[kind];
   const Kind = kind === "song" ? "Song" : "Show";
   const { call, error, busy } = useCommand();
+  const undo = useUndo();
   const rows = (useCollection<Song | Show>(c.coll).rows ?? []) as { fields?: { fieldId: string }[] }[];
   const fields = (kind === "song" ? artist.songFields : artist.showFields) ?? [];
   const [adding, setAdding] = useState(false);
@@ -71,26 +71,26 @@ export function CustomFieldsEditor({ artist, kind }: { artist: Artist; kind: Fie
   }
   async function remove(f: SongField) {
     const n = usedOn(f);
-    const has = n === 0 ? `No ${c.plural} have a value for it.` : `${n} ${n === 1 ? kind : c.plural} ${n === 1 ? "has" : "have"} a value for it, and ${n === 1 ? "that value" : "those values"} will be deleted.`;
-    if (confirm(`Delete the "${f.label}" field? ${has}`)) await call(`artists.remove${Kind}Field`, { id: artist.id, fieldId: f.id });
+    const had = n === 0 ? "" : ` and ${n === 1 ? "its value" : `its values on ${n} ${c.plural}`}`;
+    await undo.run(`artists.remove${Kind}Field`, { id: artist.id, fieldId: f.id }, { done: `Deleted the "${f.label}" field${had}` });
   }
 
   return (
     <section className="card" data-testid={`${kind}-fields`} aria-labelledby={`${kind}-fields-title`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div><h2 id="song-fields-title" className="text-lg font-bold">{c.title}</h2><p className="s">{c.blurb}</p></div>
+        <div><h2 id="song-fields-title" className="text-lg font-extrabold">{c.title}</h2><p className="s">{c.blurb}</p></div>
         {!adding && <button type="button" className="btn ghost" data-testid={`add-${kind}-field`} onClick={() => setAdding(true)}>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg> New field</button>}
+          <Icon name="plus" size={16} /> New field</button>}
       </div>
-      <ErrorBox error={error} />
+      <ErrorBox error={error ?? undo.error} />
       {adding && (
         <form className="cfg-form" data-testid={`new-${kind}-field`} onSubmit={(e) => { e.preventDefault(); if (label.trim()) void add(); }}
           onKeyDown={(e) => { if (e.key === "Escape") { setAdding(false); setLabel(""); setDesc(""); } }}>
           <h3>New field</h3>
-          <input className="input" autoFocus placeholder={`e.g. ${c.eg}`} aria-label="Field name" value={label} onChange={(e) => setLabel(e.target.value)} data-testid={`new-${kind}-field-label`} />
-          <input className="input" placeholder="What it holds (optional)" aria-label="Description" value={desc} onChange={(e) => setDesc(e.target.value)} data-testid={`new-${kind}-field-description`} />
+          <TextInput autoFocus placeholder={`e.g. ${c.eg}`} aria-label="Field name" value={label} onChange={(e) => setLabel(e.target.value)} data-testid={`new-${kind}-field-label`} />
+          <TextInput placeholder="What it holds (optional)" aria-label="Description" value={desc} onChange={(e) => setDesc(e.target.value)} data-testid={`new-${kind}-field-description`} />
           <div className="cfg-actions">
-            <button type="button" className="btn text" onClick={() => { setAdding(false); setLabel(""); setDesc(""); }}>Cancel</button>
+            <button type="button" className="btn quiet" onClick={() => { setAdding(false); setLabel(""); setDesc(""); }}>Cancel</button>
             <button className="btn acc" disabled={busy || !label.trim()} data-testid={`new-${kind}-field-add`}>Create field</button>
           </div>
         </form>
@@ -99,9 +99,9 @@ export function CustomFieldsEditor({ artist, kind }: { artist: Artist; kind: Fie
         <form className="cfg-form" data-testid={`edit-${kind}-field`} onSubmit={(e) => { e.preventDefault(); if (name.trim()) void rename(); }}
           onKeyDown={(e) => { if (e.key === "Escape") setEditId(null); }}>
           <h3>Rename field</h3>
-          <input className="input" autoFocus aria-label="Field name" value={name} onChange={(e) => setName(e.target.value)} data-testid={`edit-${kind}-field-label`} />
+          <TextInput autoFocus aria-label="Field name" value={name} onChange={(e) => setName(e.target.value)} data-testid={`edit-${kind}-field-label`} />
           <div className="cfg-actions">
-            <button type="button" className="btn text" onClick={() => setEditId(null)}>Cancel</button>
+            <button type="button" className="btn quiet" onClick={() => setEditId(null)}>Cancel</button>
             <button className="btn acc" disabled={busy || !name.trim()} data-testid={`edit-${kind}-field-done`}>Done</button>
           </div>
         </form>

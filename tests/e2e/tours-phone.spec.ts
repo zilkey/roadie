@@ -1,3 +1,4 @@
+import { newTour } from "./create";
 import { test, expect, type APIRequestContext, type Browser } from "@playwright/test";
 import { APP, AUTH, FIRESTORE, A, ARTIST_SLUG } from "./env";
 import { day } from "./dates";
@@ -54,25 +55,18 @@ test.describe.serial("tours on a phone", () => {
     await page.getByTestId("new-venue-submit").click();
     await expect(page.getByTestId("venue-page")).toBeVisible();
 
-    await page.goto(A("/tours/new"));
-    await page.getByTestId("tour-name-input").fill("Phone Run");
-    await page.getByTestId("tour-start").fill(D1);
-    await page.getByTestId("tour-end").fill(D3);
-    await page.getByTestId("tour-act").selectOption({ label: "Duo" });
-    await page.getByTestId("create-tour").click();
-    await expect(page).toHaveURL(/\/tours\/(?!new)[^/?]+$/);
-    tourUrl = new URL(page.url()).pathname;
+    tourUrl = await newTour(page, { name: "Phone Run", start: D1, end: D3, act: "Duo" });
     await close();
   });
 
-  test("at phone width: Plan, Info and Money tabs, no Sheet tab, no tray", async ({ browser }) => {
+  test("at phone width: Plan, Sheet, Info and Money tabs, no tray", async ({ browser }) => {
     const { page, close } = await as(browser, "rudy", true);
     await page.goto(tourUrl);
     await expect(page.getByTestId("tour-plan")).toBeVisible();
     await expect(page.getByTestId("tour-tab-plan")).toBeVisible();
     await expect(page.getByTestId("tour-tab-info")).toBeVisible();
     await expect(page.getByTestId("tour-tab-money")).toBeVisible();
-    await expect(page.getByTestId("tour-tab-sheet")).toBeHidden();
+    await expect(page.getByTestId("tour-tab-sheet")).toBeVisible();
     await expect(page.getByTestId("tour-tray")).toBeHidden();
     await expect(page.getByTestId(`plan-day-add-${D1}`)).toBeVisible();
     await expect(page.getByTestId(`plan-plus-${D1}-0-actions`)).toBeHidden();
@@ -86,7 +80,7 @@ test.describe.serial("tours on a phone", () => {
     const sheet = page.getByTestId("add-sheet");
     await expect(sheet).toBeVisible();
     await expect(sheet.getByRole("heading")).toHaveText(new RegExp(`Add to .*${dayLabel(D2)}`));
-    await expect(sheet.getByTestId("add-sheet-tab-venues")).toBeChecked();
+    await expect(sheet.getByTestId("add-sheet-tab-venues")).toHaveAttribute("aria-pressed", "true");
     // The day has no town: every venue with no pitch yet, searchable.
     await sheet.getByTestId("add-sheet-search").fill(venueName);
     const row = sheet.getByTestId("add-sheet-venues").locator("li").filter({ hasText: venueName });

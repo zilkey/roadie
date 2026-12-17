@@ -4,9 +4,12 @@ import { useSearchParams } from "next/navigation";
 import { useArtist, useArtistRouter, useZone } from "@/lib/artist";
 import { fmtDate, todayStr } from "@/lib/booking";
 import { confetti } from "@/components/Celebrate";
-import { MONTHS, bucks, defaultReviewYear, hours, milesLine, num, stageLine, versus, type PreviousReview, type Ranked, type YearReview as Review } from "@/lib/yearReview";
+import { duration, durationParts, hoursText } from "@/lib/format";
+import { MONTHS, bucks, defaultReviewYear, milesLine, num, stageLine, versus, type PreviousReview, type Ranked, type YearReview as Review } from "@/lib/yearReview";
 import { useReviewData } from "./useReviewData";
 import s from "./review.module.css";
+import { Icon } from "@/components/ui/icons";
+import { NativeSelect } from "@/components/ui";
 
 const plural = (n: number, one: string, many = one + "s") => (n === 1 ? one : many);
 const RELEASE_KIND: Record<string, string> = { album: "album", ep: "EP", single: "single" };
@@ -132,12 +135,13 @@ function slidesFor(r: Review, band: string, prev: PreviousReview | null): SlideD
     </>);
   }
 
+  const stage = durationParts(r.songs.stageSec);
   if (r.songs.stageSec >= 600) {
     add("stage", s.orange, <>
       <p className={s.kicker}>You spent</p>
-      <p className={s.big}><Count n={r.songs.stageSec} format={hours} /></p>
-      <p className={s.unit}>{hours(r.songs.stageSec) === "1" ? "hour" : "hours"} on stage</p>
-      {p && p.songs.stageSec > 0 && vs(r.songs.stageSec, p.songs.stageSec, (n) => `${hours(n)} ${hours(n) === "1" ? "hour" : "hours"}`)}
+      <p className={s.big}><Count n={stage.value} format={stage.unit === "min" ? num : hoursText} /></p>
+      <p className={s.unit}>{stage.unit} on stage</p>
+      {p && p.songs.stageSec > 0 && vs(r.songs.stageSec, p.songs.stageSec, duration)}
       <p className={s.line}>{stageLine(r.songs.stageSec)}</p>
     </>);
   }
@@ -149,7 +153,7 @@ function slidesFor(r: Review, band: string, prev: PreviousReview | null): SlideD
       <p className={s.unit}>{plural(r.rehearsals.count, "rehearsal")}</p>
       {vs(r.rehearsals.count, p?.rehearsals.count)}
       <p className={s.line}>
-        {r.rehearsals.sec > 0 && <><b>{hours(r.rehearsals.sec)}</b> {hours(r.rehearsals.sec) === "1" ? "hour" : "hours"} in the room</>}
+        {r.rehearsals.sec > 0 && <><b>{durationParts(r.rehearsals.sec).text}</b> {durationParts(r.rehearsals.sec).unit} in the room</>}
         {r.rehearsals.sec > 0 && r.rehearsals.songs > 0 && ", "}
         {r.rehearsals.songs > 0 && <><b>{r.rehearsals.songs}</b> {plural(r.rehearsals.songs, "song")} worked on</>}
       </p>
@@ -260,7 +264,7 @@ function slidesFor(r: Review, band: string, prev: PreviousReview | null): SlideD
     const duel = (label: string, now: number, before: number, fmt?: (n: number) => string) => { if (now || before) duels.push(<Duel key={label} label={label} now={now} before={before} fmt={fmt} />); };
     duel("Shows", r.shows.count, p.shows.count);
     duel("Songs played", r.songs.played, p.songs.played);
-    duel("Hours on stage", r.songs.stageSec, p.songs.stageSec, hours);
+    duel("Time on stage", r.songs.stageSec, p.songs.stageSec, duration);
     duel("Miles", r.miles.total, p.miles.total);
     duel("Money made", r.money.in, p.money.in, bucks);
     duel("Rehearsals", r.rehearsals.count, p.rehearsals.count);
@@ -285,7 +289,7 @@ function slidesFor(r: Review, band: string, prev: PreviousReview | null): SlideD
   if (r.shows.count) tiles.push([num(r.shows.count), plural(r.shows.count, "show")]);
   if (r.songs.played) tiles.push([num(r.songs.played), `${plural(r.songs.played, "song")} played`]);
   if (r.songs.unique) tiles.push([num(r.songs.unique), `different ${plural(r.songs.unique, "song")}`]);
-  if (r.songs.stageSec >= 600) tiles.push([hours(r.songs.stageSec), "hours on stage"]);
+  if (r.songs.stageSec >= 600) tiles.push([stage.text, `${stage.unit} on stage`]);
   if (r.miles.total) tiles.push([num(r.miles.total), "miles driven"]);
   if (r.money.in) tiles.push([bucks(r.money.in), "made"]);
   if (r.rehearsals.count) tiles.push([num(r.rehearsals.count), plural(r.rehearsals.count, "rehearsal")]);
@@ -392,11 +396,11 @@ export function YearReview() {
         </div>
         <div className={s.bar2}>
           <span className={s.band}>{name}</span>
-          <select className={s.year} aria-label="Year" data-testid="review-year" value={year} onChange={(e) => router.replace(`/review?y=${e.target.value}`)}>
+          <NativeSelect bare className={s.year} aria-label="Year" data-testid="review-year" value={year} onChange={(e) => router.replace(`/review?y=${e.target.value}`)}>
             {(years.includes(year) ? years : [year, ...years].sort().reverse()).map((y) => <option key={y} value={y}>{y}</option>)}
-          </select>
+          </NativeSelect>
           <button type="button" className={s.iconBtn} aria-label="Close" data-testid="review-close" onClick={close}>
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden><path d="M6 6l12 12M18 6L6 18" /></svg>
+            <Icon name="close" size={20} />
           </button>
         </div>
       </header>

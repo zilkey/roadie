@@ -1,5 +1,6 @@
 import { test, expect, type Browser, type Page } from "@playwright/test";
 import { A, openTab } from "./env";
+import { backCrumb } from "./crumbs";
 async function signInAs(page: Page, key: string) {
   await page.goto("/signin");
   await page.getByTestId(`dev-${key}`).click();
@@ -61,7 +62,7 @@ test("Projects tab lists the seeded projects; New project: Cancel discards, a ne
   await page.getByTestId("money-seg-projects").click();
   const table = page.getByTestId("projects-table");
   for (const name of ["General", "Duo", "Wild Hearts LP", "Spring West Tour", "Lighthouse video"]) await expect(table).toContainText(name);
-  await expect(table.locator("tr", { hasText: "General" }).first()).toContainText("default");
+  await expect(table.locator('[data-testid^="project-row-"]', { hasText: "General" }).first()).toContainText("default");
 
   await page.getByTestId("new-project").click();
   await page.getByTestId("np-name").fill("Discarded");
@@ -74,9 +75,8 @@ test("Projects tab lists the seeded projects; New project: Cancel discards, a ne
   await page.getByTestId("np-name").fill(NAME);
   await page.getByTestId("np-add").click();
   await expect(table).toContainText(NAME);
-  await table.locator("tr", { hasText: NAME }).click();
+  await table.locator('[data-testid^="project-row-"]', { hasText: NAME }).click();
   await expect(page.getByTestId("project-page")).toBeVisible();
-  page.once("dialog", (d) => void d.accept());
   await page.getByTestId("project-actions").click();
   await page.getByTestId("project-remove").click();
   await expect(page).toHaveURL(/\/money\/projects$/);
@@ -87,7 +87,7 @@ test("the Wild Hearts LP project page shows its totals and records", async ({ pa
   await signInAs(page, "rudy");
   await openTab(page, "money");
   await page.getByTestId("money-seg-projects").click();
-  await page.getByTestId("projects-table").locator("tr", { hasText: "Wild Hearts LP" }).click();
+  await page.getByTestId("projects-table").locator('[data-testid^="project-row-"]', { hasText: "Wild Hearts LP" }).click();
   await expect(page).toHaveURL(/\/money\/projects\/[^/]+$/);
   await expect(page.getByTestId("project-page")).toContainText("Wild Hearts LP");
   // The release's spend (three days tracking, the mix revisions) is paid; the backer pledges arrived, the Bandcamp sale is still owed.
@@ -101,7 +101,7 @@ test("the Wild Hearts LP project page shows its totals and records", async ({ pa
   const sheetIn = page.getByTestId("money-in-sheet");
   const bandcamp = sheetIn.locator("tbody tr", { hasText: "Bandcamp" });
   await expect(bandcamp.locator("td[data-testid$=-from] a")).toHaveCount(0);
-  await expect(bandcamp.locator(".chip.a")).toHaveText("Owed to us");
+  await expect(bandcamp.locator(".badge")).toHaveText("Owed to us");
   // Sorting: Amount ascending puts the smallest first; again, the largest.
   await sheetIn.getByTestId("col-amount").click();
   const amounts = async () => (await sheetIn.locator("tbody td[data-testid$=-amount]").allInnerTexts()).map((t) => Number(t.replace(/[^0-9.]/g, "")));
@@ -118,22 +118,24 @@ test("the Wild Hearts LP project page shows its totals and records", async ({ pa
     const row = page.getByTestId("money-in-sheet").locator("tbody tr", { hasText: "Bandcamp" });
     await row.locator("td[data-testid$=-project]").dblclick();
     await page.getByTestId("cell-editor-input").fill(to);
+    // Enter picks the highlighted option: wait until the filtered list has one, or the key can land before it renders and pick nothing.
+    await expect(page.getByTestId("cell-editor-input")).toHaveAttribute("aria-activedescendant", /.+/);
     await page.getByTestId("cell-editor-input").press("Enter");
     await expect(row).toHaveCount(0);
   };
   try {
     // Each line's project edits in its cell; the Bandcamp sale moves to the tour and back.
     await moveBandcamp("Spring West Tour");
-    await page.getByTestId("back").click();
+    await backCrumb(page).click();
     await expect(page).toHaveURL(/\/money\/projects$/);
     // ...and back, from the tour's page, so the release specs (which run after this file) still find it on the LP.
-    await page.getByTestId("projects-table").locator("tr", { hasText: "Spring West Tour" }).click();
+    await page.getByTestId("projects-table").locator('[data-testid^="project-row-"]', { hasText: "Spring West Tour" }).click();
     await expect(page.getByTestId("project-page")).toContainText("Spring West Tour");
     await moveBandcamp("Wild Hearts LP");
   } finally {
     // Whatever failed above, the Bandcamp sale goes back on the LP: the release specs after this file and a retry both read it there.
     await page.goto(A("/money/projects"));
-    await page.getByTestId("projects-table").locator("tr", { hasText: "Spring West Tour" }).click();
+    await page.getByTestId("projects-table").locator('[data-testid^="project-row-"]', { hasText: "Spring West Tour" }).click();
     await page.getByTestId("project-tab-in").click();
     await expect(page.getByTestId("money-in-sheet")).toBeVisible();
     if (await page.getByTestId("money-in-sheet").locator("tbody tr", { hasText: "Bandcamp" }).count()) await moveBandcamp("Wild Hearts LP");
@@ -143,7 +145,7 @@ test("the Wild Hearts LP project page shows its totals and records", async ({ pa
 test("a project's Money out tints what we owe, filters to it, and marks a member paid back in the sheet", async ({ page }) => {
   await signInAs(page, "rudy");
   await page.goto(A("/money/projects"));
-  await page.getByTestId("projects-table").locator("tr", { hasText: "General" }).first().click();
+  await page.getByTestId("projects-table").locator('[data-testid^="project-row-"]', { hasText: "General" }).first().click();
   await page.getByTestId("project-tab-out").click();
   const sheet = page.getByTestId("money-out-sheet");
   const strings = sheet.locator("tbody tr", { hasText: "Bass strings and cables" });
@@ -176,10 +178,10 @@ test("on a phone a project's Money in and Money out are cards, not a sheet", asy
   await page.setViewportSize({ width: 390, height: 844 });
   await signInAs(page, "rudy");
   await page.goto(A("/money/projects"));
-  await page.getByTestId("projects-table").locator("tr", { hasText: "Wild Hearts LP" }).click();
+  await page.getByTestId("projects-table").locator('[data-testid^="project-row-"]', { hasText: "Wild Hearts LP" }).click();
   await page.getByTestId("project-tab-in").click();
   const records = page.getByTestId("project-records");
-  await expect(records.locator("[data-testid^=project-record-income-]", { hasText: "Bandcamp" }).locator(".chip.a")).toHaveText("Owed to us");
+  await expect(records.locator("[data-testid^=project-record-income-]", { hasText: "Bandcamp" }).locator(".badge")).toHaveText("Owed to us");
   await expect(page.getByTestId("money-in-sheet")).toHaveCount(0);
   await page.getByTestId("project-tab-out").click();
   await expect(records.locator("[data-testid^=project-record-expense-]", { hasText: "3 days tracking" })).toContainText("paid by Rudy");

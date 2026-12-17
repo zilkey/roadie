@@ -121,7 +121,7 @@ test("flag a venue, open its pitch, search finds it", async ({ page }) => {
   // tests/emulator/booking.test.ts: pitch edits, move, comments, pitch dates.)
   const cols = page.getByTestId("pitch-dates").locator('[data-testid^="pitch-dates-col-"]');
   await expect(cols).toHaveCount(2);
-  await expect(cols.nth(1)).toHaveText("Fri, May 1");
+  await expect(cols.nth(1)).toHaveText("Fri, May 1, 2099"); // a date past next year says its year
 });
 
 test("Ongoing (was the Pitch List): email and status columns, quiet rows turn yellow, statuses without Waiting", async ({ page }) => {
@@ -261,7 +261,6 @@ test("Works with, Venues they book and Years: a plus adds, an × removes, no Edi
   await expect(yearDialog).toBeHidden();
   const year = years.getByTestId(/^edition-/).filter({ hasText: "2098" });
   await expect(year).toHaveCount(1);
-  page.once("dialog", (d) => { expect(d.message()).toBe("Delete 2098?"); void d.accept(); });
   await year.getByTestId(/^year-remove-/).click();
   await expect(year).toHaveCount(0);
   await expect(years).toContainText("No dates yet.");
@@ -283,7 +282,7 @@ test("Works with, Venues they book and Years: a plus adds, an × removes, no Edi
 
   // Works with: a new person on the promoter, then on their page link the festival and take them off it
   await page.getByTestId("contact-add").click();
-  await page.getByTestId("contact-add-new").check();
+  await page.getByTestId("contact-add-new").click();
   await page.getByTestId("contact-form-name").fill(person);
   await page.getByTestId("contact-add-submit").click();
   await page.getByTestId(`contact-${person}`).getByRole("link", { name: person }).click();
@@ -325,29 +324,30 @@ test("Email templates: create one and edit it", async ({ page }) => {
   await expect(card.getByTestId("template-preview").locator("u")).toHaveText("see you");
   await card.getByTestId("template-edit").click();
   await page.getByTestId("template-list").getByTestId("template-subject").fill("Hello again"); // scoped: the add form may still be closing
-  await expect(page.getByTestId("save-status")).toHaveText("Saved");
+  await expect(page.getByTestId("save-status")).toHaveText(/^Saved/);
   await page.reload();
   await expect(page.getByTestId(`template-Tpl ${stamp}`)).toContainText("Hello again");
 });
 
-test("the pitch has Booked it in its header (a form under it) and Abandon pitch in the ⋮ menu", async ({ page }) => {
+test("the pitch has Booked it in its header (a modal) and Abandon pitch in the ⋮ menu", async ({ page }) => {
   await signInAs(page, "rudy");
   await page.goto(A("/booking/pitches"));
   await page.getByTestId("pitch-list").locator("tr", { hasText: "Pine Hollow Lounge" }).locator("[data-testid^='flag-'][data-flagged='1']").click();
   await expect(page.getByTestId(/^pitch-(page|body)$/)).toBeVisible();
   const status = (await page.getByTestId("status-chip").textContent()) ?? "";
   await page.getByTestId("booked-it").click();
+  await expect(page.getByTestId("book-dialog")).toBeVisible();
   await expect(page.getByTestId("book-form")).toBeVisible();
   await expect(page.getByTestId("book-submit")).toBeVisible();
   await page.getByTestId("book-cancel").click();
-  await expect(page.getByTestId("book-form")).toHaveCount(0);
-  page.once("dialog", (d) => void d.dismiss()); // look, don't abandon: other specs use this pitch
+  await expect(page.getByTestId("book-dialog")).not.toBeVisible();
   await page.getByTestId("venue-actions").click(); // the ⋮ menu on the venue's one page (#82)
-  await page.getByTestId("pitch-abandon").click();
+  await page.getByTestId("pitch-abandon").click(); // abandons at once, with an Undo toast; undo it: other specs use this pitch
+  await page.getByTestId("toast").filter({ hasText: "Pitch abandoned" }).getByTestId("undo-button").click();
   await expect(page.getByTestId("status-chip")).toHaveText(status);
 });
 
-test("the Booking sub-nav: grouped beside the page, a sideways row on a phone, and the trail on a record page", async ({ page }) => {
+test("the Booking sub-nav: grouped beside the page, a drill-down list on a phone, and the trail on a record page", async ({ page }) => {
   await signInAs(page, "rudy");
   await page.goto(A("/booking/venues"));
   const nav = page.getByTestId("booking-nav");
@@ -360,24 +360,28 @@ test("the Booking sub-nav: grouped beside the page, a sideways row on a phone, a
   // a record page: Booking › Venues › the venue, and the section crumb goes back to the list
   await page.getByTestId(/^page-link-/).first().click(); // "Venue page": the venue's own route (its name opens its pitch, #82)
   await expect(page.getByTestId("venue-page")).toBeVisible();
-  await expect(page.getByTestId("crumbs")).toBeVisible();
-  await expect(page.getByTestId("crumb-0")).toHaveText("Booking");
-  await expect(page.getByTestId("crumb-current")).toHaveText(await page.getByTestId("page-title").innerText());
+  await expect(page.getByTestId("breadcrumbs")).toBeVisible();
+  await expect(page.getByTestId("breadcrumbs-0")).toHaveText("Booking");
+  await expect(page.getByTestId("breadcrumbs-current")).toHaveText(await page.getByTestId("page-title").innerText());
   await expect(page.getByTestId("back")).toBeHidden(); // desktop: the trail instead of the back link
   await expect(page.getByTestId("booking-seg-venues")).toHaveAttribute("aria-current", "page");
 
-  // phone: the same links in one row that scrolls sideways, no trail, the back link instead
+  // phone: no trail and no in-page back link, only the top bar's back arrow; no strip above the page either
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.getByTestId("crumbs")).toBeHidden();
-  await expect(page.getByTestId("back")).toBeVisible();
+  await expect(page.getByTestId("breadcrumbs")).toBeHidden();
+  await expect(page.getByTestId("back")).toBeHidden();
   await expect(page.getByTestId("back-button")).toBeVisible();
-  const box = await nav.boundingBox();
-  const acts = await page.getByTestId("booking-seg-acts").boundingBox();
-  expect(Math.abs((acts?.y ?? 0) - (box?.y ?? 0))).toBeLessThan(40); // one row
-  expect(await nav.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true); // that scrolls
-  await page.getByTestId("booking-seg-acts").scrollIntoViewIfNeeded();
+  await expect(page.getByTestId("booking-nav")).toBeHidden();
+  // the Booking tab opens the list of Booking's pages; a row drills in, and back comes out to the list
+  await page.getByTestId("mtab-booking").click();
+  await expect(page.getByTestId("section-menu-page")).toBeVisible();
+  await expect(page.getByTestId("section-title")).toHaveText("Booking");
+  for (const head of ["Campaigns", "Places", "Discover", "Set up"]) await expect(page.getByTestId("booking-nav")).toContainText(head);
   await page.getByTestId("booking-seg-acts").click();
   await expect(page).toHaveURL(/\/booking\/acts$/);
+  await expect(page.getByTestId("section-title")).toHaveText(await page.getByTestId("page-title").innerText());
+  await page.getByTestId("back-button").click();
+  await expect(page.getByTestId("section-menu-page")).toBeVisible();
 });
 
 test("a comment pasted from a venue's booking form keeps its lines and spacing on the timeline", async ({ page }) => {
@@ -406,6 +410,9 @@ test("a comment pasted from a venue's booking form keeps its lines and spacing o
   await page.getByTestId("comment-send").click();
   const row = page.getByTestId("timeline").getByTestId("tl-comment").filter({ hasText: sent.split("\n")[0] });
   const text = row.getByTestId("tl-text");
+  // A long one shows a line; Show all opens it exactly as typed.
+  expect(await text.evaluate((el) => getComputedStyle(el).whiteSpace)).not.toBe("pre-wrap");
+  await row.getByTestId("tl-more").click();
   expect(await text.evaluate((el) => el.textContent)).toBe(sent);
   expect(await text.evaluate((el) => getComputedStyle(el).whiteSpace)).toBe("pre-wrap");
   // Nothing runs off the card.

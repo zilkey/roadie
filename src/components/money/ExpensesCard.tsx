@@ -2,15 +2,17 @@
 import { useState } from "react";
 import { useCollection } from "@/lib/firestore-hooks";
 import { useProfile } from "@/lib/auth";
-import { useCommand } from "@/components/ui";
+import { StatusBadge, useCommand, NativeSelect, TextInput } from "@/components/ui";
 import { CATEGORY_LABEL, defaultProject, formatCents, owesBack, parseDollars, projectOf, sumExpenses } from "@/lib/money";
 import { roleIn, type Expense, type Project, type User } from "@/schema";
 import Link, { useArtist } from "@/lib/artist";
 import { EditableCard, UnfinishedPlaceholder, useCardEdit } from "@/components/shows/page/kit";
 import { fileIdOf } from "@/lib/receipts";
 import { ReceiptPhoto } from "@/components/money/ReceiptPhoto";
+import { date } from "@/lib/format";
+import { Icon } from "@/components/ui/icons";
 
-const shortDate = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+const shortDate = (d: string) => date(d);
 
 interface Line { key: string; id?: string; what: string; amount: string; userId: string; payBack: boolean; link: string; showLink: boolean; receipt?: { driveFileId: string; url: string } }
 
@@ -95,40 +97,40 @@ export function ExpensesCardFor({ target, admin }: { target: ExpenseTarget; admi
             const locked = !!at;
             const owed = !!l.id && !locked && l.payBack;
             return (
-              <div key={l.key} className="grid gap-2 rounded-xl p-3" style={{ border: "1px solid var(--line)" }} data-testid={`expense-line-${i}`}>
-                <div className="grid items-start gap-2 sm:grid-cols-[minmax(0,1fr)_112px_160px_44px]">
-                  <input className="input" aria-label="What" placeholder="What was it?" value={l.what} disabled={locked} onChange={(ev) => set(l.key, { what: ev.target.value })} data-testid="expense-what" />
+              <div key={l.key} className="grid gap-2 rounded-card p-3" style={{ border: "1px solid var(--border)" }} data-testid={`expense-line-${i}`}>
+                <div className="grid items-start gap-2 tablet:grid-cols-[minmax(0,1fr)_112px_160px_44px]">
+                  <TextInput aria-label="What" placeholder="What was it?" value={l.what} disabled={locked} onChange={(ev) => set(l.key, { what: ev.target.value })} data-testid="expense-what" />
                   <div className="grid gap-1">
-                    <input className="input" aria-label="Amount" inputMode="decimal" placeholder="$0.00" value={l.amount} disabled={locked} aria-invalid={!!errs[l.key]} onChange={(ev) => set(l.key, { amount: ev.target.value })} data-testid="expense-amount" />
+                    <TextInput aria-label="Amount" inputMode="decimal" placeholder="$0.00" value={l.amount} disabled={locked} aria-invalid={!!errs[l.key]} onChange={(ev) => set(l.key, { amount: ev.target.value })} data-testid="expense-amount" />
                   </div>
                   {admin ? (
-                    <select className="select" aria-label="Paid by" value={l.userId} disabled={locked} onChange={(ev) => set(l.key, { userId: ev.target.value })} data-testid="expense-by">
+                    <NativeSelect aria-label="Paid by" value={l.userId} disabled={locked} onChange={(ev) => set(l.key, { userId: ev.target.value })} data-testid="expense-by">
                       {bandUsers.some((u) => u.id === l.userId) || !l.userId ? null : <option value={l.userId}>{nameOfUser(l.userId)}</option>}
                       {bandUsers.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-                    </select>
+                    </NativeSelect>
                   ) : <span className="s" data-testid="expense-by">You</span>}
-                  {locked ? <span /> : <button type="button" className="btn ghost" aria-label="Remove" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} data-testid="expense-remove">×</button>}
+                  {locked ? <span /> : <button type="button" className="btn ghost" aria-label="Remove" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} data-testid="expense-remove"><Icon name="close" size={16} /></button>}
                 </div>
                 {errs[l.key] && <span className="err" role="alert" data-testid="expense-error">{errs[l.key]}</span>}
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
                   <label className="flex min-h-[44px] items-center gap-2">
                     <input type="checkbox" checked={l.payBack} disabled={locked} onChange={(ev) => set(l.key, { payBack: ev.target.checked })} data-testid="expense-payback" />Pay back
                   </label>
-                  {locked && <span className="pill ok" data-testid="expense-status">paid back {shortDate(at!)}</span>}
-                  {owed && <span className="chip owed" data-testid="expense-status">waiting</span>}
-                  {admin && owed && <button type="button" className="btn outline sm" disabled={busy} onClick={() => void markPaid(l)} data-testid="expense-markpaid">Mark paid back</button>}
+                  {locked && <StatusBadge status="paid" label={`paid back ${shortDate(at!)}`} testid="expense-status" />}
+                  {owed && <StatusBadge status="owed" label="waiting" testid="expense-status" />}
+                  {admin && owed && <button type="button" className="btn ghost sm" disabled={busy} onClick={() => void markPaid(l)} data-testid="expense-markpaid">Mark paid back</button>}
                   {l.receipt && !l.showLink ? <a href={l.receipt.url} target="_blank" rel="noreferrer" data-testid="expense-receipt">Receipt ↗</a>
                     : locked ? null
-                    : l.showLink ? <input className="input" style={{ maxWidth: 320 }} aria-label="Receipt link" placeholder="Paste a Google Drive link" value={l.link} onChange={(ev) => set(l.key, { link: ev.target.value })} data-testid="expense-link" />
+                    : l.showLink ? <TextInput style={{ maxWidth: 320 }} aria-label="Receipt link" placeholder="Paste a Google Drive link" value={l.link} onChange={(ev) => set(l.key, { link: ev.target.value })} data-testid="expense-link" />
                     : <>
                       <ReceiptPhoto small label="Receipt photo" to={l.what.trim()} testid="expense-photo" onUploaded={(r) => set(l.key, { receipt: { driveFileId: r.driveFileId, url: r.url } })} />
-                      <button type="button" className="btn outline sm" onClick={() => set(l.key, { showLink: true })} data-testid="expense-attach">Attach receipt</button>
+                      <button type="button" className="btn ghost sm" onClick={() => set(l.key, { showLink: true })} data-testid="expense-attach">Attach receipt</button>
                     </>}
                 </div>
               </div>
             );
           })}
-          <div className="money-row" style={{ fontWeight: 700 }}><span>Total</span><span data-testid="expenses-total">{formatCents(total)}</span></div>
+          <div className="money-row" style={{ fontWeight: 600 }}><span>Total</span><span data-testid="expenses-total">{formatCents(total)}</span></div>
           <span className="s">Band members can add their own expenses; only admins see income and net.</span>
         </div>
       ) : nobody ? (
@@ -140,15 +142,15 @@ export function ExpensesCardFor({ target, admin }: { target: ExpenseTarget; admi
           {sorted.map((x) => (
             <div key={x.id} className="money-row" data-testid="expense-row">
               <span>{x.what} <span className="s">· {[x.to?.name, projectName(x), x.owed ? "nobody has paid yet" : nameOfUser(x.userId), CATEGORY_LABEL[x.category], gasDetail(x)].filter(Boolean).join(" · ")}</span>{" "}
-                {x.owed ? <span className="chip a" data-testid="expense-status">we owe</span>
-                  : x.payBack === false ? <span className="chip" data-testid="expense-status">no pay back</span>
-                  : x.paidBackAt ? <span className="chip g" data-testid="expense-status">paid back {shortDate(x.paidBackAt)}</span>
-                  : owesBack(x) ? <span className="chip owed" data-testid="expense-status">waiting</span> : null}
+                {x.owed ? <StatusBadge status="owed" label="we owe" testid="expense-status" />
+                  : x.payBack === false ? <StatusBadge status="current" label="no pay back" testid="expense-status" />
+                  : x.paidBackAt ? <StatusBadge status="paid" label={`paid back ${shortDate(x.paidBackAt)}`} testid="expense-status" />
+                  : owesBack(x) ? <StatusBadge status="owed" label="waiting" testid="expense-status" /> : null}
                 {x.notes && <span className="s block" data-testid="expense-notes">{x.notes}</span>}</span>
               <span>{formatCents(x.amount)}</span>
             </div>
           ))}
-          <div className="money-row" style={{ fontWeight: 700 }}><span>Total</span><span data-testid="expenses-total">{formatCents(sumExpenses(sorted))}</span></div>
+          <div className="money-row" style={{ fontWeight: 600 }}><span>Total</span><span data-testid="expenses-total">{formatCents(sumExpenses(sorted))}</span></div>
           <div className="pt-2">{fullForm}</div>
         </div>
       )}

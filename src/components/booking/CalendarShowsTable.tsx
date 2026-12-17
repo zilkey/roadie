@@ -7,6 +7,8 @@
  * on a pitched show, their response to our ask under it).
  */
 import Link from "@/lib/artist";
+import { ListView, type ListColumn, type ListGroup } from "@/components/ui";
+import { monthLabel } from "@/lib/format";
 import { hrefFor, type PitchRow } from "@/components/booking/common";
 import { ActLinksLine, HandAdded, EventActs, EventBadges, EventPoster, ShowActions, ShowLineups, ShowNote, ShowResponsePick, TicketLink, type Ev, type LineupAct } from "@/components/booking/VenueEventBits";
 import { eventTime, fmtEventDay, showActLinks, titleSaysMore } from "@/lib/venueEvents";
@@ -28,43 +30,37 @@ export interface CalendarShowsProps {
   admin?: boolean;
 }
 
-export function CalendarShowsTable({ shows, venues, takes, pitches, today, actGenres, actLinks, actLineups, since, showVenue = true, admin = true }: CalendarShowsProps) {
-  return (
-    <div className="book-tw">
-      <table className="book-table wn cal">
-        <thead><tr>
-          {admin && <th className="flag"><span className="sr-only">Pitch this, or not a fit</span></th>}
-          <th aria-label="Poster" />
-          <th className="nw">Show</th>
-          <th className="name">Act</th>
-          {admin && <th className="note">Notes</th>}
-        </tr></thead>
-        <tbody>
-          {shows.map((e) => {
-            const v = venues.get(e.venueId), time = eventTime(e);
-            const main = e.acts.find((a) => a.role === "headliner") ?? e.acts[0];
-            const g = (main?.actId && actGenres.get(main.actId)) || [];
-            return (
-              <tr key={e.id} className="show-row" data-testid={`calendar-show-${e.id}`}>
-                {admin && <td className="flag"><ShowActions e={e} take={takes.get(e.id)} pitches={pitches as never} venueName={v?.name ?? "the venue"} /></td>}
-                <td className="w-14"><EventPoster src={e.imageUrl} alt={e.title} size={48} testid="calendar-show-poster" /></td>
-                <td className="nw" data-testid="calendar-show-date"><b>{fmtEventDay(e.date)}</b>{time && <span className="sub">{time}</span>}
-                  {showVenue && (v ? <span className="sub"><Link href={`${hrefFor("venue", v.id)}?tab=events`} className="font-semibold" data-testid={`calendar-show-venue-${e.id}`}>{v.name}</Link></span> : <span className="dash">—</span>)}
-                  {showVenue && v?.address.city && <span className="sub whitespace-nowrap" data-testid={`calendar-show-city-${e.id}`}>{v.address.city}</span>}</td>
-                <td className="name">
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1"><EventActs e={e} /><EventBadges e={e} today={today} isNew={!!since && e.firstSeenAt > since} /></div>
-                  {titleSaysMore(e) && <span className="sub">{e.title}</span>}
-                  {g.length > 0 && <span className="sub" data-testid={`calendar-show-genres-${e.id}`}>{g.slice(0, 3).join(" · ")}</span>}
-                  {e.ticketUrl && <span className="sub"><TicketLink e={e} /></span>}
-                  <HandAdded e={e} admin={admin} />
-                  <ActLinksLine groups={showActLinks(e.acts, actLinks)} eventId={e.id} />
-                </td>
-                {admin && <td className="note"><ShowLineups e={e} acts={actLineups} /><ShowNote e={e} take={takes.get(e.id)} /><ShowResponsePick e={e} take={takes.get(e.id)} /></td>}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
-  );
+export function CalendarShowsTable({ shows, venues, takes, pitches, today, actGenres, actLinks, actLineups, since, showVenue = true, admin = true, toolbar }: CalendarShowsProps & { /** The page's filters, in the toolbar above the grid. */ toolbar?: React.ReactNode }) {
+  const columns: ListColumn<Ev>[] = [
+    ...(admin ? [{ key: "flag", header: "", label: "Pitch this, or not a fit", className: "flag", hideInCard: true, fixed: true, width: 90,
+      cell: (e: Ev) => <ShowActions e={e} take={takes.get(e.id)} pitches={pitches as never} venueName={venues.get(e.venueId)?.name ?? "the venue"} /> } satisfies ListColumn<Ev>] : []),
+    { key: "poster", header: "", label: "Poster", className: "w-14", hideInCard: true, grid: false, cell: (e) => <EventPoster src={e.imageUrl} alt={e.title} size={48} testid="calendar-show-poster" /> },
+    { key: "show", header: "Show", priority: "key", className: "nw", width: 230, text: (e) => `${fmtEventDay(e.date)} ${eventTime(e) ?? ""} ${showVenue ? venues.get(e.venueId)?.name ?? "" : ""}`.trim(), cellTestid: () => "calendar-show-date", cell: (e) => {
+      const v = venues.get(e.venueId), time = eventTime(e);
+      return <><b>{fmtEventDay(e.date)}</b>{time && <span className="sub">{time}</span>}
+        {showVenue && (v ? <span className="sub"><Link href={`${hrefFor("venue", v.id)}?tab=events`} className="font-semibold" data-testid={`calendar-show-venue-${e.id}`}>{v.name}</Link></span> : <span className="dash">—</span>)}
+        {showVenue && v?.address.city && <span className="sub whitespace-nowrap" data-testid={`calendar-show-city-${e.id}`}>{v.address.city}</span>}</>;
+    } },
+    { key: "act", header: "Act", priority: "title", className: "name", width: 320, text: (e) => (e.acts.map((a) => a.name).join(", ") || e.title),
+      gridCell: (e) => <EventActs e={e} />,
+      cell: (e) => {
+      const main = e.acts.find((a) => a.role === "headliner") ?? e.acts[0];
+      const g = (main?.actId && actGenres.get(main.actId)) || [];
+      return <>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1"><EventActs e={e} /><EventBadges e={e} today={today} isNew={!!since && e.firstSeenAt > since} /></div>
+        {titleSaysMore(e) && <span className="sub">{e.title}</span>}
+        {g.length > 0 && <span className="sub" data-testid={`calendar-show-genres-${e.id}`}>{g.slice(0, 3).join(" · ")}</span>}
+        {e.ticketUrl && <span className="sub"><TicketLink e={e} /></span>}
+        <HandAdded e={e} admin={admin} />
+        <ActLinksLine groups={showActLinks(e.acts, actLinks)} eventId={e.id} />
+      </>;
+    } },
+    ...(admin ? [{ key: "note", header: "Notes", priority: "detail", className: "note", width: 260, text: (e: Ev) => takes.get(e.id)?.note ?? "", gridCell: (e: Ev) => takes.get(e.id)?.note ?? "",
+      cell: (e: Ev) => <><ShowLineups e={e} acts={actLineups} /><ShowNote e={e} take={takes.get(e.id)} /><ShowResponsePick e={e} take={takes.get(e.id)} /></> } satisfies ListColumn<Ev>] : []),
+  ];
+  const groups: ListGroup<Ev>[] = [
+    { key: "month", label: "Month", of: (e) => ({ key: e.date.slice(0, 7), label: monthLabel(e.date), sort: e.date.slice(0, 7) }) },
+    ...(showVenue ? [{ key: "venue", label: "Venue", of: (e: Ev) => { const v = venues.get(e.venueId); return { key: e.venueId, label: v?.name ?? "A venue", sort: v?.name ?? "" }; } }] : []),
+  ];
+  return <ListView<Ev> pageKey={showVenue ? "booking-calendars" : "venue-calendar"} noun="shows" groups={groups} toolbar={toolbar} label="Upcoming shows" className="wn cal" rows={shows} columns={columns} rowKey={(e) => e.id} rowName={(e) => e.acts.map((a) => a.name).join(", ") || e.title} rowTestid={(e) => `calendar-show-${e.id}`} rowClass={() => "show-row"} />;
 }

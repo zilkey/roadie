@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { A } from "./env";
 import { SEED, day, fmtLongYear, mmmD } from "./dates";
+import { newShow, pickWhere } from "./create";
 
 // Dates the shows made here sit on: far enough ahead to stay upcoming, apart from the seed and from each other.
 const D_FILL = day(200), D_PENCIL = day(214), D_PENCIL2 = day(215), D_MENU = day(228), D_BIT = day(242);
@@ -12,18 +13,11 @@ async function signInAs(page: Page, key: string) {
 }
 
 /** A fresh show at Deep End with no times (its own date, so other specs are not touched). */
-async function newShow(page: Page, date: string) {
-  await page.goto(A("/shows/new"));
-  await page.getByTestId("show-venue").selectOption({ label: "Deep End · Denver" });
-  await page.getByTestId("show-date").fill(date);
-  await page.getByTestId("deal-guarantee").fill("100");
-  await page.getByTestId("show-save").click();
-  await expect(page.getByTestId("show-page")).toBeVisible();
-}
+const newShowAt = (page: Page, date: string) => newShow(page, { date });
 
 test("an admin fills in where and when from the empty card", async ({ page }) => {
   await signInAs(page, "rudy");
-  await newShow(page, D_FILL);
+  await newShowAt(page, D_FILL);
   const card = page.getByTestId("where-when");
 
   // Empty: venue link with Directions beside it (both just their text), the address under, placeholders, footer
@@ -46,8 +40,7 @@ test("an admin fills in where and when from the empty card", async ({ page }) =>
   await card.getByTestId("where-loadIn-input").fill("17:00");
   await page.keyboard.press("Tab");
   await expect(card.getByTestId("where-loadIn")).toContainText("5:00 pm");
-  await expect(card.getByTestId("where-soundcheck")).toBeFocused();
-  await page.keyboard.press("Enter");
+  await expect(card.getByTestId("where-soundcheck-input")).toBeFocused(); // Tab on an empty time opens it, no Enter needed
   await card.getByTestId("where-soundcheck-input").fill("17:45");
   await card.getByTestId("where-soundcheck-input").press("Enter");
   await expect(card.getByTestId("where-soundcheck")).toContainText("5:45 pm");
@@ -95,6 +88,7 @@ test("an admin fills in where and when from the empty card", async ({ page }) =>
   await menu.getByTestId("dayof-save").click();
   await expect(menu).toHaveCount(0);
   await expect(card.getByTestId("where-dayof")).toContainText("Taproom Tom · (303) 555-0117");
+  await expect(card.getByTestId("where-dayof-call")).toHaveAttribute("href", "tel:3035550117"); // tap to call, as an icon button
   await expect(card.getByTestId("where-public")).toHaveCount(0);
 
   // The saved contact now heads the venue's day-of contacts; Cancel and Escape change nothing
@@ -151,7 +145,7 @@ test("an admin fills in where and when from the empty card", async ({ page }) =>
 
 test("the pencil changes the venue and date; it autosaves and Done closes it", async ({ page }) => {
   await signInAs(page, "rudy");
-  await newShow(page, D_PENCIL);
+  await newShowAt(page, D_PENCIL);
   const card = page.getByTestId("where-when");
 
   await card.getByTestId("where-when-edit").click();
@@ -162,11 +156,13 @@ test("the pencil changes the venue and date; it autosaves and Done closes it", a
   await expect(card.getByTestId("where-no-times")).toBeVisible();
   await expect(card.getByTestId(/^where-(no-contact|dayof-row)$/)).toBeVisible();
 
-  // An invalid combination says why and sends nothing
-  await card.getByTestId("where-venue-select").selectOption("");
-  await expect(card.getByTestId("error")).toContainText("Choose a venue, or the festival if the venue is TBD.");
-
-  await card.getByTestId("where-venue-select").selectOption({ label: "Washington's · Fort Collins" });
+  // One Where box for venues, festivals and private events (no separate festival select)
+  await expect(card.getByTestId("where-edition")).toHaveCount(0);
+  await card.getByTestId("where-pick").click();
+  await expect(card.getByTestId("where-option").first()).toBeVisible();
+  await expect(card.getByTestId("where-option").and(page.locator('[data-kind="new"]'))).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await pickWhere(card, "Washington's");
   await expect(card.getByTestId("error")).toHaveCount(0);
   await card.getByTestId("where-date").fill(D_PENCIL2);
   await expect(card.getByTestId("save-status")).toHaveAttribute("data-state", "saved");
@@ -193,7 +189,7 @@ test("a member sees where and when as plain text", async ({ page }) => {
 
 test("preview as band member from a show until Exit, and Archive show lives in the show's ⋮ menu", async ({ page }) => {
   await signInAs(page, "rudy");
-  await newShow(page, D_MENU);
+  await newShowAt(page, D_MENU);
   await expect(page.getByTestId("show-archive")).toHaveCount(0); // tucked in the menu
   await page.getByTestId("show-menu").click();
   await expect(page.getByTestId("show-menu-list")).toBeVisible();
@@ -207,7 +203,9 @@ test("preview as band member from a show until Exit, and Archive show lives in t
   await expect(page.getByTestId("preview-exit")).toBeInViewport({ ratio: 1 }); // Exit is always reachable
   await expect(page.getByTestId("show-menu")).toHaveCount(0);
   await expect(page.getByTestId("where-when-edit")).toHaveCount(0);
-  await page.getByTestId("back").click();
+  // The show page was loaded by address, so its trail starts there: Shows › the show
+  await expect(page.getByTestId("breadcrumbs-0")).toHaveText("Shows");
+  await page.getByTestId("breadcrumbs-0").click();
   await expect(page).toHaveURL(/\/shows$/);
   await expect(page.getByTestId("preview-banner")).toBeVisible();
   await page.goBack();
@@ -217,10 +215,17 @@ test("preview as band member from a show until Exit, and Archive show lives in t
   await expect(page.getByTestId("preview-banner")).toHaveCount(0);
   await expect(page.getByTestId("where-when-edit")).toBeVisible();
 
-  page.once("dialog", (d) => void d.accept());
+  // Archive happens straight away, with Undo in a toast (no confirm box); Undo brings the show back
+  const url = page.url();
   await page.getByTestId("show-menu").click();
   await page.getByTestId("show-archive").click();
   await expect(page).toHaveURL(/\/shows$/);
+  const archived = page.getByTestId("toast").filter({ hasText: "Archived" }); // the Undo toast of what just happened: it follows the page change
+  await expect(archived).toBeVisible();
+  await archived.getByTestId("undo-button").click();
+  await expect(page.getByTestId("toast-text").filter({ hasText: /^Undone/ })).toBeVisible();
+  await page.goto(url);
+  await expect(page.getByTestId("show-page")).toBeVisible();
 });
 
 test("the account menu: Preview as band member on any page, Exit preview from the same menu", async ({ page }) => {
@@ -251,7 +256,7 @@ test("a band member's account menu has no Preview as band member", async ({ page
 
 test("a confirmed venue show gets an Add to Bandsintown to-do: Open Bandsintown, Mark as listed", async ({ page }) => {
   await signInAs(page, "rudy");
-  await newShow(page, D_BIT);
+  await newShowAt(page, D_BIT);
   // The to-do sits on the show's checklists (a new Promotion list here), with the link beside it
   await expect(page.locator(".show-side").getByText("Add to Bandsintown").first()).toBeVisible();
   await expect(page.locator(".show-side [data-testid^=checklist-bandsintown-]").first()).toHaveAttribute("href", /artists\.bandsintown\.com\/artists\/1234567\/events\/new/);

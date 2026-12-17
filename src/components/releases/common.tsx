@@ -1,5 +1,6 @@
 "use client";
 import Link, { useArtist } from "@/lib/artist";
+import { StatusBadge, type StatusTone } from "@/components/ui";
 import { useProfile } from "@/lib/auth";
 import { useCollection, useDoc, type Row } from "@/lib/firestore-hooks";
 import { TRACK_STATUS_LABEL, sortTracks } from "@/lib/releases";
@@ -28,7 +29,7 @@ export function useRelease(id: string) {
   const files = useCollection<FileDoc>("files", { where: [["releaseId", "==", id]] });
   const songs = useCollection<Song>("songs");
   const musicians = useCollection<Musician>("musicians");
-  const projects = useCollection<Project>("projects");
+  const projects = useCollection<Project>("projects", { includeDrafts: true }); // a draft release has a draft project
   const admin = useProfile().role === "admin";
   return {
     release: release.doc, tracks: sortTracks(tracks.rows ?? []), files: files.rows ?? [], songs: songs.rows ?? [], musicians: musicians.rows ?? [],
@@ -38,11 +39,10 @@ export function useRelease(id: string) {
 }
 export type ReleaseData = ReturnType<typeof useRelease>;
 
-/** A track's status pill. Mixed and Mastered read as done (green). */
+/** A track's status badge. Mixed and Mastered read as done (good); Mixing is in progress. */
+export const TRACK_TONE: Record<TrackStatus, StatusTone> = { tracking: "maybe", overdubs: "maybe", mixing: "active", mixed: "good", mastered: "good" };
 export function StatusPill({ status, testid }: { status: TrackStatus; testid?: string }) {
-  const label = TRACK_STATUS_LABEL[status];
-  const done = status === "mastered" || status === "mixed";
-  return <span className={`pill${done ? " ok" : ""}`} data-testid={testid}>{label}</span>;
+  return <StatusBadge status={status} tone={TRACK_TONE[status]} label={TRACK_STATUS_LABEL[status]} testid={testid} />;
 }
 
 /** The release's own page, and a track's. */
@@ -50,5 +50,5 @@ export const releaseHref = (id: string, tab?: "money" | "files") => `/releases/$
 export const trackHref = (releaseId: string, trackId: string) => `/releases/${releaseId}/tracks/${trackId}`;
 
 export function ReleaseMissing() {
-  return <div className="empty" data-testid="not-found"><span>That release isn&apos;t here any more.</span> <Link href="/releases" className="font-bold">Back to Releases</Link></div>;
+  return <div className="empty" data-testid="not-found"><span>That release isn&apos;t here any more.</span> <Link href="/releases" className="font-semibold">Back to Releases</Link></div>;
 }

@@ -190,7 +190,7 @@ test("photos: uploaded upright and re-encoded, listed with who uses them, and on
   assert.deepEqual(listed.photos.find((p: { path: string }) => p.path === a.path).usedBy, ["index.html"]);
   assert.equal(listed.photos[0].url, undefined, "a chat gets no signed link");
   assert.ok((await cmd("site.photos.list", {}, admin)).photos[0].url);
-  assert.match(listed.uploadPage, /\/artists\/nora-quill\/website#photos$/);
+  assert.match(listed.uploadPage, /\/artists\/nora-quill\/website\?tab=photos$/);
   const s = await cmd("site.publishStaging", {});
   assert.deepEqual(s.photosNoPageUses, [b.path]);
   const v = (await getVersion(TEST_ARTIST, s.stagingVersion))!;

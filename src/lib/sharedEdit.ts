@@ -19,3 +19,9 @@ export function useCanEditShared(rec: SharedOwned | null | undefined): boolean {
 export function usePlatformAdmin(): boolean {
   return !!useProfile().platformAdmin;
 }
+
+/** The same check for a row in a list (no hook per row): approved editors and platform admins, or the creator until the record is adopted. */
+export function useSharedGate(): (rec: SharedOwned | null | undefined) => boolean {
+  const p = useProfile();
+  return (rec) => !!(p.sharedEditor || p.platformAdmin) || (!!rec && rec.createdBy === p.uid && !rec.adoptedAt);
+}

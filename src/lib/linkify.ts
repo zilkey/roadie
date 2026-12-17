@@ -5,7 +5,7 @@ export type Segment = { text: string; href?: string };
 const LINK = /\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|https?:\/\/[^\s<>"]+/gi;
 
 /** Trailing punctuation belongs to the sentence, not the URL; a ")" stays only when it closes a "(" in the URL. */
-function trimUrl(url: string): string {
+export function trimUrl(url: string): string {
   let u = url.replace(/[.,;:!?'"*_]+$/, "");
   while (u.endsWith(")") && (u.match(/\(/g)?.length ?? 0) < (u.match(/\)/g)?.length ?? 0)) u = u.slice(0, -1).replace(/[.,;:!?'"*_]+$/, "");
   return u;

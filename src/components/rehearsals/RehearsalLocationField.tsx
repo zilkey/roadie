@@ -8,7 +8,7 @@
  * name, so it is saved with the location and appears in later rehearsals' lists. onType fires on every keystroke.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ErrorBox, useCommand } from "@/components/ui";
+import { ErrorBox, useCommand, TextInput } from "@/components/ui";
 import type { Rehearsal, RehearsalLocation } from "@/schema";
 
 export interface Place { name?: string; address: string; lat: number; lng: number }
@@ -42,11 +42,19 @@ export function RehearsalLocationField({ initial, rehearsals, onType, onPick, te
   const seq = useRef(0);
   const skip = useRef(false); // after a pick, the label we just wrote doesn't search again
   const saved = useMemo(() => savedPlaces(rehearsals), [rehearsals]);
-  const q = text.trim().toLowerCase();
+  const [typed, setTyped] = useState(false); // the box starts with the current place: until someone types, the list shows every saved place
+  const q = typed ? text.trim().toLowerCase() : "";
+  // One row per place: a bare address is left out when a named place (saved or suggested) has the same address, and a suggestion already saved is not listed twice.
+  const key = (p: Place) => p.address.toLowerCase().replace(/,?\s*usa\s*$/, "").replace(/[^a-z0-9]+/g, " ").trim();
   const savedHits = saved.filter((p) => !q || `${p.name ?? ""} ${p.address}`.toLowerCase().includes(q));
+  const shownSaved = savedHits.filter((p) => p.name || !savedHits.some((o) => o.name && key(o) === key(p)));
+  const savedKeys = new Set(shownSaved.map((p) => `${(p.name ?? "").toLowerCase()}|${key(p)}`));
+  const namedHere = new Set([...shownSaved, ...hits].filter((p) => p.name).map(key));
+  const shownHits = hits.filter((p) => !savedKeys.has(`${(p.name ?? "").toLowerCase()}|${key(p)}`) && (p.name || !namedHere.has(key(p))));
 
   useEffect(() => {
     if (skip.current) { skip.current = false; return; }
+    if (!typed) return; // the place already there is not a search
     const t0 = text.trim();
     const my = ++seq.current;
     if (t0.length < 3) { setHits([]); return; }
@@ -74,24 +82,24 @@ export function RehearsalLocationField({ initial, rehearsals, onType, onPick, te
     onPick(next);
   }
 
-  const showList = open && (savedHits.length > 0 || hits.length > 0);
-  const row = "w-full cursor-pointer rounded-md border-0 bg-transparent px-3 py-2 text-left";
+  const showList = open && (shownSaved.length > 0 || shownHits.length > 0);
+  const row = "w-full cursor-pointer rounded-control border-0 bg-transparent px-3 py-2 text-left";
   return (
-    <div className="grid gap-1">
-      <input className="input" value={text} placeholder="Start typing an address or place…" autoComplete="off" aria-label="Rehearsal address" data-testid={testid}
-        onChange={(e) => { setText(e.target.value); setFresh(null); setOpen(true); onType?.(e.target.value); }}
-        onFocus={() => setOpen(true)}
+    <div className="relative grid gap-1">
+      <TextInput value={text} placeholder="Start typing an address or place…" autoComplete="off" aria-label="Rehearsal address" data-testid={testid}
+        onChange={(e) => { setText(e.target.value); setTyped(true); setFresh(null); setOpen(true); onType?.(e.target.value); }}
+        onFocus={(e) => { setOpen(true); e.currentTarget.select(); }}
         onBlur={() => setTimeout(() => setOpen(false), 150)} />
       {showList && (
-        <ul role="listbox" className="grid gap-1 rounded-[10px] border p-1" style={{ background: "var(--surface)", borderColor: "var(--input-border)" }}>
-          {savedHits.map((h, i) => (
+        <ul role="listbox" className="absolute top-[calc(var(--ctl-h)+4px)] right-0 left-0 z-10 m-0 grid max-h-64 list-none gap-1 overflow-auto rounded-control border p-1 shadow-raised" style={{ background: "var(--surface)", borderColor: "var(--input-border)" }}>
+          {shownSaved.map((h, i) => (
             <li key={`saved-${h.lat},${h.lng},${i}`} role="option" aria-selected={false} data-testid="reh-location-saved">
               <button type="button" className={row} style={{ color: "var(--ink)", font: "inherit" }} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(h, false)}>
                 {h.name && <b>{h.name}</b>}{h.name ? " " : ""}<span className="s">{h.address}</span>
               </button>
             </li>
           ))}
-          {hits.map((h, i) => (
+          {shownHits.map((h, i) => (
             <li key={`${h.lat},${h.lng},${i}`} role="option" aria-selected={false} data-testid="reh-location-suggestion">
               <button type="button" className={row} style={{ color: "var(--ink)", font: "inherit" }} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(h, true)}>
                 {h.name && <b>{h.name}</b>}{h.name ? " " : ""}<span className="s">{h.address}</span>
@@ -102,7 +110,7 @@ export function RehearsalLocationField({ initial, rehearsals, onType, onPick, te
       )}
       {fresh && (
         <label className="grid gap-1"><span className="lbl">Name</span>
-          <input className="input" value={name} placeholder="e.g. Hugo's" autoComplete="off" data-testid="reh-location-name-input"
+          <TextInput value={name} placeholder="e.g. Hugo's" autoComplete="off" data-testid="reh-location-name-input"
             onChange={(e) => setName(e.target.value)} onBlur={commitName}
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commitName(); } }} />
         </label>

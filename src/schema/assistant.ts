@@ -39,6 +39,8 @@ export const AssistantAction = z.strictObject({
   status: z.enum(["pending", "done", "canceled", "expired", "failed"]).optional(),
   /** confirm: what will be written, one short row per field. */
   fields: z.array(CardField).optional(),
+  /** action: what a lookup found, kept for Roadie's next message (the booking emails it saw) and never drawn: "add them" then uses these instead of searching again. */
+  found: z.string().max(1500).optional(),
   /** confirm: the card may be answered by saying yes or no (see voiceConfirmable in src/server/assistant/policy.ts). */
   voice: z.boolean().optional(),
 });
@@ -118,7 +120,7 @@ export type AssistantEvent =
   | { type: "navigate"; route: string; params: Record<string, string>; label: string }
   | { type: "link"; route: string; params: Record<string, string>; label: string }
   | { type: "reply"; label: string }
-  | { type: "readback"; label: string; runId: string }
+  | { type: "readback"; label: string; runId: string; route?: string; params?: Record<string, string> }
   | { type: "confirm"; pendingId: string; command: string; summary: string; fields?: CardField[]; voice?: boolean }
   | { type: "done"; threadId: string; messageId?: string }
   /** A passing note while Roadie waits (the model is busy): shown in place of the waiting dots until more arrives; an empty label clears it. */

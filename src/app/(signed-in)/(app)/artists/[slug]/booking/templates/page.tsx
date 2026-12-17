@@ -2,9 +2,8 @@
 import { draftPath } from "@/schema/drafts";
 import { useEffect, useRef, useState } from "react";
 import { AdminOnly } from "@/components/Guard";
-import { ErrorBox, PageTitle, useCommand } from "@/components/ui";
+import { Button, ErrorBox, PageHeader, PlusIcon, useCommand, useUndo, TextInput } from "@/components/ui";
 import { useCollection, type Row } from "@/lib/firestore-hooks";
-import { BackLink } from "@/components/booking/common";
 import { SaveStatus } from "@/components/SaveStatus";
 import { DraftNote } from "@/components/drafts/UnfinishedCard";
 import { useAutosave } from "@/lib/autosave";
@@ -25,7 +24,7 @@ const htmlOf = (t: Pick<T, "body" | "html">) => t.html || textToHtml(t.body);
 
 function Templates() {
   const { rows } = useCollection<EmailTemplate>("emailTemplates");
-  const { call, error } = useCommand();
+  const undo = useUndo();
   const [editing, setEditing] = useState<string | null>(null);
   const hasDraft = useHasDraft(draftPath.newIn("emailTemplates"));
   const [explicit, setAdding] = useState<boolean | null>(null);
@@ -33,17 +32,16 @@ function Templates() {
   const sorted = [...(rows ?? [])].sort((a, b) => a.name.localeCompare(b.name));
   return (
     <div className="grid gap-3">
-      <span className="min-[900px]:hidden"><BackLink href="/booking" label="Booking" /></span>{/* desktop: the Booking sub-nav */}
-      <PageTitle title="Email templates" sub="Fill-in fields like {{venue.name}} are replaced when you send."
-        actions={!adding && <button className="btn acc" onClick={() => setAdding(true)} data-testid="template-new">+ New template</button>} />
-      <ErrorBox error={error} />
+      <PageHeader title="Email templates" meta="Fill-in fields like {{venue.name}} are replaced when you send." parents={[{ label: "Booking", href: "/booking" }]}
+        primary={!adding && <Button variant="primary" icon={<PlusIcon />} onClick={() => setAdding(true)} testid="template-new">New template</Button>} />
+      <ErrorBox error={undo.error} />
       {adding && <NewTemplate onDone={() => setAdding(false)} />}
       <div className="card"><span className="lbl">Fields you can use</span><span className="font-mono text-xs break-words">{TEMPLATE_FIELDS.map((f) => `{{${f}}}`).join("  ")}</span></div>
       <div className="grid gap-2" data-testid="template-list">
         {sorted.map((t) => editing === t.id ? (
           <TemplateEditor key={t.id} t={t} onDone={() => setEditing(null)} />
         ) : (
-          <TemplateCard key={t.id} t={t} onEdit={() => setEditing(t.id)} onDelete={() => confirm(`Delete "${t.name}"?`) && call("emailTemplates.remove", { id: t.id })} />
+          <TemplateCard key={t.id} t={t} onEdit={() => setEditing(t.id)} onDelete={() => void undo.run("emailTemplates.remove", { id: t.id }, { done: `Deleted "${t.name}"` })} />
         ))}
       </div>
     </div>
@@ -55,7 +53,7 @@ function TemplateCard({ t, onEdit, onDelete }: { t: Row<EmailTemplate>; onEdit()
     <div className="card" data-testid={`template-${t.name}`}>
       <div className="flex items-center justify-between gap-2">
         <b>{t.name}</b>
-        <span className="flex gap-2"><button className="btn ghost sm" onClick={onEdit} data-testid="template-edit">Edit</button><button className="btn danger sm" onClick={onDelete}>Delete</button></span>
+        <span className="flex gap-2"><button className="btn ghost sm" onClick={onEdit} data-testid="template-edit">Edit</button><button className="btn quiet sm" onClick={onDelete} data-testid="template-delete">Delete</button></span>
       </div>
       <span className="s">{t.subject}</span>
       {t.html
@@ -87,9 +85,9 @@ function TemplateEditor({ t, onDone }: { t: Row<EmailTemplate>; onDone(): void }
   const keep = (s: string) => s;
   return (
     <form className="card" data-testid="template-form" onSubmit={(e) => e.preventDefault()}>
-      <input className="input" placeholder="Name (e.g. First pitch)" value={name ?? t.name} data-testid="template-name"
+      <TextInput placeholder="Name (e.g. First pitch)" value={name ?? t.name} data-testid="template-name"
         onChange={(e) => { const v = e.target.value; setName(v); if (v.trim()) as.patch({ name: v }); else as.hold("Name is required"); }} onBlur={() => void as.flush()} />
-      <input className="input" placeholder="Subject" data-testid="template-subject" {...as.bind("subject", t.subject, { toPatch: keep })} />
+      <TextInput placeholder="Subject" data-testid="template-subject" {...as.bind("subject", t.subject, { toPatch: keep })} />
       <RichTextEditor value={html ?? htmlOf(t)} placeholder="Message" testid="template-body"
         onChange={(h) => { setHtml(h); as.patch({ html: h }); }} />
       <Kinds value={t.targetKinds} onChange={(targetKinds) => as.patch({ targetKinds }, { now: true })} />
@@ -113,8 +111,8 @@ function NewTemplate({ onDone }: { onDone(): void }) {
   }
   return (
     <form className="card" data-testid="template-form" onSubmit={add}>
-      <input className="input" placeholder="Name (e.g. First pitch)" required value={v.name} onChange={(e) => d.setValue({ ...v, name: e.target.value })} data-testid="template-name" />
-      <input className="input" placeholder="Subject" value={v.subject} onChange={(e) => d.setValue({ ...v, subject: e.target.value })} data-testid="template-subject" />
+      <TextInput placeholder="Name (e.g. First pitch)" required value={v.name} onChange={(e) => d.setValue({ ...v, name: e.target.value })} data-testid="template-name" />
+      <TextInput placeholder="Subject" value={v.subject} onChange={(e) => d.setValue({ ...v, subject: e.target.value })} data-testid="template-subject" />
       <RichTextEditor value={htmlOf(v)} placeholder="Message" testid="template-body" onChange={(h) => d.setValue({ ...v, html: h, body: htmlToText(h) })} />
       <Kinds value={v.targetKinds} onChange={(targetKinds) => d.setValue({ ...v, targetKinds })} />
       <DraftNote restoredAt={d.restoredAt} status={d.status} onStartOver={() => void d.clear({ reset: true })} />

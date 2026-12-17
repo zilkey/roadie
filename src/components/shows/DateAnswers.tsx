@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import type { Answer } from "@/lib/shows";
+import { Segmented, TextInput } from "@/components/ui";
 
 /** One date someone is asked about: from the signed-in member's asks, or from their no-login answer link. */
 export interface DateAsk { id: string; date: string; title: string; closed: boolean; answer?: Answer; note?: string }
@@ -15,17 +16,13 @@ export function DateAnswerCard({ ask, busy, onAnswer }: { ask: DateAsk; busy?: b
   return (
     <div className="card" data-testid={t}>
       <div className="flex items-baseline justify-between gap-2">
-        <b className="text-[1.0625rem]">{ask.title}</b>
+        <b className="text-lg">{ask.title}</b>
         {ask.closed ? <span className="s" data-testid={`${t}-closed`}>Closed</span> : ask.answer && <span className="s" data-testid={`${t}-saved`}>Saved</span>}
       </div>
-      <div role="group" aria-label={ask.title} className="grid grid-cols-3 gap-2">
-        {(["yes", "maybe", "no"] as const).map((a) => (
-          <button key={a} type="button" className="ans" data-a={a} aria-pressed={ask.answer === a} disabled={busy || ask.closed}
-            onClick={() => save(a)} data-testid={`${t}-${a}`}>{ANSWER_WORD[a]}</button>
-        ))}
-      </div>
+      <Segmented label={ask.title} value={ask.answer} disabled={busy || ask.closed} onChange={save}
+        options={(["yes", "maybe", "no"] as const).map((a) => ({ value: a, label: ANSWER_WORD[a], testid: `${t}-${a}`, tone: a === "yes" ? "good" as const : a === "no" ? "bad" as const : "maybe" as const }))} />
       {!ask.closed && (
-        <input className="input" value={note} maxLength={500} placeholder="Add a note (optional)" aria-label={`Note for ${ask.title}`}
+        <TextInput value={note} maxLength={500} placeholder="Add a note (optional)" aria-label={`Note for ${ask.title}`}
           onChange={(e) => setNote(e.target.value)} onBlur={() => { if (ask.answer && note.trim() !== (ask.note ?? "")) save(ask.answer); }} data-testid={`${t}-note`} />
       )}
     </div>

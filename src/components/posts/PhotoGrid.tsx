@@ -40,37 +40,37 @@ export function PhotoGrid({ days, selected, onChange }: {
   }
 
   return (
-    <div className="grid gap-5" data-testid="photo-grid">
+    <div className="grid gap-6" data-testid="photo-grid">
       {days.map((d) => {
         const ids = d.photos.map((p) => p.driveFileId), allIn = ids.every((x) => selected.includes(x));
         const key = d.day ?? "none";
         return (
           <section key={key} className="grid gap-2" aria-labelledby={`day-${key}`} data-testid={`photo-day-${key}`}>
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <h3 id={`day-${key}`} className="m-0 font-display text-base font-bold">{dayTitle(d.day)}</h3>
+              <h3 id={`day-${key}`} className="m-0 font-display text-base font-semibold">{dayTitle(d.day)}</h3>
               {d.labels.length > 0 && <span className="s" data-testid={`photo-day-label-${key}`}>{d.labels.join(" · ")}</span>}
               <button type="button" className="btn ghost sm ml-auto" onClick={() => selectDay(ids)} data-testid={`photo-day-all-${key}`}>
                 {allIn ? "Clear day" : "Select all"}
               </button>
             </div>
             {/* As many columns as fit the grid's own width (not the window's: the column is narrow when Checklists and Roadie are open), so a tile is never smaller than 6.5rem. */}
-            <ul className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))] gap-1 p-0 sm:grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] sm:gap-2">
+            <ul className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))] gap-1 p-0 tablet:grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] tablet:gap-2">
               {d.photos.map((p) => {
                 const n = selected.indexOf(p.driveFileId) + 1, video = isVideo(p.mimeType);
                 return (
                   <li key={p.driveFileId} className="relative">
                     <button type="button" aria-pressed={n > 0} aria-label={`${p.name}${video ? ", video" : ""}${n ? `, picked ${n}` : ""}`} title={p.name}
                       onClick={(e) => toggle(p.driveFileId, e.shiftKey)}
-                      className={`relative block aspect-square w-full overflow-hidden rounded-md bg-soft p-0 ${n ? "outline outline-3 outline-offset-[-3px] outline-[var(--accent)]" : ""}`}
+                      className={`relative block aspect-square w-full overflow-hidden rounded-control bg-soft p-0 ${n ? "outline outline-3 outline-offset-[-3px] outline-[var(--accent)]" : ""}`}
                       data-testid={`photo-${p.driveFileId}`}>
                       <img src={p.thumb} alt="" loading="lazy" className={`h-full w-full object-cover ${n ? "opacity-80" : ""}`} />
                       {video && (
-                        <span className="absolute bottom-1 left-1 rounded bg-black/60 px-1 text-xs font-bold text-white" data-testid={`photo-video-${p.driveFileId}`}>
+                        <span className="absolute bottom-1 left-1 rounded-control bg-black/60 px-1 text-xs font-semibold text-white" data-testid={`photo-video-${p.driveFileId}`}>
                           ▶{p.durationMs !== undefined ? ` ${fmtDuration(p.durationMs)}` : ""}
                         </span>
                       )}
                       {n > 0 && (
-                        <span className="absolute right-1 top-1 grid h-6 min-w-6 place-items-center rounded-full bg-[var(--accent)] px-1 text-xs font-bold text-white" data-testid={`photo-pick-${p.driveFileId}`}>{n}</span>
+                        <span className="absolute right-1 top-1 grid h-6 min-w-6 place-items-center rounded-full bg-[var(--accent)] px-1 text-xs font-semibold text-white" data-testid={`photo-pick-${p.driveFileId}`}>{n}</span>
                       )}
                     </button>
                     <ViewButton label={`See ${p.name} bigger`} onClick={() => setViewing(flat.indexOf(p.driveFileId))}

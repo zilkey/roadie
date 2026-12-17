@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CommandError, runCommandFull } from "@/lib/commands";
+import { toast, UNDO_MS } from "@/components/Toasts";
 import type { SaveState } from "@/lib/autosave";
 import { applyMoves, reorderInputs, type Move } from "@/lib/stagePlots/plot";
 import type { PlotShape } from "@/schema/stagePlots";
@@ -24,13 +25,14 @@ export function useStagePlotSaver(plotId: string, rev: number, server: PlotShape
   const failed = useRef(false);
   const chain = useRef<Promise<unknown>>(Promise.resolve());
 
-  const send = useCallback(<T = Record<string, unknown>>(name: string, input: Record<string, unknown> = {}): Promise<T | undefined> => {
+  const send = useCallback(<T = Record<string, unknown>>(name: string, input: Record<string, unknown> = {}, undoText?: string): Promise<T | undefined> => {
     inflight.current++; setBusyN(inflight.current); failed.current = false;
     setStatus("saving"); setError(null);
     const job = chain.current.then(async () => {
       try {
         const out = await runCommandFull<T>(name, { id: plotId, ...input });
         needRev.current = Math.max(needRev.current, out.revs[plotId] ?? 0);
+        if (undoText) toast({ key: `${name}:${out.runId}`, text: undoText, undoRunId: out.runId, ms: UNDO_MS });
         return out.result;
       } catch (e) {
         const ce = e as CommandError;

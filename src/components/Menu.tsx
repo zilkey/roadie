@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useId, useRef, useState } from "react";
+import { Icon } from "@/components/ui/icons";
 
 export interface MenuItem {
   key: string; label: string; onSelect(): void; icon?: React.ReactNode;
@@ -21,7 +22,7 @@ export interface MenuItem {
  * Items with `checked` set are radio choices (role=menuitemradio, a ✓ on the ticked one).
  * Test ids: `${testid}-actions` (trigger), `${testid}-menu`, `${testid}-menu-${item.key}`.
  */
-export function Menu({ label, testid, items, trigger, triggerClass }: { label: string; testid: string; items: MenuItem[]; trigger?: React.ReactNode; triggerClass?: string }) {
+export function Menu({ label, testid, items, trigger, triggerClass, align = "right" }: { label: string; testid: string; items: MenuItem[]; trigger?: React.ReactNode; triggerClass?: string; /** Which edge of the trigger the list lines up with: "left" for a trigger near the left of the page, so the list opens to the right. */ align?: "left" | "right" }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const btn = useRef<HTMLButtonElement>(null);
@@ -47,12 +48,12 @@ export function Menu({ label, testid, items, trigger, triggerClass }: { label: s
 
   return (
     <div className="menu" ref={root} onKeyDown={open ? onKey : undefined}>
-      <button ref={btn} type="button" className={triggerClass ?? (trigger ? "btn outline" : "icon-btn")} aria-label={label} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined}
+      <button ref={btn} type="button" className={triggerClass ?? (trigger ? "btn ghost" : "icon-btn")} aria-label={label} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined}
         data-testid={`${testid}-actions`} onClick={() => setOpen(!open)}>
-        {trigger ?? <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>}
+        {trigger ?? <Icon name="more" size={20} weight={3} />}
       </button>
       {open && (
-        <div className="menu-list" id={id} role="menu" aria-label={label} data-testid={`${testid}-menu`}>
+        <div className="menu-list" id={id} role="menu" aria-label={label} data-testid={`${testid}-menu`} style={align === "left" ? { left: 0, right: "auto" } : undefined}>
           {items.map((it) => (
             <div key={it.key} role="none">
               {it.divider && <div className="menu-sep" role="separator" />}

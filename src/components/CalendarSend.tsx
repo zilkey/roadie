@@ -91,7 +91,7 @@ export function CalendarSend({ kind, id, eventId, admin, off, beforeOpen, testid
                 {preview.unchanged ? <span data-testid="cal-preview-unchanged">. Nothing changed since it was last sent.</span> : "."}
               </p>
             )}
-            <dl className="m-0 grid gap-2.5">
+            <dl className="m-0 grid gap-3">
               <div className="grid gap-0.5"><dt className="lbl">Title</dt><dd className="m-0 font-semibold" data-testid="cal-preview-title">{preview.event.title}</dd></div>
               <div className="grid gap-0.5"><dt className="lbl">When</dt><dd className="m-0" data-testid="cal-preview-when">{eventWhen(preview.event)}</dd></div>
               <div className="grid gap-0.5"><dt className="lbl">Where</dt><dd className="m-0" data-testid="cal-preview-where">{preview.event.location || <span className="s">No location</span>}</dd></div>
@@ -119,7 +119,7 @@ export function CalendarSend({ kind, id, eventId, admin, off, beforeOpen, testid
         )}
         <ErrorBox error={act.error} />
         <div className="flex flex-wrap justify-end gap-2">
-          {eventId && !off && <button type="button" className="btn text mr-auto" disabled={act.busy} onClick={() => void send(false)} data-testid="cal-remove">Remove from calendar</button>}
+          {eventId && !off && <button type="button" className="btn quiet mr-auto" disabled={act.busy} onClick={() => void send(false)} data-testid="cal-remove">Remove from calendar</button>}
           <button type="button" className="btn ghost" onClick={() => setOpen(false)} data-testid="cal-cancel">Cancel</button>
           {off
             ? <button type="button" className="btn acc" disabled={act.busy} onClick={() => void send(false)} data-testid="cal-remove">Remove from calendar</button>

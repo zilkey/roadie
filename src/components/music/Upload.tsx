@@ -58,8 +58,10 @@ export function useUpload<T>({ url, tooBig, check, onUploaded }: UploadOpts<T>) 
  * Pick a file and it uploads at once to `url` (multipart: `fields` plus `file`), with progress. The route answers with
  * the Drive folder it landed in. Off, with `needsFolder` saying why, until the folder it goes into is chosen.
  */
-export function Upload<T = unknown>({ url, fields = {}, label, accept, testid, disabled, needsFolder, tooBig, check, onUploaded }: UploadOpts<T> & {
+export function Upload<T = unknown>({ url, fields = {}, label, accept, testid, disabled, needsFolder, tooBig, check, onUploaded, secondary }: UploadOpts<T> & {
   fields?: Record<string, string>; label: string; accept: string; testid: string;
+  /** A ghost button, for a page whose one accent button is somewhere else. */
+  secondary?: boolean;
   disabled: boolean; needsFolder: ReactNode;
 }) {
   const { upload, pct, error, done } = useUpload<T>({ url, tooBig, check, onUploaded });
@@ -68,7 +70,7 @@ export function Upload<T = unknown>({ url, fields = {}, label, accept, testid, d
   const busy = pct !== null;
   return (
     <div className="grid gap-2">
-      <label className={`btn acc justify-self-start${disabled || busy ? " pointer-events-none opacity-50" : ""}`} data-testid={testid}>
+      <label className={`btn ${secondary ? "ghost" : "acc"} justify-self-start${disabled || busy ? " pointer-events-none opacity-50" : ""}`} data-testid={testid}>
         {busy ? `Uploading… ${pct}%` : label}
         <input ref={input} type="file" accept={accept} className="sr-only" disabled={disabled || busy} data-testid={`${testid}-input`}
           onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f, fields, reset); }} />

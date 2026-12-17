@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { OptionalEmail, PEOPLE_MESSAGES, validatePerson } from "@/schema";
 import { Sheet } from "@/components/Sheet";
-import { ErrorBox } from "@/components/ui";
+import { ErrorBox, Segmented } from "@/components/ui";
 import { Chips, FieldError, Icons, TextField, firstName, guards, useAct, type Person } from "./shared";
 import { DrivingFields, carsChanged, draftsToCars, homeLabel, toDrafts, type CarDraft, type DrivingPatch } from "./DrivingFields";
 import type { GeoPoint } from "@/schema";
@@ -77,15 +77,15 @@ export function PersonSheet({ person: p, all, onClose, onRemoval }: { person: Pe
 
   return (
     <Sheet open onClose={onClose} title={`Edit ${p.name}`} testid="person-sheet" header={
-      <div className="grid gap-1.5">
+      <div className="grid gap-2">
         <h2 className="text-xl" data-testid="person-sheet-title">{p.name}</h2>
-        <div className="flex flex-wrap gap-1.5"><Chips p={p} /></div>
+        <div className="flex flex-wrap gap-2"><Chips p={p} /></div>
       </div>
     }>
       <form onSubmit={save} noValidate className="grid gap-4">
         <ErrorBox error={error} />
         <h3 className="sec-h">Details</h3>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 tablet:grid-cols-2">
           <TextField id="ps-name" label="Name" value={f.name} onChange={(v) => set({ name: v }, ["name"])} error={errs.name} field="name" testid="person-sheet-name" />
           <TextField id="ps-email" label="Email" type="email" value={f.email} onChange={(v) => set({ email: v }, ["email"])} error={errs.email} field="email" testid="person-sheet-email"
             readOnly={team} hint={team ? "Their sign-in address." : undefined} />
@@ -95,14 +95,14 @@ export function PersonSheet({ person: p, all, onClose, onRemoval }: { person: Pe
 
         {p.band && (
           <section className="sec" aria-labelledby="ps-band">
-            <div className="grid"><h3 id="ps-band" className="font-bold">Band Member</h3><span className="s">Plays in the band: lineups, setlists, pay.</span></div>
+            <div className="grid"><h3 id="ps-band" className="font-extrabold">Band Member</h3><span className="s">Plays in the band: lineups, setlists, pay.</span></div>
             <span className="s">Edit instruments on the People list.</span>
           </section>
         )}
 
         {p.u && (
           <section className="sec" aria-labelledby="ps-driving" data-testid="person-sheet-driving">
-            <div className="grid"><h3 id="ps-driving" className="font-bold">Driving &amp; gas</h3><span className="s">Home address and cars, for {first}&apos;s gas expenses. With more than one car, you pick the car when logging gas.</span></div>
+            <div className="grid"><h3 id="ps-driving" className="font-extrabold">Driving &amp; gas</h3><span className="s">Home address and cars, for {first}&apos;s gas expenses. With more than one car, you pick the car when logging gas.</span></div>
             <DrivingFields testid="person-sheet" homeText={homeText} rows={cars} setRows={(r) => { setCars(r); setCarErrors({}); }} errors={carErrors}
               onPickHome={(h) => { setHome(h); setHomeText(homeLabel(h)); }}
               onHomeText={(t) => { setHomeText(t); setHome(t.trim() ? undefined : null); }} />
@@ -111,14 +111,12 @@ export function PersonSheet({ person: p, all, onClose, onRemoval }: { person: Pe
 
         {team && (
           <fieldset className="sec">
-            <legend className="px-1 font-bold">Team</legend>
+            <legend className="px-1 font-semibold">Team</legend>
             <span className="s">Signs in with Google as {p.email}.</span>
-            <div className="grid gap-1.5">
+            <div className="grid gap-2">
               <span className="lbl" id="ps-access">Access level</span>
-              <div className="seg" role="radiogroup" aria-labelledby="ps-access">
-                <label><input type="radio" name="ps-role" checked={f.role === "member"} disabled={demoteLocked} onChange={() => set({ role: "member", mcp: false }, ["role", "mcpAccess"])} data-testid="person-sheet-role-member" />Standard</label>
-                <label><input type="radio" name="ps-role" checked={f.role === "admin"} onChange={() => set({ role: "admin" }, ["role"])} data-testid="person-sheet-role-admin" />Admin</label>
-              </div>
+              <Segmented<"member" | "admin"> label="Access level" value={f.role} onChange={(v) => (v === "member" ? (!demoteLocked && set({ role: "member", mcp: false }, ["role", "mcpAccess"])) : set({ role: "admin" }, ["role"]))}
+                options={[{ value: "member", label: "Standard", testid: "person-sheet-role-member" }, { value: "admin", label: "Admin", testid: "person-sheet-role-admin" }]} />
               {demoteLocked && <span className="s" style={{ color: "var(--danger)" }} data-testid="person-sheet-role-why">{g.demote}</span>}
               <FieldError id="ps-role" field="role" error={errs.role} />
             </div>
@@ -132,7 +130,7 @@ export function PersonSheet({ person: p, all, onClose, onRemoval }: { person: Pe
 
         <div className="flex items-center gap-3">
           <button className="btn acc" disabled={busy} data-testid="person-sheet-save">Save changes</button>
-          <button type="button" className="btn text" onClick={onClose} data-testid="person-sheet-cancel">Cancel</button>
+          <button type="button" className="btn quiet" onClick={onClose} data-testid="person-sheet-cancel">Cancel</button>
         </div>
       </form>
 
@@ -140,11 +138,11 @@ export function PersonSheet({ person: p, all, onClose, onRemoval }: { person: Pe
         <section className="grid gap-0" aria-labelledby="ps-status">
           <h3 id="ps-status" className="sec-h mb-1">Access &amp; status</h3>
           {team && row("Remove Team access", p.band ? "They can't sign in anymore. Stays a Band Member." : "Can't sign in anymore. They'll be removed from People.",
-            <button type="button" className="btn outline" disabled={!!g.removeTeam} onClick={() => onRemoval("removeTeam")} data-testid="person-sheet-remove-team">Remove access</button>, g.removeTeam, "person-sheet-remove-team")}
+            <button type="button" className="btn ghost" disabled={!!g.removeTeam} onClick={() => onRemoval("removeTeam")} data-testid="person-sheet-remove-team">Remove access</button>, g.removeTeam, "person-sheet-remove-team")}
           {team && p.band && row("Remove from band", "Drops them from future lineups. Keeps Team access.",
-            <button type="button" className="btn outline" disabled={!!g.removeBand} onClick={() => onRemoval("removeBand")} data-testid="person-sheet-remove-band">Remove from band</button>, g.removeBand, "person-sheet-remove-band")}
+            <button type="button" className="btn ghost" disabled={!!g.removeBand} onClick={() => onRemoval("removeBand")} data-testid="person-sheet-remove-band">Remove from band</button>, g.removeBand, "person-sheet-remove-band")}
           {p.band && row(`Archive ${first}`, "Removes their access and hides them from People. Past shows and pay keep their name. You can restore them later.",
-            <button type="button" className="btn outline danger" disabled={!!g.archive} onClick={() => onRemoval("archive")} data-testid="person-sheet-archive">{Icons.archive}Archive</button>, g.archive, "person-sheet-archive")}
+            <button type="button" className="btn ghost danger" disabled={!!g.archive} onClick={() => onRemoval("archive")} data-testid="person-sheet-archive">{Icons.archive}Archive</button>, g.archive, "person-sheet-archive")}
         </section>
       )}
     </Sheet>

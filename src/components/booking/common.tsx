@@ -3,12 +3,13 @@ import Link, { useArtist, useArtistRouter as useRouter, useZone } from "@/lib/ar
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useCollection, type Row } from "@/lib/firestore-hooks";
 import { STATUS_LABEL, isActive, sortedDates, datePast, fmtPitchDate, todayStr, type Status } from "@/lib/booking";
-import { useCommand, ErrorBox, PickChip, Select } from "@/components/ui";
+import { useCommand, ErrorBox, IconButton, PickChip, Select, StatusBadge, NativeSelect, TextArea, TextInput } from "@/components/ui";
 import { CONTACT_ROLES, ROLE_LABEL, fmtPhone, rolesOf, withNotes, type NoteFields } from "@/lib/venues";
 import { withBandNote, type BandNoteFields } from "@/lib/bandNotes";
 import { REGION_LABEL } from "@/lib/regions";
 import { SaveStatus } from "@/components/SaveStatus";
 import { PencilButton } from "@/components/InlineValue";
+import { notFoundBack } from "@/lib/notFound";
 import { DraftNote } from "@/components/drafts/UnfinishedCard";
 import { useAutosave } from "@/lib/autosave";
 import { useDraft } from "@/lib/drafts";
@@ -18,6 +19,8 @@ import { VenueTypeSelect } from "@/components/booking/VenueTypeSelect";
 import { linkLabel, withScheme } from "@/lib/links";
 import { campaignArg, useFlagCampaign } from "@/components/booking/FlagCampaign";
 import { US_ZONES } from "@/lib/timezone";
+import { date } from "@/lib/format";
+import { Icon } from "@/components/ui/icons";
 
 export type PitchRow = Row<Omit<Pitch, "createdAt" | "updatedAt" | "deletedAt" | "lastContactAt">> & { lastContactAt?: { toMillis(): number }; createdAt?: { toMillis(): number } };
 
@@ -92,7 +95,7 @@ export function ContactLinks({ links, testid = "contact-links" }: { links: strin
   );
 }
 
-export function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) {
+export function CopyButton({ text, label = "Copy", icon, testid = "copy-email" }: { text: string; label?: string; testid?: string; /** A small icon button (a copy icon, a check for a moment) named by `label`, for a dense row. */ icon?: boolean }) {
   const [done, setDone] = useState(false);
   async function copy() {
     try { await navigator.clipboard.writeText(text); } catch {
@@ -101,17 +104,13 @@ export function CopyButton({ text, label = "Copy" }: { text: string; label?: str
     }
     setDone(true); setTimeout(() => setDone(false), 1500);
   }
+  if (icon) return <IconButton label={done ? "Copied" : label} className="sm" onClick={copy} testid={testid} data-copy={text}><Icon name={done ? "check" : "copy"} size={18} /></IconButton>;
   return <button type="button" className="btn ghost sm" onClick={copy} data-testid="copy-email" data-copy={text}>{done ? "Copied" : label}</button>;
 }
 
-export function StatusChip({ status, label }: { status: string; /** Instead of the status's name ("3 Pitched"). */ label?: string }) {
-  const cls = status === "booked" ? "g" : status === "declined" || status === "dropped" ? "" : status === "idea" || status === "toPitch" ? "a" : "m";
-  return <span className={`chip ${cls}`} data-testid="status-chip">{label ?? STATUS_LABEL[status as Status] ?? status}</span>;
-}
-
-/** The status shown beside a page title: neutral pill, green when booked. */
-export function StatusPill({ status }: { status: string }) {
-  return <span className={`pill${status === "booked" ? " ok" : ""}`} data-testid="status-chip">{STATUS_LABEL[status as Status] ?? status}</span>;
+/** A pitch's status as the kit's StatusBadge (one colour per meaning), worded as Booking words it ("Future Pitch"). `label` replaces the words ("3 Pitched"). */
+export function PitchStatus({ status, label }: { status: string; label?: string }) {
+  return <StatusBadge status={status} label={label ?? STATUS_LABEL[status as Status] ?? status} testid="status-chip" />;
 }
 
 /** The flag used for the pitch list; `filled` when the thing is on it. */
@@ -125,19 +124,26 @@ export const FlagIcon = ({ filled }: { filled: boolean }) => (
  * A pitch's configuration, picked from the artist's configurations (stores the id; "" = not sure yet). With none yet,
  * admins get the link to make some instead of an empty dropdown. Pitches are admin-only, so the link is always allowed.
  */
-export function ConfigurationPicker({ value, onChange, testid, onKeyDown }: { value: string; onChange(id: string): void; testid?: string; onKeyDown?: React.KeyboardEventHandler }) {
+export function ConfigurationPicker({ value, onChange, testid, onKeyDown, row }: { value: string; onChange(id: string): void; testid?: string; onKeyDown?: React.KeyboardEventHandler; /** One compact line, label left and field right (a `.sf-row` in a `dl.sf-box`), with the dropdown as wide as its names. */ row?: boolean }) {
   const artist = useArtist();
   const configs = artist.doc?.configurations ?? [];
-  const edit = artist.role === "admin" && <Link href="/admin/artist" className="link text-[0.8125rem] font-semibold" data-testid="edit-configurations">{configs.length === 0 ? "Add configurations" : "Edit"}</Link>;
+  const edit = artist.role === "admin" && <Link href="/admin/artist" className="link whitespace-nowrap text-sm font-semibold" data-testid="edit-configurations">{configs.length === 0 ? "Add configurations" : "Edit"}</Link>;
+  const picker = configs.length === 0
+    ? <span className="s">No configurations yet.</span>
+    : <Select<string> value={value} onChange={onChange} placeholder="Not sure yet" label="Configuration" testid={testid} options={configs.map((c) => [c.id, c.name] as [string, string])} />;
+  if (row) return (
+    <div className="sf-row" onKeyDown={onKeyDown}>
+      <dt className="lbl">Configuration</dt>
+      <dd className="inline">{picker}{edit}</dd>
+    </div>
+  );
   return (
     <div className="grid gap-1" onKeyDown={onKeyDown}>
       <div className="flex items-baseline justify-between gap-2">
         <span className="lbl">Configuration</span>
         {edit}
       </div>
-      {configs.length === 0
-        ? <span className="s">No configurations yet.</span>
-        : <Select<string> value={value} onChange={onChange} placeholder="Not sure yet" label="Configuration" testid={testid} options={configs.map((c) => [c.id, c.name] as [string, string])} />}
+      {picker}
     </div>
   );
 }
@@ -160,10 +166,10 @@ export function PitchDatesField({ dates, onChange, onBlur, testid, today: todayI
     <div className="grid gap-2" data-testid={testid} onBlur={onBlur}>
       <label className="lbl" htmlFor={`${testid}-date`}>Possible dates</label>
       <div className="flex flex-wrap items-center gap-2">
-        <div className="flex items-center gap-1.5">
-          <input id={`${testid}-date`} className="input !w-auto" type="date" value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={enter} onBlur={add} data-testid={`${testid}-date`} />
+        <div className="flex items-center gap-2">
+          <TextInput id={`${testid}-date`} className="!w-auto" type="date" value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={enter} onBlur={add} data-testid={`${testid}-date`} />
           <button type="button" className="round-btn" aria-label="Add date" disabled={!draft} onClick={add} data-testid={`${testid}-add`}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden><path d="M12 5v14M5 12h14" /></svg>
+            <Icon name="plus" size={16} />
           </button>
         </div>
         {dates.map((d, i) => <RemovableDateChip key={d} date={d} today={today} onRemove={() => onChange(dates.filter((x) => x !== d))} testid={testid} index={i} />)}
@@ -178,7 +184,7 @@ function RemovableDateChip({ date, today, onRemove, testid, index, busy }: { dat
     <span className={`chip w lg ${datePast(date, today) ? "opacity-60" : ""}`} data-past={datePast(date, today) ? "1" : "0"} data-testid={`${testid}-chip-${index}`}>
       {fmtPitchDate(date)}
       <button type="button" aria-label={`Remove ${fmtPitchDate(date)}`} disabled={busy} onClick={onRemove} data-testid={`${testid}-remove-${index}`}>
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden><path d="M6 6l12 12M18 6L6 18" /></svg>
+        <Icon name="close" size={14} />
       </button>
     </span>
   );
@@ -189,7 +195,7 @@ export function PitchDates({ dates, today, testid, empty, onRemove, busy }: { da
   const list = sortedDates(dates);
   if (!list.length) return empty ? <span className="s" data-testid={testid}>{empty}</span> : null;
   return (
-    <span className="flex flex-wrap items-center gap-1.5" data-testid={testid}>
+    <span className="flex flex-wrap items-center gap-2" data-testid={testid}>
       {onRemove ? list.map((d, i) => <RemovableDateChip key={d} date={d} today={today} busy={busy} onRemove={() => onRemove(d)} testid={testid ?? "pitch-dates"} index={i} />)
         : list.map((d) => <span key={d} className={`chip w ${datePast(d, today) ? "opacity-60" : ""}`} data-past={datePast(d, today) ? "1" : "0"}>{fmtPitchDate(d)}</span>)}
     </span>
@@ -243,13 +249,13 @@ function useFlag(kind: "venue" | "promoter" | "edition", id: string, pitches: Pi
         <form onSubmit={submit} onClick={(e) => e.stopPropagation()} onKeyDown={escape} aria-label="Add to Pitch List"
           className={`@container ${opts.square ? "card-tint grid gap-4" : "mt-2 grid w-full gap-2 border-t border-line pt-2"}`} data-testid={`flag-form-${id}`}>
           {/* side by side only when the form itself is wide: in a narrow column a date chip would wrap and move the buttons mid-click */}
-          <div className="grid gap-4 @xl:grid-cols-[minmax(0,15rem)_minmax(0,1fr)] @xl:items-start">
+          <div className="grid gap-4 @desk:grid-cols-[minmax(0,15rem)_minmax(0,1fr)] @desk:items-start">
             <ConfigurationPicker value={pitchedAs} onChange={setPitchedAs} testid={`flag-pitchedAs-${id}`} />
             <PitchDatesField dates={dates} onChange={setDates} testid={`flag-dates-${id}`} />
           </div>
           <label className="grid gap-1">
-            <span className="lbl">First comment <span className="font-medium">(optional)</span></span>
-            <input className="input" type="text" value={comment} placeholder="e.g. Emailed Sam, they book 3 months out" data-testid={`flag-comment-${id}`}
+            <span className="lbl">First comment <span className="font-semibold">(optional)</span></span>
+            <TextInput type="text" value={comment} placeholder="e.g. Emailed Sam, they book 3 months out" data-testid={`flag-comment-${id}`}
               onChange={(e) => setComment(e.target.value)} />
           </label>
           <div className="flex flex-wrap justify-end gap-2">
@@ -274,11 +280,11 @@ export function PitchStrip({ pitch }: { pitch: PitchRow }) {
   const today = todayStr(zone);
   const last = useCollection<Comment>(`pitches/${pitch.id}/comments`, { order: ["createdAt", "desc"], limit: 1 }).rows?.[0];
   const at = last?.createdAt;
-  const when = at ? (at instanceof Date ? at : at.toDate()).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "";
+  const when = at ? date(at instanceof Date ? at : at.toDate()) : "";
   return (
     <div className="card-tint grid gap-2" data-testid={`pitch-strip-${pitch.id}`}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <b className={pitch.pitchedAs ? "" : "font-medium text-muted"} data-testid={`pitch-strip-config-${pitch.id}`}>{config}</b>
+        <b className={pitch.pitchedAs ? "" : "font-semibold text-muted"} data-testid={`pitch-strip-config-${pitch.id}`}>{config}</b>
         <span className="text-muted" aria-hidden>|</span>
         <PitchDates dates={dates} today={today} testid={`pitch-strip-dates-${pitch.id}`} empty="No dates yet" />
       </div>
@@ -298,34 +304,13 @@ export function Flagged({ kind, id, pitches, big, square, label, children }: { k
   return <>{children(f.button, f.form, f.strip)}</>;
 }
 
-/** View switcher or filter: a tab bar, never a form field. Arrow keys / Home / End move between tabs. */
-export function Tabs<T extends string>({ value, options, onChange, testid }: { value: T; options: [T, React.ReactNode, string?][]; onChange(v: T): void; testid?: string }) {
-  function onKey(e: React.KeyboardEvent<HTMLDivElement>) {
-    const i = options.findIndex(([v]) => v === value);
-    const next = e.key === "ArrowRight" || e.key === "ArrowDown" ? (i + 1) % options.length
-      : e.key === "ArrowLeft" || e.key === "ArrowUp" ? (i - 1 + options.length) % options.length
-      : e.key === "Home" ? 0 : e.key === "End" ? options.length - 1 : -1;
-    if (next < 0) return;
-    e.preventDefault();
-    onChange(options[next][0]);
-    (e.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')[next])?.focus();
-  }
-  // No option selected (a hand-picked filter, say): the first one takes the tab stop so the row stays reachable.
-  const stop = options.some(([v]) => v === value) ? value : options[0]?.[0];
-  return (
-    <div className="tabs" role="tablist" data-testid={testid} onKeyDown={onKey}>
-      {options.map(([v, l, cls]) => (
-        <button key={v} type="button" role="tab" className={cls} aria-selected={value === v} tabIndex={stop === v ? 0 : -1} onClick={() => onChange(v)} data-testid={`${testid}-${v}`}>{l}</button>
-      ))}
-    </div>
-  );
-}
-
 // ---------- generic entity form ----------
 
 export interface Field {
-  key: string; label: string; type?: "text" | "number" | "date" | "textarea" | "select" | "venueType"; required?: boolean;
+  key: string; label: string; type?: "text" | "number" | "date" | "textarea" | "select" | "venueType" | "list"; required?: boolean;
   options?: [string, string][]; placeholder?: string; half?: boolean;
+  /** "list": the word for one row ("email"), and what the add link says. The first row is marked primary. */
+  primary?: boolean;
 }
 export type Values = Record<string, string>;
 
@@ -333,23 +318,47 @@ export type Values = Record<string, string>;
 export function FormFields({ fields, v, set, testid, onBlur }: { fields: Field[]; v: Values; set(k: string, val: string): void; testid: string; onBlur?(): void }) {
   return (
     <div className="grid grid-cols-2 gap-2" onBlur={onBlur}>
-      {fields.map((f) => (
+      {fields.map((f) => f.type === "list" ? <ListField key={f.key} f={f} value={v[f.key] ?? ""} set={(val) => set(f.key, val)} testid={`${testid}-${f.key}`} /> : (
         <label key={f.key} className={`grid gap-1 ${f.half ? "" : "col-span-2"}`}>
           <span className="lbl">{f.label}{f.required ? " *" : ""}</span>
           {f.type === "textarea" ? (
-            <textarea className="input" rows={3} value={v[f.key] ?? ""} placeholder={f.placeholder} data-testid={`${testid}-${f.key}`} onChange={(e) => set(f.key, e.target.value)} />
+            <TextArea rows={3} value={v[f.key] ?? ""} placeholder={f.placeholder} aria-label={f.label} data-testid={`${testid}-${f.key}`} onChange={(e) => set(f.key, e.target.value)} />
           ) : f.type === "venueType" ? (
-            <VenueTypeSelect value={v[f.key] ?? ""} testid={`${testid}-${f.key}`} onChange={(val) => set(f.key, val)} />
+            <VenueTypeSelect value={v[f.key] ?? ""} ariaLabel={f.label} testid={`${testid}-${f.key}`} onChange={(val) => set(f.key, val)} />
           ) : f.type === "select" ? (
-            <select className="select" value={v[f.key] ?? ""} data-testid={`${testid}-${f.key}`} onChange={(e) => set(f.key, e.target.value)}>
+            <NativeSelect value={v[f.key] ?? ""} aria-label={f.label} data-testid={`${testid}-${f.key}`} onChange={(e) => set(f.key, e.target.value)}>
               {f.options!.map(([val, l]) => <option key={val} value={val}>{l}</option>)}
-            </select>
+            </NativeSelect>
           ) : (
-            <input className="input" type={f.type ?? "text"} required={f.required} value={v[f.key] ?? ""} placeholder={f.placeholder}
+            <input className="input" type={f.type ?? "text"} required={f.required} value={v[f.key] ?? ""} placeholder={f.placeholder} aria-label={f.label}
               data-testid={`${testid}-${f.key}`} onChange={(e) => set(f.key, e.target.value)} />
           )}
         </label>
       ))}
+    </div>
+  );
+}
+
+/**
+ * Several values of one kind (emails, phones), one per row, the first marked "Primary" when the field says so. The form value is the rows
+ * joined by newlines (empty rows kept while typing); build() splits it with `list`. Row 1 has the field's testid, the next `-2`, `-3`...
+ */
+function ListField({ f, value, set, testid }: { f: Field; value: string; set(v: string): void; testid: string }) {
+  const rows = value.split(/[,\n]/).map((x) => x.trim());
+  if (!rows.length) rows.push("");
+  const put = (next: string[]) => set(next.join("\n"));
+  return (
+    <div className={`grid gap-1 ${f.half ? "" : "col-span-2"}`} role="group" aria-label={f.label}>
+      <span className="lbl">{f.label}</span>
+      {rows.map((r, i) => (
+        <div key={i} className="flex items-center gap-2">
+          <TextInput fill value={r} placeholder={f.placeholder} aria-label={`${f.label} ${i + 1}`} data-testid={i === 0 ? testid : `${testid}-${i + 1}`}
+            onChange={(e) => put(rows.map((x, j) => (j === i ? e.target.value : x)))} />
+          {f.primary && i === 0 && rows.length > 1 && <span className="badge neutral sm" data-testid={`${testid}-primary`}>Primary</span>}
+          {rows.length > 1 && <button type="button" className="row-x" aria-label={`Remove ${f.label.toLowerCase()} ${i + 1}`} onClick={() => put(rows.filter((_, j) => j !== i))}><Icon name="close" size={16} /></button>}
+        </div>
+      ))}
+      <button type="button" className="btn quiet sm justify-self-start" data-testid={`${testid}-add`} onClick={() => put([...rows, ""])}>+ Add another {f.label.toLowerCase()}</button>
     </div>
   );
 }
@@ -367,6 +376,8 @@ interface EntityFormProps {
   autosave?: { command: string; id: string; rev?: number; /** Name of the record, for the "Unsaved changes to ..." note */ title?: string };
   /** NEW record: values are kept as a draft (device + server) and restored on any machine. The explicit create button stays. */
   draft?: { path: string; title?(v: Values): string; route?: string };
+  /** Told the values (and the draft's id) as they change in a `draft` form, for a live check such as "this venue already exists". */
+  onValues?(v: Values, draftId?: string): void;
 }
 
 /**
@@ -434,10 +445,13 @@ function AutoEntityForm({ fields, initial, build, testid, autosave }: EntityForm
   );
 }
 
-function DraftEntityForm({ fields, initial, build, submitLabel, onSubmit, testid, onCancel, draft }: EntityFormProps & { draft: NonNullable<EntityFormProps["draft"]> }) {
+function DraftEntityForm({ fields, initial, build, submitLabel, onSubmit, testid, onCancel, draft, onValues }: EntityFormProps & { draft: NonNullable<EntityFormProps["draft"]> }) {
   const d = useDraft<Values>(draft.path, initial, { title: draft.title, route: draft.route });
   const [busy, setBusy] = useState(false);
   const mutationId = useRef(newMutationId());
+  const told = useRef(onValues);
+  told.current = onValues;
+  useEffect(() => { if (d.ready) told.current?.(d.value, d.draftId); }, [d.ready, d.value, d.draftId]);
   if (!d.ready) return null;
   async function submit(e: React.FormEvent) {
     e.preventDefault(); setBusy(true);
@@ -452,7 +466,7 @@ function DraftEntityForm({ fields, initial, build, submitLabel, onSubmit, testid
     <form onSubmit={submit} className="card" data-testid={testid}>
       <FormFields fields={fields} v={d.value} set={(k, val) => d.setValue((x) => ({ ...x, [k]: val }))} testid={testid} />
       <DraftNote restoredAt={d.restoredAt} status={d.status} onStartOver={() => void d.clear({ reset: true })} />
-      <SubmitRow busy={busy} label={submitLabel} testid={testid} onCancel={onCancel && (() => { void d.clear({ reset: true }); onCancel(); })} />
+      <SubmitRow busy={busy} label={submitLabel} testid={testid} onCancel={onCancel && (() => { void d.discard(); onCancel(); })} />
     </form>
   );
 }
@@ -556,8 +570,8 @@ export const editionForm = {
 export const contactForm = {
   fields: [
     { key: "name", label: "Name", required: true, half: true }, { key: "title", label: "Role", half: true },
-    { key: "emails", label: "Emails (comma separated, first is primary)" }, { key: "phones", label: "Phones (comma separated)", half: true },
-    { key: "instagram", label: "Instagram", half: true }, { key: "links", label: "Links (LinkedIn, website; comma separated)" },
+    { key: "emails", label: "Email", type: "list", primary: true, placeholder: "name@example.com" }, { key: "phones", label: "Phone", type: "list", placeholder: "(303) 555-0100" },
+    { key: "instagram", label: "Instagram", half: true }, { key: "links", label: "Website or LinkedIn", type: "list", placeholder: "https://" },
     { key: "notes", label: "Notes", type: "textarea" },
   ] as Field[],
   blank: {} as Values,
@@ -577,98 +591,9 @@ export const contactInfoForm = {
 /** Turn builder output into a patch: undefined means clear. */
 export const toPatch = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v === undefined ? null : v]));
 
-const NOUN = { venues: "venue", promoters: "promoter", festivals: "festival", acts: "act" } as const;
-
-/**
- * A place's people, for the body of a "Contacts" DetailCard (its plus opens AddContactDialog). Each row: name, title, emails with Email
- * and copy buttons, phones; on a venue (`roles`) Booking and Day-of chips that toggle on tap; a pencil that opens the person's info (name,
- * role, emails, phones, links) in place, autosaving, with Done (Jeff, 2026-12-16: fix a phone or email right on a pitch); an × that unlinks
- * the person (they stay in Contacts).
- * `canEdit` false (members): the same rows as plain text, roles as pills, no toggles and no ×.
- */
-export function ContactsPanel({ kind, parentId, contactIds, contacts, roles, canEdit = true, pitchId }: {
-  kind: "venues" | "promoters" | "festivals" | "acts"; parentId: string; contactIds: string[]; contacts: Row<Contact>[];
-  roles?: Pick<NoteFields, "bookingContactIds" | "dayOfContactIds">; canEdit?: boolean;
-  /** The active pitch for this place, if any: Email then logs the mail on it. */
-  pitchId?: string;
-}) {
-  const { call, error, busy } = useCommand();
-  const [editing, setEditing] = useState<string | null>(null);
-  const mine = contactIds.map((id) => contacts.find((c) => c.id === id)).filter((c): c is Row<Contact> => !!c);
-  const noun = NOUN[kind];
-  return (
-    <div className="grid gap-2" data-testid="contacts-panel">
-      <ErrorBox error={error} />
-      {mine.length === 0 && <div className="empty">No one yet.</div>}
-      {mine.length > 0 && (
-        <div>
-          {mine.map((c) => {
-            const has = roles ? rolesOf(roles, c.id) : [];
-            if (canEdit && editing === c.id) return (
-              <div key={c.id} className="d-row contact-row grid gap-2" data-testid={`contact-${c.name}`}>
-                <EntityForm testid="contact-row-edit" fields={contactInfoForm.fields} initial={contactForm.initial(c)} build={contactInfoForm.build}
-                  autosave={{ command: "contacts.update", id: c.id, rev: c.rev, title: c.name }} />
-                <div><button type="button" className="btn acc" data-testid="contact-row-edit-done" onClick={() => setEditing(null)}>Done</button></div>
-              </div>
-            );
-            return (
-              <div key={c.id} className="d-row contact-row" data-testid={`contact-${c.name}`}>
-                <div className="grid min-w-0 flex-[1_1_260px] gap-1">
-                  <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-                    <Link href={hrefFor("contact", c.id)} className="font-bold text-[var(--accent-text)] hover:underline" data-testid={`contact-link-${c.name}`}>{c.name}</Link>
-                    {c.title && <span className="s">{c.title}</span>}
-                  </div>
-                  {(c.links?.length ?? 0) > 0 && <ContactLinks links={c.links!} />}
-                  {c.emails.map((e, i) => (
-                    <div key={e} className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                      <a href={`mailto:${e}`} className="link font-mono text-sm break-all">{e}</a>
-                      <span className="flex items-center gap-1">
-                        {i === 0 && <Link href={`/booking/email/new?target=${kind.slice(0, -1)}:${parentId}&to=${c.id}${pitchId ? `&pitch=${pitchId}` : ""}`} className="btn sm ghost" data-testid={`contact-email-${c.name}`}>Email</Link>}
-                        <CopyButton text={e} label="Copy email" />
-                      </span>
-                    </div>
-                  ))}
-                  {c.phones.length > 0 && (
-                    <div className="flex flex-wrap gap-x-3 gap-y-1">
-                      {c.phones.map((p) => <a key={p} href={`tel:${p}`} className="link text-sm">{fmtPhone(p)}</a>)}
-                    </div>
-                  )}
-                </div>
-                {roles && (canEdit
-                  ? (
-                    <div className="contact-roles flex gap-1.5" role="group" aria-label={`${c.name}'s roles`}>
-                      {CONTACT_ROLES.map((r) => (
-                        <PickChip key={r} on={has.includes(r)} testid={`contact-role-${r}`}
-                          onToggle={() => { if (!busy) void call("contacts.setRoles", { contactId: c.id, venueId: parentId, roles: has.includes(r) ? has.filter((x) => x !== r) : [...has, r] }); }}>
-                          {ROLE_LABEL[r]}
-                        </PickChip>
-                      ))}
-                    </div>
-                  )
-                  : has.length > 0 && <div className="flex gap-1.5">{has.map((r) => <span key={r} className="chip a" data-testid={`contact-role-${r}`}>{ROLE_LABEL[r]}</span>)}</div>)}
-                {canEdit && <PencilButton label={`Edit ${c.name}`} onClick={() => setEditing(c.id)} testid={`contact-edit-${c.name}`} />}
-                {canEdit && (
-                  <button type="button" className="row-x" aria-label={`Remove ${c.name} from this ${noun}`} title={`Remove from this ${noun}`} disabled={busy}
-                    onClick={() => call("contacts.detach", { contactId: c.id, kind, id: parentId })} data-testid={`contact-remove-${c.name}`}>
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12" /></svg>
-                  </button>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
-      {canEdit && mine.length > 0 && (
-        <span className="s" data-testid="contacts-foot">
-          {roles ? "Tap a role to turn it on or off. " : ""}× takes the person off this {noun}; they stay in Contacts.
-        </span>
-      )}
-    </div>
-  );
-}
-
 export function useNotFound<T>(loading: boolean, d: T | null, what: string) {
+  const back = notFoundBack(what);
   if (loading) return <></>; // not null: callers do `if (nf) return nf`, and the top bar shows the wait
-  if (!d) return <div className="empty" data-testid="not-found"><span>That {what} isn&apos;t here any more.</span> <Link href="/booking" className="font-bold">Back to Booking</Link></div>;
+  if (!d) return <div className="empty" data-testid="not-found"><span>That {what} isn&apos;t here any more.</span> <Link href={back.href} className="font-semibold">Back to {back.label}</Link></div>;
   return null;
 }

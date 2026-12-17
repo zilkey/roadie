@@ -1,3 +1,4 @@
+import { money as fmtMoney } from "./format";
 /** Merch price list and cart helpers, shared by the public fan page and the Merch page. Pure: no I/O. */
 
 export interface PriceLine { id: string; name: string; priceCents: number }
@@ -5,7 +6,7 @@ export interface PriceLine { id: string; name: string; priceCents: number }
 export type Cart = Record<string, number>;
 
 /** "$5" for whole dollars, "$4.50" otherwise. */
-export const money = (cents: number) => `$${cents % 100 === 0 ? cents / 100 : (cents / 100).toFixed(2)}`;
+export const money = (cents: number) => fmtMoney(cents, { cents: "auto", group: false });
 
 /** What the cart costs, from the price list (an item no longer listed counts for nothing). */
 export function cartTotal(items: readonly PriceLine[], cart: Cart): number {

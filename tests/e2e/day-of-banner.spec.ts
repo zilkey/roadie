@@ -189,7 +189,8 @@ test("after the show the row congratulates; Record the deets opens the show and 
   // On a phone, with Roadie closed, the sheet opens with it.
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByTestId("roadie-close").click();
-  await expect(page.getByTestId("roadie-pill")).toBeVisible();
+  await expect(page.getByTestId("roadie-sheet")).toHaveCount(0);
+  await expect(page.getByTestId("mtab-roadie")).toBeVisible(); // Ask Roadie is a tab-bar button on a phone
   await page.getByTestId("dayof-banner").getByTestId("dayof-row-show").getByTestId("dayof-link").click();
   await expect(page.getByTestId("roadie-sheet").getByTestId("roadie-msg-user").last()).toHaveText("Ask me about the Deep End show");
 

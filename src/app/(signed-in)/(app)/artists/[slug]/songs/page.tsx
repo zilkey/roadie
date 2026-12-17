@@ -1,12 +1,13 @@
 "use client";
+import { plural } from "@/lib/format";
 import Link, { useArtist, useArtistRouter as useRouter } from "@/lib/artist";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Dialog, ErrorBox, PageTitle, useCommand } from "@/components/ui";
-import { Tabs } from "@/components/booking/common";
+import { Button, Dialog, EmptyState, ErrorBox, ListView, PageHeader, SearchBox, StatusBadge, TabBar, useCommand, useTabParam, type ListColumn, type ListGroup } from "@/components/ui";
+import { DraftsStrip, NewRecordButton } from "@/components/drafts/RecordDraft";
 import { useProfile } from "@/lib/auth";
-import { defaultKeep, fmtLen, mimeGroup, refsLabel, songRefs, STATUS_LABEL, type SongStatus } from "@/lib/music";
-import { useMusic, type SongRow } from "@/components/music/common";
+import { defaultKeep, fmtLen, mimeGroup, refsLabel, songRefs, STATUS_LABEL, STATUS_ORDER, type SongStatus } from "@/lib/music";
+import { SONG_TONE, useMusic, type SongRow } from "@/components/music/common";
 import { songWriters, writerNames } from "@/lib/writers";
 import { useCollection } from "@/lib/firestore-hooks";
 import type { ReleaseTrack } from "@/schema";
@@ -20,9 +21,15 @@ type SegKey = "active" | "learning" | "retired" | "unlinked" | "writing";
 // Unlinked cuts across statuses: every song with no Drive file yet (a Spotify/YouTube/web link doesn't count), to work through by hand.
 // Writing (songs still being written) is last, and a song there is never "unlinked": it isn't finished enough to need files.
 const SEGS: [SegKey, string][] = [["active", "Playing"], ["learning", "Learning"], ["retired", "Retired"], ["unlinked", "Unlinked"], ["writing", "Writing"]];
+const SEG_KEYS = SEGS.map(([k]) => k);
 const isSeg = (k: string | null): k is SegKey => SEGS.some(([s]) => s === k);
 /** `linked`: ids of songs with a Drive file. */
 const inSeg = (s: { id: string; status: string }, k: SegKey, linked: Set<string | undefined>) => (k === "unlinked" ? s.status !== "writing" && !linked.has(s.id) : s.status === k);
+
+const SONG_GROUPS: ListGroup<SongRow>[] = [
+  { key: "status", label: "Status", of: (s) => ({ key: s.status, label: STATUS_LABEL[s.status as SongStatus] ?? s.status, sort: String(STATUS_ORDER.indexOf(s.status as SongStatus)) }) },
+  { key: "key", label: "Key", of: (s) => ({ key: s.key || "none", label: s.key || "No key", sort: s.key ? s.key : "~" }) },
+];
 
 function DocIcon() {
   return (
@@ -41,8 +48,10 @@ function Songs() {
   // The artist's song fields ticked "In table" (Admin > Custom fields), in the artist's order, between Time and Lyrics.
   const cols = (useArtist().doc?.songFields ?? []).filter((f) => f.inTable);
   const { call, error, busy } = useCommand();
+  const [seg, setSeg] = useTabParam<SegKey>(SEG_KEYS);
+  // Older links used ?seg=writing: land on the same tab.
   const segParam = params.get("seg");
-  const [seg, setSeg] = useState<SegKey>(isSeg(segParam) ? segParam : "active");
+  useEffect(() => { if (isSeg(segParam) && !params.get("tab")) router.replace(segParam === "active" ? "/songs" : `/songs?tab=${segParam}`); }, [segParam]); // eslint-disable-line react-hooks/exhaustive-deps
   const [q, setQ] = useState("");
   const setlistParam = params.get("setlist");
   // Admins tick songs to merge duplicates. The ticks live apart from the search and the tabs, so filtering never clears them.
@@ -69,65 +78,50 @@ function Songs() {
     return (
       <WelcomeEmpty section="songs" variant={2} title="Welcome to Songs!"
         body="Everything we play, with its key and length. Charts and recordings, and the songs we're learning or just thinking about, all live here too."
-        actions={admin ? <Link href="/songs/new" className="btn acc" data-testid="add-song-btn">+ New song</Link> : undefined}>
+        actions={admin ? <NewRecordButton kind="songs" testid="add-song-btn" /> : undefined}>
         <ErrorBox error={error} />
       </WelcomeEmpty>
     );
   }
 
+  type Row = (typeof songs)[number];
+  const dash = <span className="dash">—</span>;
+  const update = (s: Row, patch: Record<string, unknown>) => ({ cmd: "songs.update", input: { id: s.id, patch } });
+  const columns: ListColumn<Row>[] = [
+    ...(admin ? ([{ key: "sel", header: "", label: "Select", priority: "detail", hideInCard: true, className: "sel", fixed: true, width: 44, grid: false, // the grid selects by its row number (onPicked)
+      cell: (s) => <input type="checkbox" className="h-[18px] w-[18px]" checked={ticked.includes(s.id)} onChange={() => toggle(s.id)} aria-label={`Select ${s.title}`} data-testid={`song-pick-${s.id}`} /> }] as ListColumn<Row>[]) : []),
+    { key: "title", header: "Title", priority: "title", className: "name", text: (s) => s.title, width: 260,
+      cell: (s) => <><Link href={`/songs/${s.id}`} className="nm">{s.title}</Link>{playable.has(s.id) && <span className="ml-2 text-muted" title="Has a recording">♪</span>}</> },
+    { key: "status", header: "Status", priority: "status", className: "nw", text: (s) => STATUS_LABEL[s.status as SongStatus] ?? s.status,
+      cell: (s) => <StatusBadge status={s.status} tone={SONG_TONE[s.status]} label={STATUS_LABEL[s.status as SongStatus] ?? s.status} />,
+      edit: { kind: "pick", options: STATUS_ORDER.map((k) => [k, STATUS_LABEL[k]] as const), clearable: false, can: () => admin, value: (s) => s.status, save: (s, v) => (v && v !== s.status ? update(s, { status: v }) : null) } },
+    { key: "key", header: "Key", priority: 1, className: "nw", text: (s) => s.key ?? "", cell: (s) => s.key || dash, width: 90,
+      edit: { kind: "text", can: () => admin, value: (s) => s.key ?? "", save: (s, v) => (v.trim() === (s.key ?? "") ? null : update(s, { key: v.trim() || null })) } },
+    { key: "bpm", header: "BPM", align: "end", priority: 2, text: (s) => (s.bpm ? String(s.bpm) : ""), cell: (s) => s.bpm ?? dash, width: 80,
+      edit: { kind: "text", can: () => admin, value: (s) => (s.bpm ? String(s.bpm) : ""), save: (s, v) => { const n = v.trim() === "" ? null : Number(v); return n !== null && (!Number.isInteger(n) || n < 20 || n > 400) || n === (s.bpm ?? null) ? null : update(s, { bpm: n }); } } },
+    { key: "len", header: "Time", align: "end", priority: "detail", text: (s) => (s.lengthSec ? fmtLen(s.lengthSec) : ""), cell: (s) => (s.lengthSec ? fmtLen(s.lengthSec) : dash), width: 80 },
+    ...cols.map((f): ListColumn<Row> => ({ key: `cf-${f.id}`, header: f.label, title: f.description, priority: "detail", className: "nw", cell: (s) => s.fields?.find((v) => v.fieldId === f.id)?.value || dash })),
+    { key: "lyrics", header: "Lyrics", priority: "detail", className: "nw", text: (s) => (s.lyricsDoc ? "Lyrics" : ""), cell: (s) => (s.lyricsDoc
+      ? <a href={s.lyricsDoc.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 font-semibold text-accent-text no-underline" aria-label={`Lyrics for ${s.title} (opens doc)`}><DocIcon />Lyrics</a>
+      : dash) },
+  ];
+  const newSong = admin ? <NewRecordButton kind="songs" testid="add-song-btn" extra={seg === "writing" ? { writing: true } : undefined} /> : undefined;
+
   return (
-    <div className="grid gap-5" data-testid="songs-page">
-      <PageTitle title="Songs" center
-        actions={admin ? <Link href={seg === "writing" ? "/songs/new?status=writing" : "/songs/new"} className="btn acc" data-testid="add-song-btn">+ New song</Link> : undefined} />
-      <Tabs<SegKey> testid="songs-seg" value={seg} onChange={setSeg}
-        options={SEGS.map(([k, label]) => [k, <>{label} <span className="chip a ml-1">{count(k)}</span></>])} />
-      <input className="input" placeholder="Search songs…" value={q} onChange={(e) => setQ(e.target.value)} data-testid="songs-filter" aria-label="Filter songs" />
+    <div className="grid gap-6" data-testid="songs-page">
+      <PageHeader title="Songs" center primary={newSong} />
+      {admin && <DraftsStrip kind="songs" />}
+      <TabBar<SegKey> testid="songs-seg" label="Songs" value={seg} onChange={setSeg}
+        options={SEGS.map(([k, label]) => [k, m.loading ? label : `${label} · ${count(k)}`])} />
       {admin && picked.length >= 2 && (
         <div className="card hi flex flex-wrap items-center gap-3" data-testid="songs-selection">
-          <b>{picked.length} songs selected</b>
-          <button className="btn acc" onClick={() => setMerging(true)} data-testid="songs-merge">Merge</button>
-          <button className="btn ghost" onClick={() => setTicked([])} data-testid="songs-clear">Clear</button>
+          <b>{plural(picked.length, "song")} selected</b>
+          <Button variant="primary" onClick={() => setMerging(true)} testid="songs-merge">Merge</Button>
+          <Button onClick={() => setTicked([])} testid="songs-clear">Clear</Button>
         </div>
       )}
-      {!m.loading && songs.length === 0
-        ? <div className="empty" data-testid="songs-list"><span>{q ? "No songs match." : "Nothing here yet."}</span></div>
-        : (
-          <div className="song-tw" data-testid="songs-list">
-            <table className="song-table">
-              <thead>
-                <tr>
-                  {admin && <th scope="col" className="sel"><span className="sr-only">Select</span></th>}
-                  <th scope="col">Title</th>
-                  <th scope="col" className="key">Key</th>
-                  <th scope="col" className="bpm">BPM</th>
-                  <th scope="col" className="len">Time</th>
-                  {cols.map((f) => <th key={f.id} scope="col" className="cf" data-testid={`songs-col-${f.id}`} title={f.description}>{f.label}</th>)}
-                  <th scope="col" className="lyr">Lyrics</th>
-                </tr>
-              </thead>
-              <tbody>
-                {songs.map((s) => (
-                  <tr key={s.id} data-testid={`song-${s.id}`}>
-                    {admin && <td className="sel"><input type="checkbox" checked={ticked.includes(s.id)} onChange={() => toggle(s.id)} aria-label={`Select ${s.title}`} data-testid={`song-pick-${s.id}`} /></td>}
-                    <td>
-                      <Link href={`/songs/${s.id}`} className="nm">{s.title}</Link>
-                      {playable.has(s.id) && <span className="chip m ml-2" title="Has a recording">♪</span>}
-                    </td>
-                    <td className="key">{s.key || <span className="dash">—</span>}</td>
-                    <td className="bpm">{s.bpm ?? <span className="dash">—</span>}</td>
-                    <td className="len">{s.lengthSec ? fmtLen(s.lengthSec) : <span className="dash">—</span>}</td>
-                    {cols.map((f) => <td key={f.id} className="cf">{s.fields?.find((v) => v.fieldId === f.id)?.value || <span className="dash">—</span>}</td>)}
-                    <td className="lyr">
-                      {s.lyricsDoc
-                        ? <a href={s.lyricsDoc.url} target="_blank" rel="noreferrer" aria-label={`Lyrics for ${s.title} (opens doc)`}><DocIcon />Lyrics</a>
-                        : <span className="dash">—</span>}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+      <ListView<Row> pageKey="songs" noun="songs" toolbar={<SearchBox value={q} onChange={setQ} placeholder="Search songs…" label="Filter songs" testid="songs-filter" />} groups={SONG_GROUPS} label="Songs" testid="songs-list" rows={songs} columns={columns} loading={m.loading} rowKey={(s) => s.id} rowTestid={(s) => `song-${s.id}`} rowHref={(s) => `/songs/${s.id}`} onPicked={setTicked}
+        empty={<EmptyState compact={!!q} testid="songs-list" title={q ? "No songs match." : "Nothing here yet."} action={!q ? newSong : undefined} />} />
       <ErrorBox error={error} />
       {admin && merging && <MergeSongs picked={picked} onClose={() => setMerging(false)} onDone={(id) => { setMerging(false); setTicked([]); router.push(`/songs/${id}`); }} />}
     </div>

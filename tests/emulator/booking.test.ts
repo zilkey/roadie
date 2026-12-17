@@ -476,3 +476,25 @@ test("promoter, festival, edition and contact notes are the writing band's own: 
   await assert.rejects(get("contacts", c.id, asOther()), { code: "not_found" }); // a contact belongs to one band: another band can't read it at all
   assert.equal(JSON.stringify([theirs, edOther]).includes("ours:"), false, "nothing of ours reaches the other band");
 });
+
+test("Booked clears the pitch's next step, whether it comes from Booked it or from a status move", async () => {
+  const step = { text: "Follow up", due: "2027-01-05" };
+  const v1 = await cmd("venues.create", venue("Step Hall"));
+  const p1 = await cmd("pitches.flag", { kind: "venue", id: v1.id });
+  await cmd("pitches.update", { id: p1.id, patch: { nextStep: step } });
+  assert.deepEqual((await db.get(SYS, "pitches", p1.id))!.nextStep, step);
+  await cmd("shows.create", { venueId: v1.id, pitchId: p1.id, date: "2027-03-03" });
+  const after = (await db.get(SYS, "pitches", p1.id))!;
+  assert.equal(after.status, "booked");
+  assert.ok(!after.nextStep, "Booked it clears the next step");
+  const v2 = await cmd("venues.create", venue("Step Hall Two"));
+  const p2 = await cmd("pitches.flag", { kind: "venue", id: v2.id });
+  await cmd("pitches.update", { id: p2.id, patch: { nextStep: step } });
+  await cmd("pitches.move", { id: p2.id, status: "booked" });
+  assert.ok(!(await db.get(SYS, "pitches", p2.id))!.nextStep, "a move to booked clears it too");
+  const v3 = await cmd("venues.create", venue("Step Hall Three"));
+  const p3 = await cmd("pitches.flag", { kind: "venue", id: v3.id });
+  await cmd("pitches.update", { id: p3.id, patch: { nextStep: step } });
+  await cmd("pitches.move", { id: p3.id, status: "talking" });
+  assert.deepEqual((await db.get(SYS, "pitches", p3.id))!.nextStep, step, "other moves keep it");
+});

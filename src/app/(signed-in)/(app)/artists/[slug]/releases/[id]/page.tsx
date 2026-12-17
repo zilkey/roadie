@@ -1,29 +1,29 @@
 "use client";
-import { BackLink } from "@/components/BackLink";
 import { AdminOnly } from "@/components/Guard";
-import { Fragment, Suspense, useEffect, useMemo, useState } from "react";
-import { useParams, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useMemo, useState } from "react";
+import { useParams } from "next/navigation";
 import { todayStr } from "@/lib/booking";
-import Link, { useArtistRouter as useRouter, useZone } from "@/lib/artist";
+import Link, { useArtistRouter as useRouter, useHref, useZone } from "@/lib/artist";
 import { SongSearch } from "@/components/music/SongSearch";
-import { Menu } from "@/components/Menu";
 import { InlineValue } from "@/components/InlineValue";
-import { Dialog, ErrorBox, PageTitle, useCommand } from "@/components/ui";
-import { Tabs } from "@/components/booking/common";
+import { Button, DataTable, Dialog, ErrorBox, PageHeader, StatusBadge, TabBar, useCommand, useTabParam, useUndo, type DataColumn, NativeSelect } from "@/components/ui";
+import { typedTitle } from "@/lib/recordDrafts";
+import { useDraftParts, useJustCreated } from "@/components/drafts/RecordDraft";
 import { useCollection } from "@/lib/firestore-hooks";
 import { useDragReorder } from "@/lib/drag-reorder";
 import { fmtLen } from "@/lib/music";
 import { formatCents, projectTotals } from "@/lib/money";
-import { RELEASE_KIND_LONG, releaseMeta, latestMix, mixLabel, sidesOf, totalLength, trackProgress } from "@/lib/releases";
+import { RELEASE_KIND_LONG, RELEASE_KINDS, isReleased, releaseMeta, latestMix, mixLabel, sidesOf, trackProgress } from "@/lib/releases";
 import { ReleaseMissing, StatusPill, releaseHref, trackHref, useRelease, type ReleaseData, type ReleaseRow, type TrackRow } from "@/components/releases/common";
 import { ReleaseMoney } from "@/components/releases/ReleaseMoney";
 import { ReleaseFolder } from "@/components/releases/ReleaseFolder";
 import { ReleaseFiles } from "@/components/releases/ReleaseFiles";
 import { ChecklistSidebar } from "@/components/shows/checklists/ChecklistSidebar";
 import type { Expense, Income, Payout, SetlistTemplate } from "@/schema";
+import { date } from "@/lib/format";
 
 /** "Mar 6, 2027". */
-const fmtDate = (d: string) => new Date(d + "T00:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+const fmtDate = (d: string) => date(d, { year: true });
 type Tab = "tracks" | "money" | "files";
 
 export default function ReleasePage() {
@@ -43,11 +43,14 @@ function ReleaseView({ d, release }: { d: ReleaseData; release: ReleaseRow }) {
   const zone = useZone();
   const today = todayStr(zone);
   const router = useRouter();
-  const raw = useSearchParams().get("tab");
+  const full = useHref();
+  const [picked, setTab] = useTabParam<Tab>(["tracks", "money", "files"]);
   // Money is admins-only, even by URL: a member asking for it gets the tracks.
-  const tab: Tab = raw === "files" ? "files" : raw === "money" && admin ? "money" : "tracks";
-  const setTab = (t: Tab) => router.replace(releaseHref(release.id, t === "tracks" ? undefined : t), { scroll: false });
-  const { call, error, busy } = useCommand();
+  const tab: Tab = picked === "files" ? "files" : picked === "money" && admin && !release.draft ? "money" : "tracks";
+  const fresh = useJustCreated();
+  const { call, error } = useCommand();
+  const undo = useUndo();
+  const dp = useDraftParts("releases", release as never);
   const update = async (patch: Record<string, unknown>) => !!(await call("releases.update", { id: release.id, patch }));
 
   const p = trackProgress(tracks);
@@ -55,35 +58,46 @@ function ReleaseView({ d, release }: { d: ReleaseData; release: ReleaseRow }) {
 
   return (
     <div className="sg-page !max-w-none" data-testid="release-page">
-      <PageTitle back={<BackLink mode="back" href="/releases" label="All releases" />}
+      <PageHeader label={release.title}
         title={admin
-          ? <InlineValue testid="field-title" label="Title" kind="text" value={release.title} canEdit validate={(v) => (v.trim() ? null : "A release needs a title")}
+          ? <InlineValue testid="field-title" label="Title" kind="text" value={typedTitle("releases", release.title)} placeholder="Untitled release" emptyLabel="Untitled release" canEdit autoStart={fresh && !!release.draft} validate={(v) => (v.trim() ? null : "A release needs a title")}
               onSave={(v) => update({ title: v.trim() })} error={error} />
           : release.title}
-        actions={admin ? (
-          <Menu label="More actions" testid="release" trigger={<span className="px-2 text-sm font-semibold">More ▾</span>}
-            items={[{ key: "archive", label: "Archive release", danger: true, disabled: busy, onSelect: async () => {
-              if (confirm(`Archive ${release.title}? Its tracks and release files go with it; its money project is closed, not removed.`) && (await call("releases.remove", { id: release.id }))) router.push("/releases");
-            } }]} />
-        ) : undefined} />
+        status={dp.badge ?? <StatusBadge status={isReleased(release, today) ? "released" : "inProgress"} tone={isReleased(release, today) ? "good" : "active"} label={isReleased(release, today) ? "Released" : "In progress"} testid="release-status" />}
+        parents={[{ label: "Releases", href: "/releases" }]}
+        tab={tab === "tracks" ? undefined : { label: tab === "money" ? "Money" : "Files", href: full(releaseHref(release.id, tab)) }}
+        meta={dp.draft ? dp.note : undefined}
+        primary={dp.primary}
+        menu={admin ? (release.draft
+          ? { label: "Draft actions", testid: "release-actions", listTestid: "release-menu", items: dp.discardItem }
+          : { label: "More actions", testid: "release-actions", listTestid: "release-menu", items: (
+            <button type="button" role="menuitem" className="menu-item danger" disabled={undo.busy} data-testid="release-menu-archive"
+              onClick={() => void (async () => { if (await undo.run("releases.remove", { id: release.id }, { done: `Archived ${release.title}. Its tracks and files go with it; its money project is closed`, key: `archive:${release.id}` })) router.push("/releases"); })()}>Archive release</button>
+          ) }) : undefined} />
+      <ErrorBox error={dp.error ?? undo.error} />
 
-      <Tabs<Tab> testid="release-tab" value={tab} onChange={setTab}
-        options={[["tracks", "Tracks"], ...(admin ? [["money", "Money"] as [Tab, string]] : []), ["files", "Files"]]} />
+      <TabBar<Tab> testid="release-tab" label="Release" value={tab} onChange={setTab}
+        options={[["tracks", "Tracks"], ...(admin && !release.draft ? [["money", "Money"] as [Tab, string]] : []), ["files", "Files"]]} />
       <ErrorBox error={error} />
 
-      {/* Like a show's page: the tab's cards, with the checklists a column on the right from lg (stacked under them on a phone). */}
-      <div className="show-cols">
-        <div className="show-main">
+      {/* Like a show's page: the tab's cards, with the checklists a column on the right from 1600px (under them below that, so the tracklist keeps room for every column). */}
+      <div className="show-cols show-late">
+        <div className="show-main show-one">
           {tab === "tracks" && <>
-            <section className="card flex flex-wrap items-start gap-5">
+            <section className="card flex flex-wrap items-center gap-6">
               {release.cover?.url
                 // eslint-disable-next-line @next/next/no-img-element
-                ? <img src={release.cover.url} alt={`${release.title} cover`} className="h-[148px] w-[148px] shrink-0 rounded-xl object-cover" data-testid="release-cover" />
-                : <div role="img" aria-label="No cover yet" className="grid h-[148px] w-[148px] shrink-0 place-items-center rounded-xl border-2 border-dashed text-sm font-semibold text-muted" data-testid="release-cover">Cover</div>}
+                ? <img src={release.cover.url} alt={`${release.title} cover`} className="h-28 w-28 shrink-0 rounded-card object-cover" data-testid="release-cover" />
+                : <div role="img" aria-label="No cover yet" className="grid h-28 w-28 shrink-0 place-items-center rounded-card border-2 border-dashed text-sm font-semibold text-muted" data-testid="release-cover">Cover</div>}
               <div className="grid min-w-0 flex-1 content-start gap-2">
-                <div className="s" data-testid="release-kind">{RELEASE_KIND_LONG[release.kind]}</div>
-                <div className="text-[0.9375rem]" data-testid="release-meta">{releaseMeta(release, tracks, fmtLen, fmtDate, today)}</div>
-                <div className="flex flex-wrap gap-x-5 gap-y-1 text-[0.9375rem]">
+                {admin
+                  ? <div className="s"><InlineValue testid="release-kind" label="Kind" kind="select" value={release.kind} display={RELEASE_KIND_LONG[release.kind]} canEdit
+                      options={RELEASE_KINDS.map((k) => [k, RELEASE_KIND_LONG[k]] as const)} onSave={(v) => update({ kind: v })} error={error} /></div>
+                  : <div className="s" data-testid="release-kind">{RELEASE_KIND_LONG[release.kind]}</div>}
+                {admin && <div className="s">Target release <InlineValue testid="release-release" label="Target release" kind="date" value={release.releaseDate ?? ""} emptyLabel="Add a date" canEdit
+                  display={release.releaseDate ? fmtDate(release.releaseDate) : undefined} onSave={(v) => update({ releaseDate: v || null })} error={error} /></div>}
+                <div className="text-base" data-testid="release-meta">{releaseMeta(admin ? {} : release, tracks, fmtLen, fmtDate, today)}</div>
+                <div className="flex flex-wrap gap-x-6 gap-y-1 text-base">
                   <span data-testid="release-progress">Tracked <b>{p.tracked}/{n}</b> · Mixed <b>{p.mixed}/{n}</b> · Mastered <b>{p.mastered}/{n}</b></span>
                   {admin && <Spent release={release} />}
                 </div>
@@ -143,64 +157,49 @@ function Tracklist({ d, release }: { d: ReleaseData; release: ReleaseRow }) {
   const groups = sidesOf(shown);
   const hasSides = groups.some((g) => g.side);
   const [panel, setPanel] = useState(false);
-  const cols = admin ? 7 : 6;
+  // One line per track, with a side heading line before each side's first track (the table draws it across).
+  type TrackLine = { key: string; i: number; track?: TrackRow; side?: string; lengthSec?: number };
+  const lines: TrackLine[] = [];
   let idx = 0;
+  groups.forEach((g, gi) => {
+    if (g.side) lines.push({ key: `side-${g.side}-${gi}`, i: -1, side: g.side, lengthSec: g.lengthSec });
+    g.tracks.forEach((t) => lines.push({ key: t.id, i: idx++, track: t }));
+  });
+  const columns: DataColumn<TrackLine>[] = [
+    ...(admin ? ([{ key: "grip", header: "", label: "Reorder", priority: "detail", hideInCard: true, cell: (l) => l.track
+      ? <span className="cursor-grab select-none whitespace-nowrap px-1 text-muted" title="Drag to reorder" aria-label={`Drag ${l.track.title} to reorder`} data-testid="track-grip" {...dr.handle(l.i)}>⋮⋮</span>
+      : null }] as DataColumn<TrackLine>[]) : []),
+    { key: "n", header: "#", align: "end", priority: "detail", cell: (l) => (l.track ? l.i + 1 : null) },
+    { key: "title", header: "Title", priority: "title", cell: (l) => (l.track ? <Link href={trackHref(release.id, l.track.id)} className="nm" data-testid="track-title">{l.track.title}</Link> : <span className="text-sm font-semibold text-muted">Side {l.side} · {fmtLen(l.lengthSec ?? 0)}</span>) },
+    { key: "status", header: "Status", priority: "status", cell: (l) => (l.track ? <StatusPill status={l.track.status} testid="track-status" /> : null) },
+    { key: "mix", header: "Latest mix", priority: 1, className: "nw", cell: (l) => (l.track ? <span data-testid="track-mix">{mixLabel(latestMix(files, l.track.id))}</span> : null) },
+    { key: "files", header: "Files", align: "end", priority: 2, cell: (l) => (l.track ? <span data-testid="track-files">{files.filter((f) => f.releaseTrackId === l.track!.id).length}</span> : null) },
+    { key: "len", header: "Length", align: "end", priority: "detail", cell: (l) => (l.track ? (l.track.lengthSec ? fmtLen(l.track.lengthSec) : <span className="dash">—</span>) : null) },
+  ];
 
   return (
     <section className="sg-sec" aria-labelledby="tracklist-h">
       <div className="sg-sech">
-        <h2 id="tracklist-h" className="sg-lbl">Tracklist <span className="font-normal normal-case tracking-normal">· {tracks.length}{tracks.length ? ` · ${fmtLen(totalLength(tracks))}` : ""}</span></h2>
+        <h2 id="tracklist-h" className="sg-lbl">Tracklist</h2>
         {admin && (
           <div className="flex flex-wrap gap-2">
-            <button type="button" className="btn outline" onClick={() => setPanel(!panel)} aria-expanded={panel} disabled={tracks.length < 2} data-testid="side-break-btn">+ Side break</button>
+            <button type="button" className="btn ghost" onClick={() => setPanel(!panel)} aria-expanded={panel} disabled={tracks.length < 2} data-testid="side-break-btn">+ Side break</button>
           </div>
         )}
       </div>
       {admin && panel && <SideBreakPanel release={release} tracks={tracks} hasSides={hasSides} onDone={() => setPanel(false)} />}
       {tracks.length === 0
         ? <div className="empty" data-testid="tracklist"><span>No tracks yet. Search for a song below, or add a setlist.</span></div>
-        : (
-          <div className="song-tw" data-testid="tracklist">
-            <table className="song-table" style={{ minWidth: 640 }}>
-              <thead>
-                <tr>
-                  {admin && <th scope="col" className="!pr-0"><span className="sr-only">Reorder</span></th>}
-                  <th scope="col" className="w-10">#</th>
-                  <th scope="col">Title</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Latest mix</th>
-                  <th scope="col" className="len">Files</th>
-                  <th scope="col" className="len">Length</th>
-                </tr>
-              </thead>
-              <tbody>
-                {groups.map((g, gi) => (
-                  <Fragment key={`${g.side ?? ""}-${gi}`}>
-                    {g.side && (
-                      <tr data-testid={`side-${g.side}`}>
-                        <td colSpan={cols} className="!h-10 text-sm font-bold text-muted">Side {g.side} · {fmtLen(g.lengthSec)}</td>
-                      </tr>
-                    )}
-                    {g.tracks.map((t) => {
-                      const i = idx++;
-                      return (
-                        <tr key={t.id} data-testid={`track-row-${t.id}`} {...(admin ? dr.row(i) : {})}>
-                          {admin && <td className="!pr-0"><span className="cursor-grab select-none whitespace-nowrap px-1 text-muted" title="Drag to reorder" aria-label={`Drag ${t.title} to reorder`} data-testid="track-grip" {...dr.handle(i)}>⋮⋮</span></td>}
-                          <td className="tabular-nums">{i + 1}</td>
-                          <td><Link href={trackHref(release.id, t.id)} className="nm" data-testid="track-title">{t.title}</Link></td>
-                          <td><StatusPill status={t.status} testid="track-status" /></td>
-                          <td className="whitespace-nowrap" data-testid="track-mix">{mixLabel(latestMix(files, t.id))}</td>
-                          <td className="len" data-testid="track-files">{files.filter((f) => f.releaseTrackId === t.id).length}</td>
-                          <td className="len">{t.lengthSec ? fmtLen(t.lengthSec) : <span className="dash">—</span>}</td>
-                        </tr>
-                      );
-                    })}
-                  </Fragment>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+        : <DataTable<TrackLine> label="Tracklist" testid="tracklist" rows={lines} columns={columns} rowKey={(l) => l.key}
+            rowTestid={(l) => (l.track ? `track-row-${l.track.id}` : `side-${l.side}`)}
+            rowAttrs={(l) => (l.track && admin ? dr.row(l.i) : {})}
+            skipCard={(l) => !l.track}
+            card={(l) => (l.track ? (
+              <div className="dt-card-head">
+                <div className="dt-card-title"><span className="mr-2 tabular-nums text-muted">{l.i + 1}</span><Link href={trackHref(release.id, l.track.id)} className="nm">{l.track.title}</Link></div>
+                <div className="dt-card-status"><StatusPill status={l.track.status} testid="track-status" /></div>
+              </div>
+            ) : null)} />}
       <p className="s">Side breaks are optional (for vinyl). Each track points at a song; titles and lengths start from the song and can differ on the release.</p>
       <ErrorBox error={error} />
       {busy && <span className="sr-only" role="status">Saving the order…</span>}
@@ -219,9 +218,9 @@ function SideBreakPanel({ release, tracks, hasSides, onDone }: { release: Releas
   return (
     <div className="card grid gap-3" data-testid="side-break-panel">
       <label className="grid gap-1"><span className="lbl">{next} starts at track</span>
-        <select className="select" value={pick} onChange={(e) => setAt(e.target.value)} data-testid="side-break-at">
+        <NativeSelect value={pick} onChange={(e) => setAt(e.target.value)} data-testid="side-break-at">
           {options.map((t) => <option key={t.id} value={t.id}>{t.position} · {t.title}</option>)}
-        </select>
+        </NativeSelect>
       </label>
       <div className="flex flex-wrap gap-2">
         <button type="button" className="btn acc" disabled={busy || !pick} onClick={() => run(pick)} data-testid="side-break-submit">Add side break</button>
@@ -252,12 +251,12 @@ function AddTracks({ d, release, sides }: { d: ReleaseData; release: ReleaseRow;
             onAdd={(songId) => { void call("releases.tracks.add", { releaseId: release.id, songIds: [songId], ...(side ? { side } : {}) }); }} />
         </div>
         {sides.length > 0 && (
-          <select className="select !w-auto" aria-label="Add to" value={side} onChange={(e) => setWhere(e.target.value)} data-testid="add-to">
+          <NativeSelect className="!w-auto" aria-label="Add to" value={side} onChange={(e) => setWhere(e.target.value)} data-testid="add-to">
             <option value="">End of release</option>
             {sides.map((s) => <option key={s} value={s}>End of Side {s}</option>)}
-          </select>
+          </NativeSelect>
         )}
-        <button type="button" className="btn text sm" onClick={() => setSetlist(true)} data-testid="add-setlist-btn">Add a setlist</button>
+        <button type="button" className="btn quiet sm" onClick={() => setSetlist(true)} data-testid="add-setlist-btn">Add a setlist</button>
       </div>
       <ErrorBox error={error} />
       {busy && <span className="sr-only" role="status">Adding…</span>}
@@ -296,9 +295,9 @@ function AddSetlist({ d, release, open, onClose, side }: { d: ReleaseData; relea
     <Dialog open={open} onClose={onClose} title="Add a setlist" testid="add-tracks-dialog">
       {templates.length === 0 ? <div className="empty"><span>The band has no setlists yet.</span></div> : <>
         <label className="grid gap-1"><span className="lbl">Setlist</span>
-          <select className="select" value={tpl?.id ?? ""} onChange={(e) => { setSetlistId(e.target.value); setSlPicked(null); }} data-testid="pick-setlist">
+          <NativeSelect value={tpl?.id ?? ""} onChange={(e) => { setSetlistId(e.target.value); setSlPicked(null); }} data-testid="pick-setlist">
             {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-          </select>
+          </NativeSelect>
         </label>
         <ul className="hit-list">
           {tplSongs.length === 0 && <li className="s p-3">No songs in this setlist.</li>}

@@ -1,5 +1,8 @@
 "use client";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { date } from "@/lib/format";
+import { Icon } from "@/components/ui/icons";
+import { TextInput } from "@/components/ui/Fields";
 
 /**
  * A sheet cell's editor (docs/designs/campaign-sheet section 6, Editing): text, a pick list, a date, or a list of dates. It
@@ -17,7 +20,7 @@ export type EditValue = string | string[] | null;
 export type Then = "down" | "right" | "left" | "up" | "stay";
 
 const pad = (n: number) => String(n).padStart(2, "0");
-const fmt = (d: string) => new Date(d + "T00:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+const fmt = (d: string) => date(d, { year: true });
 
 export function CellEditor({ spec, start, fresh, anchor, label, parseDate, today, onCommit, onCancel }: {
   spec: EditorSpec;
@@ -100,7 +103,7 @@ export function CellEditor({ spec, start, fresh, anchor, label, parseDate, today
     <div ref={box} className="sheet-editor" style={pos} role="dialog" aria-label={`Edit ${label}`} data-testid="cell-editor" onKeyDown={onKey}>
       <div className="sheet-editor-head"><b>{label}</b></div>
       {spec.kind === "pick" ? (<>
-        <input ref={input} className="input" value={text} onChange={(e) => setText(e.target.value)} placeholder={free ? "Pick one, or type" : "Type to filter"} aria-label={`Filter ${label}`}
+        <TextInput ref={input}  value={text} onChange={(e) => setText(e.target.value)} placeholder={free ? "Pick one, or type" : "Type to filter"} aria-label={`Filter ${label}`}
           role="combobox" aria-expanded aria-controls={listId} aria-activedescendant={shown[active] ? `${listId}-${active}` : undefined} data-testid="cell-editor-input" />
         <ul className="sheet-picks" role="listbox" id={listId} aria-label={label}>
           {shown.map(([k, l], i) => (
@@ -111,12 +114,12 @@ export function CellEditor({ spec, start, fresh, anchor, label, parseDate, today
         </ul>
       </>) : spec.kind === "dates" ? (<>
         <div className="flex flex-wrap gap-1">
-          {days.map((d) => <span key={d} className="chip w">{fmt(d)}<button type="button" aria-label={`Remove ${fmt(d)}`} onClick={() => setDays((x) => x.filter((y) => y !== d))}>×</button></span>)}
+          {days.map((d) => <span key={d} className="chip w">{fmt(d)}<button type="button" aria-label={`Remove ${fmt(d)}`} onClick={() => setDays((x) => x.filter((y) => y !== d))}><Icon name="close" size={16} /></button></span>)}
           {!days.length && <span className="s">No dates yet</span>}
         </div>
-        <input ref={input} className="input" value={text} onChange={(e) => { setText(e.target.value); setBad(""); }} placeholder="Add a date: Dec 2, fri, +1w" aria-label={`Add to ${label}`} data-testid="cell-editor-input" />
+        <TextInput ref={input}  value={text} onChange={(e) => { setText(e.target.value); setBad(""); }} placeholder="Add a date: Dec 2, fri, +1w" aria-label={`Add to ${label}`} data-testid="cell-editor-input" />
       </>) : (
-        <input ref={input} className="input" value={text} onChange={(e) => { setText(e.target.value); setBad(""); }} aria-label={label}
+        <TextInput ref={input}  value={text} onChange={(e) => { setText(e.target.value); setBad(""); }} aria-label={label}
           placeholder={spec.kind === "date" ? "Dec 2, 12/2, fri, +1w" : undefined} data-testid="cell-editor-input" />
       )}
       {(spec.kind === "date" || spec.kind === "dates") && (
@@ -124,7 +127,7 @@ export function CellEditor({ spec, start, fresh, anchor, label, parseDate, today
           <button type="button" onClick={() => quick(plus(1))}>Tomorrow</button>
           <button type="button" onClick={() => quick(plus(7))}>In a week</button>
           <button type="button" onClick={() => quick(plus(14))}>In two weeks</button>
-          <label className="sheet-pick-date">Pick a date<input type="date" aria-label="Pick a date" onChange={(e) => e.target.value && (spec.kind === "dates" ? (setDays((x) => [...new Set([...x, e.target.value])].sort()), input.current?.focus()) : quick(e.target.value))} /></label>
+          <label className="sheet-pick-date">Pick a date<TextInput bare type="date" aria-label="Pick a date" onChange={(e) => e.target.value && (spec.kind === "dates" ? (setDays((x) => [...new Set([...x, e.target.value])].sort()), input.current?.focus()) : quick(e.target.value))} /></label>
           <button type="button" onClick={() => quick(null)}>Clear</button>
         </div>
       )}

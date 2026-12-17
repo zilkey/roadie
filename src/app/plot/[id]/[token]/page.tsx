@@ -17,7 +17,7 @@ export default async function EngineerPlotPage({ params }: { params: Promise<{ i
   try { const p = await publicPlot(id, token); ctx = await sheetContext(p.ctx, p.plot); } catch { ctx = null; }
   if (!ctx) {
     return (
-      <main className="mx-auto grid min-h-dvh max-w-md content-start gap-4 p-4 pt-10" data-testid="plot-page">
+      <main className="mx-auto grid min-h-dvh max-w-md content-start gap-4 p-4 pt-12" data-testid="plot-page">
         <div className="card" data-testid="plot-problem"><span>This link is not valid any more. Ask the band for a new one.</span></div>
       </main>
     );
@@ -29,10 +29,10 @@ export default async function EngineerPlotPage({ params }: { params: Promise<{ i
     <main className="mx-auto grid min-h-dvh max-w-3xl content-start gap-4 p-4 pt-8" data-testid="plot-page">
       <header className="grid gap-1">
         <h1 className="page-title" data-testid="plot-title">{artist} stage plot</h1>
-        <p className="s text-[15px]" data-testid="plot-sub">{plot.name}{lineupName ? ` · ${lineupName}` : ""} · v{plot.version ?? 1}</p>
+        <p className="s text-base" data-testid="plot-sub">{plot.name}{lineupName ? ` · ${lineupName}` : ""} · v{plot.version ?? 1}</p>
         <div className="flex flex-wrap gap-2 pt-1">
           <a className="btn" href={pdf} download data-testid="plot-pdf">Download PDF</a>
-          <a className="btn outline" href={`${pdf}?paper=a4`} download data-testid="plot-pdf-a4">A4</a>
+          <a className="btn ghost" href={`${pdf}?paper=a4`} download data-testid="plot-pdf-a4">A4</a>
         </div>
       </header>
 
@@ -44,12 +44,12 @@ export default async function EngineerPlotPage({ params }: { params: Promise<{ i
         <section className="card" data-testid="plot-channels">
           <h2>Channels</h2>
           <div style={{ overflowX: "auto" }}>
-            <table className="w-full text-left text-[14px]">
+            <table className="w-full text-left text-sm">
               <thead><tr><th>Ch</th><th>Source</th><th>Mic / DI</th><th>Stand</th><th>48V</th><th>Who</th><th>Note</th></tr></thead>
               <tbody>
                 {ch.map((r) => (
                   <tr key={r.n} data-testid="plot-channel">
-                    <td className="font-bold">{r.n}</td>
+                    <td className="font-semibold">{r.n}</td>
                     <td>{r.source || "-"}{!r.placed && <em className="s"> not placed</em>}</td>
                     <td>{r.gear}</td><td>{r.stand}</td><td>{r.phantom ? "48V" : ""}</td><td>{r.who}</td><td>{r.note}</td>
                   </tr>
@@ -64,11 +64,11 @@ export default async function EngineerPlotPage({ params }: { params: Promise<{ i
         <section className="card" data-testid="plot-mixes">
           <h2>Monitor mixes</h2>
           <div style={{ overflowX: "auto" }}>
-            <table className="w-full text-left text-[14px]">
+            <table className="w-full text-left text-sm">
               <thead><tr><th>Mix</th><th>Type</th><th>Who</th><th>Wants</th></tr></thead>
               <tbody>
                 {mx.map((r) => (
-                  <tr key={r.n} data-testid="plot-mix"><td className="font-bold">M{r.n}</td><td>{r.kind}{!r.placed && <em className="s"> not placed</em>}</td><td>{r.who}</td><td>{r.wants}</td></tr>
+                  <tr key={r.n} data-testid="plot-mix"><td className="font-semibold">M{r.n}</td><td>{r.kind}{!r.placed && <em className="s"> not placed</em>}</td><td>{r.who}</td><td>{r.wants}</td></tr>
                 ))}
               </tbody>
             </table>

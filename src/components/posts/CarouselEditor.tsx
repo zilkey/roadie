@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link, { useArtistRouter as useRouter, useZone } from "@/lib/artist";
 import { fmtInstant } from "@/lib/timezone";
-import { ErrorBox, useCommand } from "@/components/ui";
+import { Button, ButtonLink, ConfirmDialog, ErrorBox, PageHeader, StatusBadge, useCommand, TextArea, TextInput } from "@/components/ui";
 import { SaveStatus } from "@/components/SaveStatus";
 import { toast } from "@/components/Toasts";
 import { useAutosave } from "@/lib/autosave";
@@ -12,6 +12,7 @@ import { CAPTION_MAX, HASHTAG_MAX, fmtDuration, hashtagCount, isVideo, videoProb
 import type { Post, PostMedia } from "@/schema/posts";
 import { PostDialog } from "@/components/posts/PostDialog";
 import { PhotoViewer, ViewButton } from "@/components/posts/PhotoViewer";
+import { Icon } from "@/components/ui/icons";
 
 type Focus = { x: number; y: number };
 interface PhotoState { thumb1080: string; missing: boolean; trashed: boolean }
@@ -94,8 +95,9 @@ export function CarouselEditor({ post }: { post: Post & { id: string; rev?: numb
   async function tidy() {
     if (await drive.call("posts.tidy", { id })) toast({ key: `posts.tidy:${id}`, text: "Drive is tidied" });
   }
+  const [deleting, setDeleting] = useState(false);
   async function deleteDraft() {
-    if (!window.confirm(`Delete the draft ${post.title ?? ""}? Everything in it goes back where it came from in Socials.`)) return;
+    setDeleting(false);
     await as.flush();
     const r = await drive.call<{ folderLeft: boolean; notMoved: string[]; message?: string }>("posts.deleteDraft", { id });
     if (!r) return;
@@ -114,28 +116,29 @@ export function CarouselEditor({ post }: { post: Post & { id: string; rev?: numb
   const tags = hashtagCount(caption.value);
 
   return (
-    <div className="grid gap-5 pb-10" data-testid="carousel-editor">
-      <div className="flex flex-wrap items-center gap-3">
-        {naming !== null ? (
-          <input className="input max-w-md text-lg font-bold" autoFocus maxLength={100} value={naming} aria-label="Post name"
+    <div className="grid gap-6 pb-12" data-testid="carousel-editor">
+      <PageHeader label={post.title ?? "Untitled"} parents={[{ label: "Social media", href: "/posts" }]}
+        title={naming !== null ? (
+          <TextInput className="max-w-md font-extrabold" autoFocus maxLength={100} value={naming} aria-label="Post name"
             onChange={(e) => setNaming(e.target.value)} onBlur={() => void rename(naming)}
             onKeyDown={(e) => { if (e.key === "Enter") void rename(naming); if (e.key === "Escape") setNaming(null); }} data-testid="editor-title-input" />
         ) : (
-          <h1 className="m-0 font-display text-2xl font-bold" data-testid="editor-title">{post.title ?? "Untitled"}</h1>
+          <>
+            <span data-testid="editor-title">{post.title ?? "Untitled"}</span>
+            {!readOnly && <button type="button" className="icon-btn ml-1 align-middle" aria-label="Rename" onClick={() => setNaming(post.title ?? "")} data-testid="editor-rename">
+              <Icon name="edit" size={18} />
+            </button>}
+          </>
         )}
-        {!readOnly && naming === null && (
-          <button type="button" className="icon-btn" aria-label="Rename" onClick={() => setNaming(post.title ?? "")} data-testid="editor-rename">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4" /></svg>
-          </button>
-        )}
-        <span className="s" data-testid="editor-status">
-          {post.status === "draft" ? "Draft" : post.status === "scheduled" ? "Scheduled" : post.status === "failed" ? "Didn't post" : post.status === "publishing" ? "Posting…" : "Posted"}
-        </span>
-        <span className="ml-auto flex items-center gap-3">
+        status={<StatusBadge status={post.status === "failed" ? "declined" : post.status === "posted" ? "published" : post.status === "publishing" ? "scheduled" : post.status} testid="editor-status"
+          label={post.status === "draft" ? "Draft" : post.status === "scheduled" ? "Scheduled" : post.status === "failed" ? "Didn't post" : post.status === "publishing" ? "Posting…" : "Posted"} />}
+        primary={<>
           {!readOnly && <SaveStatus {...as.statusProps} />}
-          <Link href="/posts" className="btn sm" onClick={() => void as.flush()} data-testid="editor-done">Done</Link>
-        </span>
-      </div>
+          <ButtonLink variant="primary" href="/posts" onClick={() => void as.flush()} testid="editor-done">Done</ButtonLink>
+        </>} />
+      <ConfirmDialog open={deleting} danger title={`Delete the draft ${post.title ?? ""}?`} confirmLabel="Delete draft" busy={drive.busy}
+        body={<p>Everything in it goes back where it came from in Socials. The photos move in Drive, so Undo can&apos;t bring the draft back.</p>}
+        onConfirm={() => void deleteDraft()} onCancel={() => setDeleting(false)} testid="editor-delete-confirm" />
       {post.status === "failed" && post.error && <p className="err m-0" data-testid="editor-failed">Didn&apos;t post: {post.error}</p>}
       {post.status === "scheduled" && post.scheduledAt && (
         <p className="m-0" data-testid="editor-scheduled">
@@ -154,8 +157,8 @@ export function CarouselEditor({ post }: { post: Post & { id: string; rev?: numb
       )}
       <ErrorBox error={drive.error} />
 
-      <div className="grid gap-5 md:grid-cols-[minmax(0,22rem)_1fr]">
-        <div className="grid content-start gap-3">
+      <div className="flex flex-wrap gap-6">
+        <div className="grid min-w-0 flex-[0_1_22rem] content-start gap-3">
           {cur && (
             <div className="relative">
               {isVideo(cur.mimeType)
@@ -182,22 +185,22 @@ export function CarouselEditor({ post }: { post: Post & { id: string; rev?: numb
           </div>}
         </div>
 
-        <div className="grid content-start gap-3">
+        <div className="grid min-w-0 flex-[1_1_20rem] content-start gap-3">
           <ol className="m-0 grid list-none gap-2 p-0" aria-label="Photos in order" data-testid="editor-photos">
             {media.map((m, i) => {
               const st = photos[m.driveFileId];
               const gone = st?.missing || st?.trashed, video = isVideo(m.mimeType), problem = problems[m.driveFileId];
               return (
                 <li key={m.driveFileId} {...(readOnly ? {} : drag.row(i))}
-                  className={`grid grid-cols-[auto_auto_1fr_auto] items-center gap-2 rounded-lg border p-2 ${i === at ? "border-[var(--accent)]" : "border-line"} bg-surface`}
+                  className={`grid grid-cols-[auto_auto_1fr_auto] items-center gap-2 rounded-control border p-2 ${i === at ? "border-[var(--accent)]" : "border-line"} bg-surface`}
                   data-testid={`editor-photo-${m.driveFileId}`}>
                   {!readOnly ? (
                     <span {...drag.handle(i)} className="cursor-grab select-none px-1 text-lg leading-none text-[var(--muted)]" aria-hidden title="Drag to reorder">⋮⋮</span>
                   ) : <span />}
-                  <button type="button" className="relative h-14 w-14 overflow-hidden rounded-md bg-soft p-0" onClick={() => setAt(i)} aria-label={`Show ${label(m)}`} data-testid={`editor-pick-${m.driveFileId}`}>
+                  <button type="button" data-tile className="relative h-14 w-14 overflow-hidden rounded-control bg-soft p-0" onClick={() => setAt(i)} aria-label={`Show ${label(m)}`} data-testid={`editor-pick-${m.driveFileId}`}>
                     {st?.thumb1080 && !gone && <img src={st.thumb1080} alt="" className="h-full w-full object-cover" />}
-                    <span className="absolute left-0.5 top-0.5 rounded bg-black/60 px-1 text-xs font-bold text-white">{i + 1}</span>
-                    {video && <span className="absolute bottom-0.5 right-0.5 rounded bg-black/60 px-1 text-xs text-white" aria-hidden>▶</span>}
+                    <span className="absolute left-0.5 top-0.5 rounded-control bg-black/60 px-1 text-xs font-semibold text-white">{i + 1}</span>
+                    {video && <span className="absolute bottom-0.5 right-0.5 rounded-control bg-black/60 px-1 text-xs text-white" aria-hidden>▶</span>}
                   </button>
                   <div className="grid min-w-0 gap-1">
                     <span className="truncate text-sm" title={m.name}>{label(m)}</span>
@@ -212,17 +215,17 @@ export function CarouselEditor({ post }: { post: Post & { id: string; rev?: numb
                         {problem && !readOnly && <span className="err m-0 text-sm" data-testid={`editor-video-problem-${m.driveFileId}`}>{problem}</span>}
                       </span>
                     ) : readOnly ? (m.alt && <span className="s">{m.alt}</span>) : (
-                      <input className="input" placeholder="Alt text: what's in the photo" maxLength={1000} value={m.alt ?? ""} aria-label={`Alt text for ${label(m)}`}
+                      <TextInput placeholder="Alt text: what's in the photo" maxLength={1000} value={m.alt ?? ""} aria-label={`Alt text for ${label(m)}`}
                         onChange={(e) => setItem(i, { alt: e.target.value })} onBlur={() => void as.flush()} data-testid={`editor-alt-${m.driveFileId}`} />
                     )}
                   </div>
                   {!readOnly && (
                     <div className="flex items-center gap-1">
-                      <button type="button" className="icon-btn" aria-label={`Move ${label(m)} up`} disabled={i === 0} onClick={() => move(i, i - 1)} data-testid={`editor-up-${m.driveFileId}`}>↑</button>
-                      <button type="button" className="icon-btn" aria-label={`Move ${label(m)} down`} disabled={i === media.length - 1} onClick={() => move(i, i + 1)} data-testid={`editor-down-${m.driveFileId}`}>↓</button>
+                      <button type="button" className="icon-btn" aria-label={`Move ${label(m)} up`} disabled={i === 0} onClick={() => move(i, i - 1)} data-testid={`editor-up-${m.driveFileId}`}><Icon name="arrowUp" size={16} /></button>
+                      <button type="button" className="icon-btn" aria-label={`Move ${label(m)} down`} disabled={i === media.length - 1} onClick={() => move(i, i + 1)} data-testid={`editor-down-${m.driveFileId}`}><Icon name="arrowDown" size={16} /></button>
                       <button type="button" className="icon-btn" aria-label={`Take ${label(m)} out`} disabled={drive.busy || media.length === 1}
                         title={media.length === 1 ? "Delete the draft instead" : "Take it out: it goes back to its folder in Socials"}
-                        onClick={() => void remove(m)} data-testid={`editor-remove-${m.driveFileId}`}>×</button>
+                        onClick={() => void remove(m)} data-testid={`editor-remove-${m.driveFileId}`}><Icon name="close" size={16} /></button>
                     </div>
                   )}
                 </li>
@@ -230,13 +233,13 @@ export function CarouselEditor({ post }: { post: Post & { id: string; rev?: numb
             })}
           </ol>
           {!readOnly && media.length < 10 && (
-            <Link href={`/posts/photos?draft=${id}`} className="btn ghost sm justify-self-start" onClick={() => void as.flush()} data-testid="editor-add-photos">Add photos or videos</Link>
+            <Link href={`/posts?tab=photos&draft=${id}`} className="btn ghost sm justify-self-start" onClick={() => void as.flush()} data-testid="editor-add-photos">Add photos or videos</Link>
           )}
 
           <label className="grid gap-1">
-            <span className="font-bold">Caption</span>
+            <span className="font-semibold">Caption</span>
             {readOnly ? <p className="m-0 whitespace-pre-wrap" data-testid="editor-caption-text">{post.caption}</p> : (
-              <textarea className="input" rows={6} maxLength={CAPTION_MAX} {...caption} data-testid="editor-caption" />
+              <TextArea rows={6} maxLength={CAPTION_MAX} {...caption} data-testid="editor-caption" />
             )}
           </label>
           {!readOnly && (
@@ -246,7 +249,7 @@ export function CarouselEditor({ post }: { post: Post & { id: string; rev?: numb
           )}
           {!readOnly && (
             <div className="flex flex-wrap gap-2 border-t border-line pt-3">
-              <button type="button" className="btn ghost sm" disabled={drive.busy} onClick={() => void deleteDraft()} data-testid="editor-delete">Delete draft</button>
+              <Button size="sm" disabled={drive.busy} onClick={() => setDeleting(true)} testid="editor-delete">Delete draft</Button>
               <button type="button" className="btn sm ml-auto" disabled={drive.busy || media.some((m) => photos[m.driveFileId]?.missing || photos[m.driveFileId]?.trashed || problems[m.driveFileId])}
                 title="Post it to Instagram" onClick={() => setPosting(true)} data-testid="editor-post">Post…</button>
             </div>
@@ -264,10 +267,10 @@ export function CarouselEditor({ post }: { post: Post & { id: string; rev?: numb
  */
 function VideoFrame({ src, shape, durationMs }: { src?: string; shape: "4:5" | "1:1" | "9:16"; durationMs?: number }) {
   return (
-    <div className="relative mx-auto w-full overflow-hidden rounded-lg bg-black" data-testid="editor-video-frame"
+    <div className="relative mx-auto w-full overflow-hidden rounded-control bg-black" data-testid="editor-video-frame"
       style={{ aspectRatio: shape === "9:16" ? "9 / 16" : shape === "4:5" ? "4 / 5" : "1 / 1", maxWidth: shape === "9:16" ? "16rem" : undefined }}>
       {src && <img src={src} alt="" draggable={false} className="absolute inset-0 h-full w-full object-contain" />}
-      <span className="absolute bottom-2 left-2 rounded bg-black/60 px-1.5 py-0.5 text-sm font-bold text-white">
+      <span className="absolute bottom-2 left-2 rounded-control bg-black/60 px-2 py-0.5 text-sm font-semibold text-white">
         ▶{durationMs !== undefined ? ` ${fmtDuration(durationMs)}` : ""}
       </span>
     </div>
@@ -295,7 +298,7 @@ function CropFrame({ src, shape, focus, readOnly, onMove, onDone }: {
     };
   };
   return (
-    <div ref={frame} className={`relative w-full overflow-hidden rounded-lg bg-soft ${readOnly ? "" : "cursor-move touch-none"}`}
+    <div ref={frame} className={`relative w-full overflow-hidden rounded-control bg-soft ${readOnly ? "" : "cursor-move touch-none"}`}
       style={{ aspectRatio: shape === "4:5" ? "4 / 5" : "1 / 1" }} data-testid="editor-crop" data-focus={`${focus.x.toFixed(3)},${focus.y.toFixed(3)}`}
       onPointerDown={readOnly ? undefined : (e) => { e.currentTarget.setPointerCapture(e.pointerId); start.current = { x: e.clientX, y: e.clientY, f: focus, last: focus }; }}
       onPointerMove={readOnly ? undefined : (e) => { if (!start.current) return; const f = at(e); start.current.last = f; onMove(f); }}

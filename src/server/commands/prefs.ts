@@ -4,7 +4,7 @@ import { PrintOptions } from "@/schema/print";
 import { AppError } from "../errors";
 import { db } from "../db";
 import { roleIn } from "@/schema";
-import { campaignView, setCampaignView, calendarTours, setCalendarTours, festivalYear, setFestivalYear, setTheme, setlistTransitions, setSetlistTransitions, dismissDayOf, dismissSetup, hiddenSections, printPrefs, setupDismissed, sectionOrder, setSectionHidden, setSectionOrder, setPrintPrefs } from "../prefs";
+import { campaignView, setCampaignView, setListView, calendarTours, setCalendarTours, festivalYear, setFestivalYear, setTheme, setlistTransitions, setSetlistTransitions, dismissDayOf, dismissSetup, hiddenSections, printPrefs, setupDismissed, sectionOrder, setSectionHidden, setSectionOrder, setPrintPrefs } from "../prefs";
 import type { Ctx } from "../ctx";
 import { defineCommand } from "./types";
 import { zoneOf } from "../zone";
@@ -120,4 +120,15 @@ export const prefsSetCampaignView = defineCommand({
   async run(ctx, i) { await setCampaignView(ctx.uid, artistOf(ctx), i.view); return { view: await campaignView(ctx.uid, artistOf(ctx)) }; },
 });
 
-export const prefsCommands = [prefsSetCampaignView, festivalsSetYear, festivalsYear, themeSet, dayOfDismiss, calendarSetTours, calendarToursOn, artistsSetupStatus, artistsDismissSetup, sectionsSetHidden, sectionsHidden, sectionsSetOrder, sectionsOrder, setlistsPrintPrefs, setlistsSetPrintPrefs, setlistsSetShowTransitions, setlistsShowTransitions];
+const ListKey = z.string().min(1).max(80);
+export const prefsSetListView = defineCommand({
+  name: "prefs.setListView", roles: ["admin", "member"],
+  input: z.strictObject({
+    page: z.string().regex(/^(\*|[a-z0-9][a-z0-9-]{0,39})$/), view: z.enum(["grid", "list"]).optional(),
+    order: z.array(ListKey).max(80).optional(), hidden: z.array(ListKey).max(80).optional(), groupBy: z.string().min(1).max(40).optional(),
+  }),
+  description: "Remember how the caller's list pages look: grid or list, which columns show and their order, and how rows are grouped. Personal, per page and per band: nobody else's pages change.",
+  async run(ctx, i) { const { page, ...patch } = i; return { page, prefs: await setListView(ctx.uid, artistOf(ctx), page, patch) }; },
+});
+
+export const prefsCommands = [prefsSetCampaignView, prefsSetListView, festivalsSetYear, festivalsYear, themeSet, dayOfDismiss, calendarSetTours, calendarToursOn, artistsSetupStatus, artistsDismissSetup, sectionsSetHidden, sectionsHidden, sectionsSetOrder, sectionsOrder, setlistsPrintPrefs, setlistsSetPrintPrefs, setlistsSetShowTransitions, setlistsShowTransitions];

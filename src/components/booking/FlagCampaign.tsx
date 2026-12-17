@@ -9,7 +9,7 @@
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import { Dialog } from "@/components/ui";
+import { Dialog, NativeSelect } from "@/components/ui";
 import Link from "@/lib/artist";
 import { ROUTES } from "@/lib/routes";
 import { useCampaigns } from "@/components/booking/useCampaigns";
@@ -115,12 +115,12 @@ export function FlagCampaignSelect({ quiet = false }: { quiet?: boolean } = {}) 
     <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
     <label className="flex items-center gap-2 text-sm" data-testid="flag-campaign">
       <span className="s font-semibold whitespace-nowrap">{quiet ? "New flags go to" : "Flags go to"}</span>
-      <select className={`select !w-auto max-w-[16rem]${quiet ? " quiet" : ""}`} value={f.chosen ?? ""} aria-label="Campaign new pitches go to" data-testid="flag-campaign-select"
+      <NativeSelect className={`select !w-auto max-w-[16rem]${quiet ? " quiet" : ""}`} value={f.chosen ?? ""} aria-label="Campaign new pitches go to" data-testid="flag-campaign-select"
         onChange={(e) => f.choose((e.target.value || undefined) as CampaignKey | undefined)}>
         <option value="">Ask on the first flag</option>
         <option value={ONGOING}>Ongoing</option>
         {f.active.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-      </select>
+      </NativeSelect>
     </label>
     {/* Back to the campaign the flags fill (Jeff, 2026-11-12). */}
     {f.chosen && <Link href={f.chosen === ONGOING ? ROUTES.bookingPitches.path : `/booking/campaigns/${f.chosen}`} className="link text-sm font-semibold" data-testid="flag-campaign-view">View campaign</Link>}

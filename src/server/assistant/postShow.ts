@@ -10,12 +10,13 @@ import { INCOME_LABEL, METHOD_LABEL } from "@/lib/money";
 import { db } from "../db";
 import { dateInZone } from "@/lib/timezone";
 import { zoneOf } from "../zone";
+import { money } from "@/lib/format";
 
 /** A confirm card made this message: its command and input, the payee's name, and for a record named by id its amount and who it is from. */
 export interface MoneyCard { command: string; input: unknown; person?: string; amount?: number; from?: string }
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-const dollars = (c: number) => `$${(c / 100).toFixed(c % 100 ? 2 : 0)}`;
+const dollars = (c: number) => money(c, { cents: "auto", group: false });
 const method = (m: unknown) => (typeof m === "string" ? ` ${(METHOD_LABEL[m] ?? m).replace(/^(Cash|Check|Card|Bank|Other)$/, (x) => x.toLowerCase())}` : "");
 export const TAP_EACH = "Tap Yes on each card, or tell me what's off.";
 export const ASK_CROWD = "How many people came?";

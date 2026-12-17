@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { ErrorBox, useCommand } from "@/components/ui";
+import { ErrorBox, TabBar, useCommand, useUndo, NativeSelect, TextInput } from "@/components/ui";
 import { Menu, type MenuItem } from "@/components/Menu";
 import { SaveStatus } from "@/components/SaveStatus";
 import { useAutosave } from "@/lib/autosave";
@@ -8,6 +8,7 @@ import { useDragReorder } from "@/lib/drag-reorder";
 import { templateKind, type ChecklistKind } from "@/lib/shows";
 import { TEMPLATE_TYPE, TEMPLATE_WHEN, type TemplateType, type TemplateWhen } from "@/schema";
 import { moved, useChecklistTemplates, type TemplateRow } from "./shared";
+import { Icon } from "@/components/ui/icons";
 
 /** The three tabs of Artist settings › Checklist templates, in order: [kind, tab label, the word in "New … template" and "Move to …"]. */
 export const TEMPLATE_KINDS: [ChecklistKind, string, string][] = [["show", "Shows", "show"], ["release", "Releases", "release"], ["social", "Social media", "social media"], ["song", "Songs", "song"]];
@@ -60,6 +61,7 @@ const handle = "flex w-6 shrink-0 cursor-grab select-none justify-center text-mu
 export function ChecklistTemplatesEditor({ artistId, kind, onKind, adding, onAdding: setAdding }: ChecklistTemplatesEditorProps) {
   const { templates: all } = useChecklistTemplates(artistId, true);
   const { call, error } = useCommand();
+  const undo = useUndo();
   const [newName, setNewName] = useState("");
   // Cards open by the user, plus the one just made. The first card of a tab starts open.
   const [open, setOpen] = useState<Record<string, boolean>>({});
@@ -72,23 +74,20 @@ export function ChecklistTemplatesEditor({ artistId, kind, onKind, adding, onAdd
     if (r) { setNewName(""); setAdding(false); if (r.id) setOpen((o) => ({ ...o, [r.id]: true })); }
   }
   async function remove(t: TemplateRow) {
-    if (confirm(`Delete the "${t.name}" template? Lists already made from it stay.`)) await call("checklistTemplates.remove", { id: t.id });
+    // Lists already made from it stay.
+    await undo.run("checklistTemplates.remove", { id: t.id }, { done: `Deleted the ${t.name} template. Lists already made from it stay`, key: `tpl:${t.id}` });
   }
   const move = (t: TemplateRow, to: ChecklistKind) => void call("checklistTemplates.update", { id: t.id, patch: { appliesTo: to } });
   const cancelAdd = () => { setAdding(false); setNewName(""); };
 
   return (
     <div className="grid gap-4" data-testid="checklist-templates">
-      <div className="tabs" role="tablist" aria-label="Template type" data-testid="template-tabs">
-        {TEMPLATE_KINDS.map(([k, label]) => (
-          <button key={k} type="button" role="tab" aria-selected={k === kind} data-testid={`template-tab-${k}`}
-            onClick={() => { cancelAdd(); onKind(k); }}>{label} ({all.filter((t) => templateKind(t) === k).length})</button>
-        ))}
-      </div>
-      <ErrorBox error={error} />
+      <TabBar<ChecklistKind> testid="template-tab" label="Template type" value={kind} onChange={(k) => { cancelAdd(); onKind(k); }}
+        options={TEMPLATE_KINDS.map(([k, label]) => [k, `${label} (${all.filter((t) => templateKind(t) === k).length})`])} />
+      <ErrorBox error={error ?? undo.error} />
       {templates.length === 0 && !adding && <p className="s" data-testid="templates-empty">No {word} templates yet.</p>}
       {templates.length > 0 && (
-        <ul className="m-0 grid list-none gap-2.5 p-0" data-testid="template-list">
+        <ul className="m-0 grid list-none gap-3 p-0" data-testid="template-list">
           {templates.map((t, i) => (
             <TemplateCard key={t.id} t={t} row={dr.row(i)} handle={dr.handle(i)}
               showFields={kind === "show"} firstPromotion={kind === "show" && t.type === "promotion" && templates.find((x) => x.type === "promotion")?.id === t.id}
@@ -102,9 +101,9 @@ export function ChecklistTemplatesEditor({ artistId, kind, onKind, adding, onAdd
         <form className="cfg-form" onSubmit={(e) => { e.preventDefault(); if (newName.trim()) void add(); }}
           onKeyDown={(e) => { if (e.key === "Escape") cancelAdd(); }}>
           <h3>New {word} template</h3>
-          <input className="input" autoFocus placeholder="Template name" aria-label="Template name" value={newName} onChange={(e) => setNewName(e.target.value)} data-testid="new-template-name" />
+          <TextInput autoFocus placeholder="Template name" aria-label="Template name" value={newName} onChange={(e) => setNewName(e.target.value)} data-testid="new-template-name" />
           <div className="cfg-actions">
-            <button type="button" className="btn text" onClick={cancelAdd}>Cancel</button>
+            <button type="button" className="btn quiet" onClick={cancelAdd}>Cancel</button>
             <button type="submit" className="btn acc" disabled={!newName.trim()} data-testid="new-template-add">Add template</button>
           </div>
         </form>
@@ -159,22 +158,22 @@ function TemplateCard({ t, row, handle: grip, open, onToggle, moves, onRemove, s
   const count = items.filter((c) => c.label.trim()).length;
 
   return (
-    <li className="card !gap-0 !px-2.5 !py-1.5" data-testid={`template-${t.id}`} onBlur={() => void as.flush()} {...row}>
+    <li className="card !gap-0 !px-3 !py-2" data-testid={`template-${t.id}`} onBlur={() => void as.flush()} {...row}>
       <div className="flex min-h-12 items-center gap-2">
         <span className={handle} {...grip} aria-hidden="true"><Grip /></span>
         <button type="button" className="icon-btn !h-8 !w-8" aria-expanded={open} aria-label={`${open ? "Collapse" : "Expand"} ${t.name}`} onClick={onToggle} data-testid={`template-toggle-${t.id}`}>
           <Chevron open={open} />
         </button>
         {renaming ? (
-          <input className="min-h-9 min-w-0 flex-1 border border-transparent border-b-line bg-transparent px-0.5 py-1 text-base font-extrabold outline-none focus:border-b-accent"
+          <TextInput bare className="min-h-9 min-w-0 flex-1 border border-transparent border-b-line bg-transparent px-0.5 py-1 text-base font-extrabold outline-none focus:border-b-accent"
             autoFocus value={name} onChange={(e) => editName(e.target.value)} aria-label="Template name" data-testid={`template-name-${t.id}`}
             onBlur={doneRenaming} onKeyDown={(e) => { if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); doneRenaming(); } }} />
         ) : (
-          <button type="button" className="min-h-9 min-w-0 cursor-text truncate rounded-lg border-0 bg-transparent px-1 text-left text-base font-extrabold text-ink hover:bg-soft"
+          <button type="button" className="min-h-9 min-w-0 cursor-text truncate rounded-control border-0 bg-transparent px-1 text-left text-base font-extrabold text-ink hover:bg-soft"
             aria-label={`Rename ${t.name}`} onClick={() => setRenaming(true)} data-testid={`template-title-${t.id}`}>{name}</button>
         )}
-        {showFields && t.when && <span className="chip" data-testid={`template-when-tag-${t.id}`}>{TEMPLATE_WHEN[t.when]}</span>}
-        {showFields && t.type && <span className="chip" data-testid={`template-type-tag-${t.id}`}>{TEMPLATE_TYPE[t.type]}</span>}
+        {showFields && t.when && <span className="chip hidden tablet:inline-flex" data-testid={`template-when-tag-${t.id}`}>{TEMPLATE_WHEN[t.when]}</span>}
+        {showFields && t.type && <span className="chip hidden tablet:inline-flex" data-testid={`template-type-tag-${t.id}`}>{TEMPLATE_TYPE[t.type]}</span>}
         <span className="flex-1" />
         <SaveStatus {...as.statusProps} />
         <span className="s shrink-0" data-testid={`template-count-${t.id}`}>{count} {count === 1 ? "item" : "items"}</span>
@@ -185,27 +184,27 @@ function TemplateCard({ t, row, handle: grip, open, onToggle, moves, onRemove, s
         ]} />
       </div>
       {open && (
-        <div className="grid gap-1.5 border-t border-line pb-2 pl-10 pt-2.5">
+        <div className="grid gap-2 border-t border-line pb-2 pl-12 pt-3">
           {showFields && (
-            <div className="mb-1.5 flex flex-wrap items-center gap-3">
+            <div className="mb-2 flex flex-wrap items-center gap-3">
               <label className="flex items-center gap-2"><span className="lbl">When</span>
-                <select className="select !w-auto" value={t.when ?? ""} onChange={(e) => setField("when", e.target.value)} data-testid={`template-when-${t.id}`}>
+                <NativeSelect className="!w-auto" value={t.when ?? ""} onChange={(e) => setField("when", e.target.value)} data-testid={`template-when-${t.id}`}>
                   <option value="">—</option>
                   {(Object.entries(TEMPLATE_WHEN) as [TemplateWhen, string][]).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-                </select></label>
+                </NativeSelect></label>
               <label className="flex items-center gap-2"><span className="lbl">Type</span>
-                <select className="select !w-auto" value={t.type ?? ""} onChange={(e) => setField("type", e.target.value)} data-testid={`template-type-${t.id}`}>
+                <NativeSelect className="!w-auto" value={t.type ?? ""} onChange={(e) => setField("type", e.target.value)} data-testid={`template-type-${t.id}`}>
                   <option value="">—</option>
                   {(Object.entries(TEMPLATE_TYPE) as [TemplateType, string][]).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-                </select></label>
+                </NativeSelect></label>
               <ErrorBox error={fields.error} />
             </div>
           )}
           {items.map((c, i) => (
             <div key={c.key} className="flex items-center gap-2" {...dr.row(i)}>
               <span className={handle} {...dr.handle(i)} aria-hidden="true"><Grip /></span>
-              <input className="input min-w-0 flex-1" value={c.label} onChange={(e) => setLabel(i, e.target.value)} aria-label="Item" data-testid={`template-item-${t.id}-${i}`} />
-              <button type="button" className="icon-btn" onClick={() => editItems(items.filter((_, j) => j !== i))} aria-label={`Remove ${c.label || "item"}`} data-testid={`template-item-remove-${t.id}-${i}`}>×</button>
+              <TextInput className="min-w-0 flex-1" value={c.label} onChange={(e) => setLabel(i, e.target.value)} aria-label="Item" data-testid={`template-item-${t.id}-${i}`} />
+              <button type="button" className="icon-btn" onClick={() => editItems(items.filter((_, j) => j !== i))} aria-label={`Remove ${c.label || "item"}`} data-testid={`template-item-remove-${t.id}-${i}`}><Icon name="close" size={16} /></button>
             </div>
           ))}
           {firstPromotion && (
@@ -214,8 +213,8 @@ function TemplateCard({ t, row, handle: grip, open, onToggle, moves, onRemove, s
               <span className="s">+ Add to Bandsintown — added automatically on confirmed venue shows</span>
             </div>
           )}
-          <div className="mt-1.5 flex items-center gap-2">
-            <input ref={addRef} className="input min-w-0 flex-1" placeholder="Add an item" aria-label={`Add an item to ${t.name}`} value={fresh}
+          <div className="mt-2 flex items-center gap-2">
+            <TextInput ref={addRef} className="min-w-0 flex-1" placeholder="Add an item" aria-label={`Add an item to ${t.name}`} value={fresh}
               onChange={(e) => setFresh(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addItem(); } }} data-testid={`template-add-item-${t.id}`} />
             <button type="button" className="btn ghost" disabled={!fresh.trim()} onClick={addItem} data-testid={`template-add-item-btn-${t.id}`}>Add</button>
           </div>

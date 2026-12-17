@@ -5,6 +5,7 @@ import { DialogClose } from "@/components/booking/AddContactDialog";
 import { CAMPAIGN_COLUMNS, campaignColumns, columnLabel, moveColumn } from "@/lib/campaignTable";
 import type { Campaign } from "@/schema";
 import type { CampaignColumn } from "@/schema/campaigns";
+import { Icon } from "@/components/ui/icons";
 
 /**
  * ⋮ → Columns on a campaign page (Jeff, 2026-11-28): which columns follow Name, and in what order. Each tick or arrow saves
@@ -33,14 +34,14 @@ export function CampaignColumnsDialog({ open, onClose, campaign }: { open: boole
         {[...cols, ...rest].map((k) => {
           const on = cols.includes(k), i = cols.indexOf(k);
           return (
-            <div key={k} className="flex min-h-10 items-center gap-2 rounded-lg px-2 hover:bg-page">
-              <label className="flex flex-1 items-center gap-2.5 font-semibold">
+            <div key={k} className="flex min-h-10 items-center gap-2 rounded-control px-2 hover:bg-page">
+              <label className="flex flex-1 items-center gap-3 font-semibold">
                 <input type="checkbox" className="h-[18px] w-[18px]" checked={on} disabled={busy} data-testid={`column-${k}`}
                   onChange={() => void save(on ? cols.filter((c) => c !== k) : [...cols, k])} />{columnLabel(k)}
               </label>
               {on && <>
-                <button type="button" className={arrow} disabled={busy || i === 0} aria-label={`Move ${columnLabel(k)} left`} data-testid={`column-up-${k}`} onClick={() => void save(moveColumn(cols, k, -1))}>↑</button>
-                <button type="button" className={arrow} disabled={busy || i === cols.length - 1} aria-label={`Move ${columnLabel(k)} right`} data-testid={`column-down-${k}`} onClick={() => void save(moveColumn(cols, k, 1))}>↓</button>
+                <button type="button" className={arrow} disabled={busy || i === 0} aria-label={`Move ${columnLabel(k)} left`} data-testid={`column-up-${k}`} onClick={() => void save(moveColumn(cols, k, -1))}><Icon name="arrowUp" size={16} /></button>
+                <button type="button" className={arrow} disabled={busy || i === cols.length - 1} aria-label={`Move ${columnLabel(k)} right`} data-testid={`column-down-${k}`} onClick={() => void save(moveColumn(cols, k, 1))}><Icon name="arrowDown" size={16} /></button>
               </>}
             </div>
           );

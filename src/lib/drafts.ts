@@ -8,6 +8,7 @@ import { DraftChannel, openDraft, pushPending } from "./draftSync";
 import { DRAFT_TTL_MS, isEditPath } from "@/schema/drafts";
 import type { SaveState } from "./autosave";
 import { useBusyWhile } from "./busy";
+import { toast, UNDO_MS } from "@/components/Toasts";
 
 /** Keep a channel's flush hooks wired for as long as the component is mounted. */
 export function useChannelLifecycle(ch: DraftChannel | null) {
@@ -75,11 +76,30 @@ export function useDraft<T extends object>(path: string, initial: T, meta: { tit
     setStatus("idle");
   }, [ch]);
 
+  /**
+   * Cancel on a create form: the draft goes (device and server), and when something had been typed a "Draft discarded" toast offers
+   * Undo, which writes it back. Closing a form any other way (Escape, the backdrop) keeps the draft instead.
+   */
+  const discard = useCallback(async () => {
+    const snapshot = cur.current;
+    const typed = JSON.stringify(snapshot) !== JSON.stringify(initialRef.current);
+    const m = metaRef.current;
+    const route = m.route ? toHrefRef.current(m.route) : window.location.pathname + window.location.search;
+    await clear({ reset: true });
+    if (typed) {
+      toast({ key: `discard:${path}`, text: "Draft discarded", ms: UNDO_MS, onUndo: () => {
+        const c = new DraftChannel(uid, path);
+        c.set({ values: snapshot as Record<string, unknown>, title: m.title?.(snapshot) ?? "", route });
+        void c.flush();
+      } });
+    }
+  }, [clear, path, uid]);
+
   /** Await any unsaved change reaching the server. Call right before the create command so a late save can't resurrect the draft. */
   const settle = useCallback(() => ch.flush(), [ch]);
 
   /** `draftId` is the path: pass it as the `clearDraft` meta of the create command. */
-  return { value, setValue, ready, restoredAt, status, clear, settle, draftId: path };
+  return { value, setValue, ready, restoredAt, status, clear, discard, settle, draftId: path };
 }
 
 export interface DraftRow { id: string; path: string; title: string; route: string; updatedAt: number; /** Unsaved edits to an existing record (not a new one). */ edit: boolean }

@@ -1,11 +1,12 @@
 "use client";
-import { Crumbs, placeTrail, usePitchCampaignCrumb } from "@/components/booking/BookingNav";
+import { parentsOf, placeTrail, usePitchCampaignCrumb } from "@/components/booking/BookingNav";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link, { useArtist, useArtistRouter as useRouter, useZone } from "@/lib/artist";
 import { AdminOnly } from "@/components/Guard";
-import { ErrorBox, PageTitle, PickChip, useCommand } from "@/components/ui";
-import { BackLink, Tabs, hrefFor, useBooking } from "@/components/booking/common";
+import { ButtonLink, EmptyState, ErrorBox, PageHeader, PickChip, useCommand, useTabParam, TextInput } from "@/components/ui";
+import { hrefFor, useBooking } from "@/components/booking/common";
+import { TabBar as Tabs } from "@/components/ui";
 import { useProfile } from "@/lib/auth";
 import { nameFromAddress } from "@/lib/email-signature";
 import { roleFirst, fmtPhone } from "@/lib/venues";
@@ -13,6 +14,7 @@ import { e164 } from "@/schema/normalize";
 import { gmailDraftLink } from "@/lib/email-compose";
 import { useCollection, useDoc, type Row } from "@/lib/firestore-hooks";
 import type { ActDoc, ActNote, Contact } from "@/schema";
+import { date } from "@/lib/format";
 
 type Kind = "venue" | "promoter" | "festival" | "edition" | "act";
 const KINDS: readonly string[] = ["venue", "promoter", "festival", "edition", "act"];
@@ -23,8 +25,8 @@ interface ThreadHit {
 interface PersonHit { email: string; name: string; title?: string; phone?: string; lastDate: string; count: number; contactId?: string }
 type Place = { kind: Kind; id: string; name: string; word: string; attach: "venues" | "promoters" | "festivals" | "acts"; placeId: string; href: string };
 
-const short = (iso: string, zone: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: zone });
-const when = (iso: string, zone: string) => new Date(iso).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: zone });
+const short = (iso: string, zone: string) => date(iso, { zone });
+const when = (iso: string, zone: string) => date(iso, { weekday: "short", time: true, zone });
 const domainOf = (a: string) => a.split("@")[1] ?? "";
 
 export default function Page() {
@@ -78,17 +80,17 @@ function SearchGmail() {
 
   // An act's contacts must be in before the search starts: the first search runs once, with the contacts it was given.
   if (b.loading || (actId && (actLoading || !actNotes.rows))) return null;
-  if (!found) return <div className="card" data-testid="search-no-place"><p className="s">Pick a venue, festival, promoter or act to search for first. <Link href="/booking" className="underline">Back to Booking</Link></p></div>;
+  if (!found) return <EmptyState testid="search-no-place" title="Search for whom?" body="Open a venue, festival, promoter or act and search from there." action={<ButtonLink href="/booking">Back to Booking</ButtonLink>} />;
   return <Search place={found.place} pitch={pitch} contacts={contacts} sharedDomain={sharedDomain} account={mailbox} />;
 }
 
 function Search({ place, pitch, contacts, sharedDomain, account }: { place: Place; pitch?: string; contacts: Row<Contact>[]; sharedDomain: string; account: string }) {
-  const [tab, setTab] = useState<"threads" | "people">("threads");
+  const [tab, setTab] = useTabParam(["threads", "people"] as const);
   const campaign = usePitchCampaignCrumb(pitch);
   const back = pitch ? `/booking/pitches/${pitch}` : place.href;
   return (
     <div className="show-page" data-testid="gmail-search-page">
-      <PageTitle back={<Crumbs items={[...placeTrail(place.kind, place.id, place.name, pitch, campaign), { label: "Search Gmail" }]} back={<BackLink href={back} label={pitch ? "Pitch" : place.name} />} />} title="Search Gmail" sub={`Looks in ${account}. Nothing is copied until you link it.`} />
+      <PageHeader title="Search Gmail" parents={parentsOf(placeTrail(place.kind, place.id, place.name, pitch, campaign))} meta={`Looks in ${account}. Nothing is copied until you link it.`} />
       <section className="card">
         <Tabs<"threads" | "people"> value={tab} onChange={setTab} testid="gmail-tabs" options={[["threads", "Threads"], ["people", "People"]]} />
         {/* Both stay mounted so a search survives a switch of tab. */}
@@ -134,14 +136,14 @@ function ThreadsTab({ place, pitch, contacts, sharedDomain, account }: { place: 
 
   return (
     <div className="grid gap-3 pt-3" data-testid="gmail-threads">
-      <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(e) => { e.preventDefault(); void search(); }}>
-        <input className="input sm:flex-1" aria-label="Search Gmail" value={text} onChange={(e) => setText(e.target.value)} data-testid="gmail-q" />
+      <form className="flex flex-col gap-2 tablet:flex-row" onSubmit={(e) => { e.preventDefault(); void search(); }}>
+        <TextInput className="tablet:flex-1" aria-label="Search Gmail" value={text} onChange={(e) => setText(e.target.value)} data-testid="gmail-q" />
         <button type="submit" className="btn acc" disabled={busy} data-testid="gmail-search">Search</button>
       </form>
       {contacts.length > 0 && (
-        <div className="grid gap-1.5">
+        <div className="grid gap-2">
           <span className="lbl">Also from or to</span>
-          <div className="flex flex-wrap gap-1.5" data-testid="gmail-from-chips">
+          <div className="flex flex-wrap gap-2" data-testid="gmail-from-chips">
             {contacts.map((c) => (
               <PickChip key={c.id} on={pressed.includes(c.id)} testid={`gmail-from-${c.id}`}
                 onToggle={() => setPressed((p) => (p.includes(c.id) ? p.filter((x) => x !== c.id) : [...p, c.id]))}>{c.name}</PickChip>
@@ -161,7 +163,7 @@ function ThreadsTab({ place, pitch, contacts, sharedDomain, account }: { place: 
             const unsentOnly = !!u && h.messageCount === 0;
             const isKept = !!u && (h.tracked || kept.includes(h.threadId));
             return (
-              <div key={h.threadId} className="flex flex-wrap items-start gap-3 rounded-xl border p-3" style={{ borderColor: "var(--line)" }} data-testid={`gmail-thread-${h.threadId}`}>
+              <div key={h.threadId} className="flex flex-wrap items-start gap-3 rounded-card border p-3" style={{ borderColor: "var(--border)" }} data-testid={`gmail-thread-${h.threadId}`}>
                 <span className="avatar" aria-hidden>{(who[0] ?? h.subject).charAt(0).toUpperCase()}</span>
                 <span className="grid min-w-0 flex-1 gap-0.5">
                   <span className="flex flex-wrap items-center gap-2">
@@ -174,7 +176,7 @@ function ThreadsTab({ place, pitch, contacts, sharedDomain, account }: { place: 
                   <span className="line-clamp-2 text-sm">{h.snippet}</span>
                 </span>
                 <span className="s shrink-0">{short(u?.state === "scheduled" && unsentOnly ? u.date : h.lastDate, zone)}</span>
-                <span className="flex w-full flex-wrap justify-end gap-2 sm:w-auto">
+                <span className="flex w-full flex-wrap justify-end gap-2 tablet:w-auto">
                   {u && <a href={gmailDraftLink({ account, messageId: u.messageId, scheduled: u.state === "scheduled" })} target="_blank" rel="noreferrer" className="btn sm" data-testid={`gmail-open-gmail-${h.threadId}`}>Open in Gmail</a>}
                   {unsentOnly
                     ? pitch && !isKept && <button type="button" className="btn sm acc" disabled={busy} onClick={() => void link(h)} data-testid={`gmail-link-${h.threadId}`}>Link to pitch</button>
@@ -226,8 +228,8 @@ function PeopleTab({ place, sharedDomain, active }: { place: Place; sharedDomain
 
   return (
     <div className="grid gap-3 pt-3" data-testid="gmail-people-tab">
-      <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(e) => { e.preventDefault(); void search(); }}>
-        <input className="input sm:flex-1" aria-label="Find a person in Gmail" placeholder="A name, an address or a domain" value={q} onChange={(e) => setQ(e.target.value)} data-testid="gmail-people-q" />
+      <form className="flex flex-col gap-2 tablet:flex-row" onSubmit={(e) => { e.preventDefault(); void search(); }}>
+        <TextInput className="tablet:flex-1" aria-label="Find a person in Gmail" placeholder="A name, an address or a domain" value={q} onChange={(e) => setQ(e.target.value)} data-testid="gmail-people-q" />
         <button type="submit" className="btn acc" disabled={busy || !q.trim()} data-testid="gmail-people-search">Search</button>
       </form>
       <ErrorBox error={error} />
@@ -239,7 +241,7 @@ function PeopleTab({ place, sharedDomain, active }: { place: Place; sharedDomain
             const newId = added[p.email];
             const needsPhone = !!contact && !!p.phone && !contact.phones.includes(e164(p.phone)) && !phoned.includes(p.email);
             return (
-              <div key={p.email} className="flex flex-wrap items-start gap-3 rounded-xl border p-3" style={{ borderColor: "var(--line)" }} data-testid={`gmail-person-${p.email}`}>
+              <div key={p.email} className="flex flex-wrap items-start gap-3 rounded-card border p-3" style={{ borderColor: "var(--border)" }} data-testid={`gmail-person-${p.email}`}>
                 <span className="avatar" aria-hidden>{(p.name || p.email).charAt(0).toUpperCase()}</span>
                 <span className="grid min-w-0 flex-1 gap-0.5">
                   <b className="truncate">{p.name || p.email}</b>
@@ -247,7 +249,7 @@ function PeopleTab({ place, sharedDomain, active }: { place: Place; sharedDomain
                   <span className="s"><span className="lbl">From signature</span> {p.title || p.phone ? [p.title, p.phone && fmtPhone(p.phone)].filter(Boolean).join(" · ") : "No signature"}</span>
                   <span className="s"><span className="lbl">Last email</span> {short(p.lastDate, zone)} · {p.count} message{p.count === 1 ? "" : "s"} with you</span>
                 </span>
-                <span className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
+                <span className="flex w-full flex-wrap items-center justify-end gap-2 tablet:w-auto">
                   {p.contactId || newId
                     ? <>
                         <span className="chip g" data-testid={`gmail-known-${p.email}`}>{newId ? (place.attach === "venues" ? "Added · Booking" : "Added") : "Already a contact"}</span>

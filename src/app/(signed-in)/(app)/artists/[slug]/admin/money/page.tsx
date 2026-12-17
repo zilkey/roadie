@@ -1,12 +1,13 @@
 "use client";
 import { AdminOnly } from "@/components/Guard";
-import { ErrorBox, PageTitle, PickChip, Select, useCommand } from "@/components/ui";
+import { ErrorBox, PageHeader, PickChip, Select, useCommand, NativeSelect, TextInput } from "@/components/ui";
 import { useArtist } from "@/lib/artist";
 import { useCollection } from "@/lib/firestore-hooks";
 import { useEffect, useState } from "react";
 import { INCOME_LABEL, METHOD_LABEL, defaultProject, paysBackByDefault } from "@/lib/money";
 import { roleIn, type Project, type User } from "@/schema";
 import type { QuickEntryRow } from "@/schema/artists";
+import { Icon } from "@/components/ui/icons";
 
 export default function MoneySettingsPage() { return <AdminOnly><MoneySettings /></AdminOnly>; }
 
@@ -36,8 +37,8 @@ function MoneySettings() {
   }
 
   return (
-    <div className="grid gap-5">
-      <PageTitle title="Money" sub="Pick where each person's own expenses go when they aren't added from a show, rehearsal or tour, which projects they can file expenses to (everyone starts with all open projects), and whether the band pays them back by default." />
+    <div className="grid gap-6">
+      <PageHeader title="Money" meta="Pick where each person's own expenses go when they aren't added from a show, rehearsal or tour, which projects they can file expenses to (everyone starts with all open projects), and whether the band pays them back by default." />
       {users.rows !== null && projects.rows !== null && doc && (
         <div className="card" data-testid="expense-projects">
           <span className="lbl">Default project and projects they can file to</span>
@@ -51,10 +52,10 @@ function MoneySettings() {
                 <span>{u.name}</span>
                 <Select className="!w-auto" label={`Default project for ${u.name}`} testid={`expense-project-for-${u.id}`} value={cur} disabled={busy}
                   placeholder={def ? `${def.name} (the default)` : "The default project"} options={options} onChange={(v) => void set(u.id, v)} />
-                <label className="flex items-center gap-1.5 s">
+                <label className="flex items-center gap-2 s">
                   <input type="checkbox" checked={paysBack(u.id)} disabled={busy} onChange={(e) => void call("artists.setMemberProjects", { userId: u.id, payBack: e.target.checked })} data-testid={`expense-payback-for-${u.id}`} /> Paid back by default
                 </label>
-                <div className="flex flex-wrap gap-1.5 basis-full" role="group" aria-label={`Projects ${u.name} can file to`} data-testid={`visible-projects-${u.id}`}>
+                <div className="flex flex-wrap gap-2 basis-full" role="group" aria-label={`Projects ${u.name} can file to`} data-testid={`visible-projects-${u.id}`}>
                   <PickChip on={!list} onToggle={() => { if (list) void setVisible(u.id, []); }} testid={`visible-project-${u.id}-all`}>All projects</PickChip>
                   {fileable.map((p) => {
                     const locked = !!list && (p.id === cur || (!cur && !!p.isDefault));
@@ -117,24 +118,24 @@ function QuickEntrySettings({ rows: saved, receivedBy }: { rows: QuickEntryRow[]
       <span className="lbl">Show quick entry</span>
       <p className="s mb-2">The lines you fill in after every show. They show on each show&apos;s Money tab, in this order. Changes save as you go.</p>
       <label className="flex items-center gap-2 s mb-2">Who gets it
-        <select className="select !w-auto" value={who ?? receivedBy ?? ""} disabled={busy} data-testid="qe-who-default"
+        <NativeSelect className="!w-auto" value={who ?? receivedBy ?? ""} disabled={busy} data-testid="qe-who-default"
           onChange={(e) => { const v = e.target.value; setWho(v); void call("artists.setShowQuickEntry", { rows, receivedBy: v || null }); }}>
           <option value="">Whoever adds it</option>
           {admins.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-        </select>
+        </NativeSelect>
       </label>
       {rows.map((r, i) => (
         <div key={r.id} className="money-row items-center flex-wrap gap-2" data-testid={`qe-row-${r.id}`}>
-          <button type="button" className="btn ghost sm" aria-label="Move up" disabled={busy || i === 0} onClick={() => void move(i, -1)} data-testid={`qe-up-${r.id}`}>↑</button>
-          <button type="button" className="btn ghost sm" aria-label="Move down" disabled={busy || i === rows.length - 1} onClick={() => void move(i, 1)} data-testid={`qe-down-${r.id}`}>↓</button>
+          <button type="button" className="btn ghost sm" aria-label="Move up" disabled={busy || i === 0} onClick={() => void move(i, -1)} data-testid={`qe-up-${r.id}`}><Icon name="arrowUp" size={16} /></button>
+          <button type="button" className="btn ghost sm" aria-label="Move down" disabled={busy || i === rows.length - 1} onClick={() => void move(i, 1)} data-testid={`qe-down-${r.id}`}><Icon name="arrowDown" size={16} /></button>
           <Select className="!w-auto" label="Category" testid={`qe-cat-${r.id}`} value={r.category} options={CATEGORIES} disabled={busy} onChange={(v) => void patch(r.id, { category: v })} />
           <Select className="!w-auto" label="Method" testid={`qe-method-${r.id}`} value={r.method} options={METHODS} disabled={busy} onChange={(v) => void patch(r.id, { method: v })} />
-          <input className="input !w-auto" aria-label="From" placeholder={r.category === "guarantee" || r.category === "door" ? "The venue" : INCOME_LABEL[r.category] ?? ""}
+          <TextInput className="!w-auto" aria-label="From" placeholder={r.category === "guarantee" || r.category === "door" ? "The venue" : INCOME_LABEL[r.category] ?? ""}
             value={from[r.id] ?? r.from ?? ""} onChange={(e) => setFrom((f) => ({ ...f, [r.id]: e.target.value }))} onBlur={() => void saveFrom(r)} data-testid={`qe-from-${r.id}`} />
-          <label className="flex items-center gap-1.5 s">
+          <label className="flex items-center gap-2 s">
             <input type="checkbox" checked={!!r.askWhatFor} disabled={busy} onChange={(e) => void patch(r.id, { askWhatFor: e.target.checked })} data-testid={`qe-ask-${r.id}`} /> What for
           </label>
-          <button type="button" className="btn ghost sm" aria-label="Remove row" disabled={busy} onClick={() => void save(rows.filter((x) => x.id !== r.id))} data-testid={`qe-remove-${r.id}`}>✕</button>
+          <button type="button" className="btn ghost sm" aria-label="Remove row" disabled={busy} onClick={() => void save(rows.filter((x) => x.id !== r.id))} data-testid={`qe-remove-${r.id}`}><Icon name="close" size={16} /></button>
         </div>
       ))}
       <div className="mt-2">

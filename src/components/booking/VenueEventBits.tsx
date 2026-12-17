@@ -5,7 +5,7 @@
  */
 import { Fragment, useState } from "react";
 import Link, { useArtist } from "@/lib/artist";
-import { Dialog, useCommand } from "@/components/ui";
+import { Dialog, useCommand, NativeSelect } from "@/components/ui";
 import { billParts, fmtEventDay, TOUR_WINDOW_DAYS, type ShowActLinks } from "@/lib/venueEvents";
 import { InlineValue } from "@/components/InlineValue";
 import { isActive } from "@/lib/booking";
@@ -70,9 +70,9 @@ export const OpenerNote = () => (
 export function EventPoster({ src, alt, size = 64, testid = "venue-event" }: { src?: string; alt: string; size?: number; testid?: string }) {
   const [failed, setFailed] = useState(false);
   const box = { width: size, height: size };
-  if (!src || failed) return <div className="shrink-0 rounded-lg bg-[var(--soft)]" style={box} aria-hidden data-testid={`${testid}-noimage`} />;
+  if (!src || failed) return <div className="shrink-0 rounded-control bg-[var(--divider)]" style={box} aria-hidden data-testid={`${testid}-noimage`} />;
   // eslint-disable-next-line @next/next/no-img-element
-  return <img src={src} alt={alt} loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} className="shrink-0 rounded-lg object-cover" style={box} data-testid={`${testid}-image`} />;
+  return <img src={src} alt={alt} loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} className="shrink-0 rounded-control object-cover" style={box} data-testid={`${testid}-image`} />;
 }
 
 /** An act's name, linked to its act page (#77) for admins when it is a linked act. */
@@ -103,7 +103,7 @@ export function ActLinksLine({ groups, eventId }: { groups: ShowActLinks[]; even
     <span className="sub" data-testid={`calendar-show-links-${eventId}`}>
       {/* Icons, not words (Jeff, 2026-11-12): the Acts table's LinkIcons. */}
       {groups.map((g) => (
-        <span key={g.actId} className="mr-3 inline-flex items-center gap-1.5" data-testid={`calendar-act-links-${g.actId}`}>
+        <span key={g.actId} className="mr-3 inline-flex items-center gap-2" data-testid={`calendar-act-links-${g.actId}`}>
           {groups.length > 1 && <>{g.name}:</>}
           <LinkIcons links={Object.fromEntries(g.links.map((l) => [l.key, l.url]))} name={g.name} testid={`calendar-act-link-${g.actId}`} />
         </span>
@@ -138,12 +138,12 @@ export function ShowResponsePick({ e, take }: { e: Ev; take?: VenueEventNote }) 
   const value = take?.response ?? "";
   return (
     <div className="mt-1" data-testid={`calendar-show-response-${e.id}`}>
-      <select className="select sm !w-auto" value={value} disabled={busy} aria-label="Their response" title="What they said when we asked to open this show"
+      <NativeSelect className="sm !w-auto" value={value} disabled={busy} aria-label="Their response" title="What they said when we asked to open this show"
         data-testid={`show-response-${e.id}`} data-response={value}
         onChange={(x) => void call("venueEvents.setTake", { eventId: e.id, response: (x.target.value as ShowResponse) || null })}>
         <option value="">No response yet</option>
         {SHOW_RESPONSES.map((r) => <option key={r} value={r}>{SHOW_RESPONSE_LABEL[r]}</option>)}
-      </select>
+      </NativeSelect>
       {error && <span className="sub text-red-700">{error}</span>}
     </div>
   );

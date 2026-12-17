@@ -1,7 +1,8 @@
 "use client";
 import { useState } from "react";
 import Link, { useArtist } from "@/lib/artist";
-import { Dialog } from "@/components/ui";
+import { Dialog, IconButton, MoreIcon, NativeSelect, TextArea, TextInput } from "@/components/ui";
+import { Menu } from "@/components/Menu";
 import { SongSearch } from "./SongSearch";
 import { Metronome } from "./Metronome";
 import { fmtLen, move, parseLen } from "@/lib/music";
@@ -14,6 +15,7 @@ import type { SongRow } from "./common";
 import { useTransitionsPref } from "./useTransitionsPref";
 import { fmtChange, transitionAt } from "@/lib/transitions";
 import { runCommand } from "@/lib/commands";
+import { Icon } from "@/components/ui/icons";
 
 export type SetlistItemT = z.infer<typeof SetlistItem>;
 
@@ -31,10 +33,10 @@ function BreakField({ value, display, parse, commit, label, testid, className }:
   const [draft, setDraft] = useState<string | null>(null);
   const done = () => { if (draft == null) return; const v = parse(draft); if (v !== undefined && v !== value) commit(v); setDraft(null); };
   if (draft == null) {
-    return <button type="button" className={`rounded px-1 text-left hover:bg-divider ${className ?? ""}`} aria-label={`Edit ${label}`} data-testid={testid} onClick={() => setDraft(value)}>{display}</button>;
+    return <button type="button" className={`rounded-control px-1 text-left hover:bg-divider ${className ?? ""}`} aria-label={`Edit ${label}`} data-testid={testid} onClick={() => setDraft(value)}>{display}</button>;
   }
   return (
-    <input autoFocus className={`input !h-8 ${className ?? ""}`} value={draft} aria-label={label} data-testid={`${testid}-input`} draggable
+    <TextInput autoFocus className={`input !h-8 ${className ?? ""}`} value={draft} aria-label={label} data-testid={`${testid}-input`} draggable
       onDragStart={(e) => { e.preventDefault(); e.stopPropagation(); }}
       onChange={(e) => setDraft(e.target.value)} onBlur={done}
       onKeyDown={(e) => { if (e.key === "Enter") done(); else if (e.key === "Escape") setDraft(null); }} />
@@ -48,7 +50,7 @@ function BreakField({ value, display, parse, commit, label, testid, className }:
 function TransitionNote({ value, commit, label }: { value: string; commit(v: string): void; label: string }) {
   const [draft, setDraft] = useState<string | null>(null);
   return (
-    <textarea className="input sl-trans-note" rows={1} placeholder="What the band does…" aria-label={label} data-testid="transition-note-input"
+    <TextArea className="sl-trans-note" rows={1} placeholder="What the band does…" aria-label={label} data-testid="transition-note-input"
       value={draft ?? value} draggable onDragStart={(e) => { e.preventDefault(); e.stopPropagation(); }}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={() => { if (draft != null && draft.trim() !== value.trim()) commit(draft.trim()); setDraft(null); }}
@@ -104,9 +106,9 @@ function PartsEditor({ song, plays, musicians, onChange }: { song?: SongRow; pla
           set(m.id, next.length ? next : null);
         };
         return (
-          <li key={m.id} className="grid gap-1.5" data-testid="parts-row" data-musician={m.name}>
+          <li key={m.id} className="grid gap-2" data-testid="parts-row" data-musician={m.name}>
             <b className="text-sm">{m.name}</b>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-2">
               <button type="button" className="pick" aria-pressed={!own} data-testid="parts-song" onClick={() => set(m.id, null)}>
                 Song's{def ? ` (${fmtInstruments(def)})` : " (not set)"}
               </button>
@@ -124,9 +126,9 @@ function PartsEditor({ song, plays, musicians, onChange }: { song?: SongRow; pla
 
 /** "0:45"; a transition's own estimate, else the default shown muted. */
 function TransitionTime({ value, fallback, admin, commit, label }: { value?: number; fallback: number; admin: boolean; commit(v: number | undefined): void; label: string }) {
-  const shown = <span className={`font-mono text-sm${value == null ? " text-muted" : ""}`} data-testid="transition-sec">{fmtLen(value ?? fallback)}</span>;
+  const shown = <span className={`tabular-nums text-sm${value == null ? " text-muted" : ""}`} data-testid="transition-sec">{fmtLen(value ?? fallback)}</span>;
   if (!admin) return shown;
-  return <BreakField value={value == null ? "" : fmtLen(value)} display={shown} label={label} testid="transition-time" className="font-mono text-sm !w-20"
+  return <BreakField value={value == null ? "" : fmtLen(value)} display={shown} label={label} testid="transition-time" className="tabular-nums text-sm !w-20"
     parse={(t) => (t.trim() === "" ? "" : parseLen(t))} commit={(v) => commit(v === "" ? undefined : Number(v))} />;
 }
 
@@ -223,17 +225,17 @@ export function SetlistItemsEditor({ items, onChange, songs, admin, empty = "Not
           Show transitions
         </label>
       )}
-      <ol className="grid gap-1.5" data-testid="setlist-items">
+      <ol className="grid gap-2" data-testid="setlist-items">
         {items.length === 0 && <li className="s">{empty}</li>}
         {items.map((it, i) => (
-          <li key={`${i}-${it.songId ?? it.title}`} className="grid gap-1.5" data-testid={`item-${i}`}
+          <li key={`${i}-${it.songId ?? it.title}`} className="grid gap-2" data-testid={`item-${i}`}
             data-kind={it.type} data-nolen={it.type === "song" && !it.lengthSec ? "1" : undefined}
             {...(admin ? { ...dr.row(i), ...dr.handle(i) } : {})}>
             {showTr.on && (() => {
               const tr = transitionAt(items, i, songs, trFields, { musicians, lineup });
               if (!tr) return null;
               return (
-                <div className="sl-trans mx-6 grid gap-1 rounded-md px-2.5 py-1.5 text-sm" data-testid="item-transition">
+                <div className="sl-trans mx-6 grid gap-1 rounded-control px-3 py-2 text-sm" data-testid="item-transition">
                   {!tr.afterBreak && (
                     <div className="flex items-center justify-between gap-2">
                       <span className="sl-trans-tag">Transition</span>
@@ -253,7 +255,7 @@ export function SetlistItemsEditor({ items, onChange, songs, admin, empty = "Not
                 </div>
               );
             })()}
-            <div className={`sl-row grid gap-1.5 rounded-lg border p-2${it.type === "break" ? " break" : !it.lengthSec ? " nolen" : ""}`}>
+            <div className={`sl-row grid gap-2 rounded-control border p-2${it.type === "break" ? " break" : !it.lengthSec ? " nolen" : ""}`}>
             <div className="flex items-center gap-2">
             {admin && <span className="cursor-grab select-none text-muted" aria-hidden data-testid="item-grip">⋮⋮</span>}
             <span className="min-w-0 flex-1 truncate">
@@ -263,30 +265,35 @@ export function SetlistItemsEditor({ items, onChange, songs, admin, empty = "Not
               {it.key && <span className="s"> · {it.key}</span>}
               {overrideText(it) && <span className="block truncate text-xs text-muted" data-testid="item-plays">{overrideText(it)} <i>· overridden</i></span>}
             </span>
-            {bpm && songBpm(it) != null && <span className="s font-mono" data-testid="item-bpm">{songBpm(it)} bpm</span>}
+            {bpm && songBpm(it) != null && <span className="s tabular-nums" data-testid="item-bpm">{songBpm(it)} bpm</span>}
             {it.type === "song" && it.songId && <Metronome id={it.songId} bpm={songBpm(it)} title={songTitle(it)} />}
             {it.type === "break" && admin
-              ? <BreakField value={fmtLen(it.lengthSec ?? 0)} display={fmtLen(it.lengthSec ?? 0)} label="Break length" testid="item-len" className="font-mono text-sm !w-20" parse={parseLen} commit={(v) => setBreak(i, { lengthSec: Number(v) })} />
-              : <span className="font-mono text-sm" data-testid="item-len">{fmtLen(it.lengthSec ?? 0)}</span>}
+              ? <BreakField value={fmtLen(it.lengthSec ?? 0)} display={fmtLen(it.lengthSec ?? 0)} label="Break length" testid="item-len" className="tabular-nums text-sm !w-20" parse={parseLen} commit={(v) => setBreak(i, { lengthSec: Number(v) })} />
+              : <span className="tabular-nums text-sm" data-testid="item-len">{fmtLen(it.lengthSec ?? 0)}</span>}
             {admin && (
-              <span className="flex gap-1">
-                {it.type === "song" && it.songId && onShow.length > 0 && <button className="btn ghost sm" onClick={() => setPartsFor(i)} aria-label={`Who plays ${songTitle(it)}`} data-testid="item-parts">Parts</button>}
-                {it.type === "song" && <button className="btn ghost sm" onClick={() => setAltFor(i)} aria-label={`Add an alternate for ${songTitle(it)}`} data-testid="item-alt">Alt</button>}
-                <button className="btn danger sm" onClick={() => onChange(items.filter((_, j) => j !== i))} aria-label={`Remove ${songTitle(it)}`} data-testid="item-remove">✕</button>
+              <span className="flex items-center gap-1">
+                {it.type === "song" && (
+                  <Menu label={`More for ${songTitle(it)}`} testid="item" triggerClass="icon-btn" trigger={<MoreIcon />}
+                    items={[
+                      ...(it.songId && onShow.length > 0 ? [{ key: "parts", label: "Who plays…", testid: "item-parts", onSelect: () => setPartsFor(i) }] : []),
+                      { key: "alt", label: "Add an alternate…", testid: "item-alt", onSelect: () => setAltFor(i) },
+                    ]} />
+                )}
+                <IconButton label={`Remove ${songTitle(it)}`} testid="item-remove" onClick={() => onChange(items.filter((_, j) => j !== i))}><Icon name="close" size={16} /></IconButton>
               </span>
             )}
             </div>
             {it.alts?.length ? (
               <ul className="grid gap-1" data-testid="item-alts">
                 {it.alts.map((a, k) => (
-                  <li key={a.songId} className="sl-alt ml-6 flex items-center gap-2 rounded-md border px-2 py-1 text-sm" data-testid="alt">
+                  <li key={a.songId} className="sl-alt ml-6 flex items-center gap-2 rounded-control border px-2 py-1 text-sm" data-testid="alt">
                     <span className="sl-alt-tag">Alt</span>
                     <span className="min-w-0 flex-1 truncate">
                       <Link href={`/songs/${a.songId}`} className="font-semibold" data-testid="alt-title">{altTitle(a)}</Link>
                       {a.key && <span className="s"> · {a.key}</span>}
                     </span>
                     <Metronome id={a.songId} bpm={songs.find((s) => s.id === a.songId)?.bpm} title={altTitle(a)} />
-                    {admin && <button className="btn danger sm" onClick={() => patch(i, it.alts!.filter((_, j) => j !== k))} aria-label={`Remove alternate ${altTitle(a)}`} data-testid="alt-remove">✕</button>}
+                    {admin && <IconButton label={`Remove alternate ${altTitle(a)}`} testid="alt-remove" onClick={() => patch(i, it.alts!.filter((_, j) => j !== k))}><Icon name="close" size={16} /></IconButton>}
                   </li>
                 ))}
               </ul>
@@ -323,10 +330,10 @@ export function SetlistItemsEditor({ items, onChange, songs, admin, empty = "Not
       {admin && (
         <div className="grid gap-2 border-t border-divider pt-3">
           <div className="flex gap-2">
-            <select className="select" value={songId} onChange={(e) => setSongId(e.target.value)} aria-label="Song to add" data-testid="add-song-select">
+            <NativeSelect value={songId} onChange={(e) => setSongId(e.target.value)} aria-label="Song to add" data-testid="add-song-select">
               <option value="">Pick a song…</option>
               {pickable.map((s) => <option key={s.id} value={s.id}>{s.title}{s.key ? ` · ${s.key}` : ""}</option>)}
-            </select>
+            </NativeSelect>
             <button className="btn ghost" disabled={!songId} data-testid="add-song-item" onClick={() => {
               const s = songs.find((x) => x.id === songId)!;
               setSongId("");
@@ -338,8 +345,8 @@ export function SetlistItemsEditor({ items, onChange, songs, admin, empty = "Not
             <span className="h-px flex-1 bg-divider" />OR…<span className="h-px flex-1 bg-divider" />
           </div>
           <div className="flex gap-2">
-            <input className="input" value={breakTitle} onChange={(e) => setBreakTitle(e.target.value)} aria-label="Break name" data-testid="break-title" />
-            <input className="input !w-24" value={breakLen} onChange={(e) => setBreakLen(e.target.value)} aria-label="Break length" data-testid="break-len" />
+            <TextInput value={breakTitle} onChange={(e) => setBreakTitle(e.target.value)} aria-label="Break name" data-testid="break-title" />
+            <TextInput className="!w-24" value={breakLen} onChange={(e) => setBreakLen(e.target.value)} aria-label="Break length" data-testid="break-len" />
             <button className="btn ghost" data-testid="add-break" onClick={() => onChange([...items, { type: "break", title: breakTitle.trim() || DEFAULT_BREAK_TITLE, lengthSec: parseLen(breakLen) ?? 900 }])}>+ Break</button>
           </div>
         </div>

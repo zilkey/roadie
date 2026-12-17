@@ -1,7 +1,7 @@
 /** The Email list page's types and pure logic: what Kit's list looks like here, search, and a column's choices. No server or browser imports. */
 
 export type PersonState = "inactive" | "active" | "cancelled" | "bounced" | "complained";
-export interface Person { id: number; email: string; firstName: string; state: PersonState; addedAt: string | null; fields: Record<string, string> }
+export interface Person { id: number; email: string; firstName: string; state: PersonState; addedAt: string | null; fields: Record<string, string>; unsubscribedBy?: { name: string | null; at: string } | null }
 export interface ListColumn { key: string; label: string }
 export type EmailList = { connected: false } | { connected: true; columns: ListColumn[]; people: Person[]; waiting: number };
 

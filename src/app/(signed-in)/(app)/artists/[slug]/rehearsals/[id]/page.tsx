@@ -1,31 +1,29 @@
 "use client";
 import { Metronome } from "@/components/music/Metronome";
-import { BackLink } from "@/components/BackLink";
 import { draftPath } from "@/schema/drafts";
-import Link, { useArtist, useArtistRouter as useRouter, useZone } from "@/lib/artist";
-import { useParams, useSearchParams } from "next/navigation";
+import Link, { useArtist, useArtistRouter as useRouter, useHref, useZone } from "@/lib/artist";
+import { useParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { RehearsalLocationField, placeOf, type Place } from "@/components/rehearsals/RehearsalLocationField";
-import { ErrorBox, PageTitle, PickChip, useCommand } from "@/components/ui";
+import { ButtonLink, ErrorBox, IconButton, PlusIcon, TabBar, useCommand, useTabParam, useUndo, TextInput } from "@/components/ui";
+import { NewRedirect, useDraftParts, useJustCreated } from "@/components/drafts/RecordDraft";
 import { useProfile } from "@/lib/auth";
 import { todayStr } from "@/lib/booking";
-import { Menu } from "@/components/Menu";
 import { Missing, useMusic, type FileRow } from "@/components/music/common";
 import { RecordingRow } from "@/components/music/RecordingRow";
 import { NewRecordings } from "@/components/music/NewRecordings";
 import { DrivePicker, type Pick } from "@/components/music/DrivePicker";
-import { fmtLong, fmtTime } from "@/lib/shows";
+import { fmtLong, fmtTime, showName } from "@/lib/shows";
 import { SaveStatus } from "@/components/SaveStatus";
 import { DraftNote } from "@/components/drafts/UnfinishedCard";
 import { useAutosave } from "@/lib/autosave";
 import { useDraft } from "@/lib/drafts";
 import { newMutationId } from "@/lib/commands";
 import { useCollection, useDoc } from "@/lib/firestore-hooks";
-import type { Project, Rehearsal, RehearsalLocation, SetlistTemplate } from "@/schema";
+import type { Project, Rehearsal, RehearsalLocation, SetlistTemplate, Show } from "@/schema";
 import ImportSetlistDialog from "./ImportSetlistDialog";
 import { ExpensesCardFor } from "@/components/money/ExpensesCard";
 import { MoneyOutCard } from "@/components/money/MoneyCards";
-import { Tabs } from "@/components/booking/common";
 import { DetailCard, DetailPage, KV, useSingleEdit } from "@/components/booking/DetailCards";
 import { SongSearch } from "@/components/music/SongSearch";
 import { InlineValue } from "@/components/InlineValue";
@@ -33,6 +31,7 @@ import { CalendarSend } from "@/components/CalendarSend";
 import { useDragReorder } from "@/lib/drag-reorder";
 import { move } from "@/lib/music";
 import { agendaRows, entriesOf, newItemId, type AgendaEntry } from "@/lib/rehearsalAgenda";
+import { Icon } from "@/components/ui/icons";
 
 export default function RehearsalPage() { return <Suspense><Page /></Suspense>; }
 
@@ -40,12 +39,13 @@ function Page() {
   const { id } = useParams<{ slug: string; id: string }>();
   const m = useMusic();
   const admin = useProfile().role === "admin";
-  const r = id === "new" ? null : m.rehearsals.find((x) => x.id === id);
+  // A draft rehearsal is on no list: its own page reads it by id.
+  const own = useDoc<Rehearsal>("rehearsals", id === "new" ? "" : id).doc;
+  const r = id === "new" ? null : m.rehearsals.find((x) => x.id === id) ?? (own?.draft ? own : undefined);
+  if (id === "new") return admin ? <NewRedirect kind="rehearsals" /> : <Missing what="rehearsal" />; // the old address: makes the draft, goes to it
   if (m.loading) return null;
-  if (id === "new" && !admin) return <Missing what="rehearsal" />;
-  if (id !== "new" && !r) return <Missing what="rehearsal" />;
-  // New = a draft with an explicit create button; existing = autosave.
-  return id === "new" ? <NewRehearsal m={m} /> : <ExistingRehearsal id={id} m={m} admin={admin} />;
+  if (!r) return <Missing what="rehearsal" />;
+  return <ExistingRehearsal id={id} existing={r} m={m} admin={admin} />;
 }
 
 type Music = ReturnType<typeof useMusic>;
@@ -79,83 +79,6 @@ function rehPatch(a: RehForm, b: RehForm): Record<string, unknown> {
 /** A song's title: the library's, else the title the rehearsal saved (an archived song keeps its name here), else "Song". */
 const titleOf = (m: Music, sid: string, saved?: { songId: string; title: string }[]) => m.songs.find((s) => s.id === sid)?.title ?? saved?.find((s) => s.songId === sid)?.title ?? "Song";
 
-// ---------- location ----------
-
-// ---------- new rehearsal ----------
-
-interface NewForm { date: string; location: RehearsalLocation | null; notes: string; personnel: string[]; ran: Record<string, string> }
-
-/** New rehearsal: values are a draft (device + server); "Save rehearsal" creates it. */
-function NewRehearsal({ m }: { m: Music }) {
-  const router = useRouter();
-  const { call, error, busy } = useCommand();
-  const zone = useZone();
-  const draft = useDraft<NewForm>(draftPath.newIn("rehearsals"), { date: todayStr(zone), location: null, notes: "", personnel: [], ran: {} }, {
-    title: (v) => `New rehearsal · ${v.date}${v.location?.name || v.location?.address ? ` · ${v.location?.name ?? v.location?.address}` : ""}`,
-  });
-  const [picks, setPicks] = useState<Pick[]>([]);
-  const mutationId = useRef(newMutationId());
-  const v = draft.value;
-
-  async function save(e: React.FormEvent) {
-    e.preventDefault();
-    await draft.settle();
-    const r = await call("rehearsals.create", {
-      date: v.date, ...(v.location ? { location: v.location } : {}), ...(v.notes.trim() ? { notes: v.notes.trim() } : {}),
-      personnel: v.personnel, songs: songList(v.ran), files: picks,
-    }, { clientMutationId: mutationId.current, clearDraft: draft.draftId });
-    if (r?.id) { await draft.clear(); router.push(`/rehearsals/${r.id}`); }
-  }
-
-  return (
-    <form className="grid gap-5" onSubmit={save} data-testid="rehearsal-page">
-      <PageTitle back={<BackLink href="/rehearsals" label="All rehearsals" />} title="Create Rehearsal" sub="When, where, who and which songs. The songs power 'last rehearsed'." />
-      {!draft.ready ? null : <div className="cols">
-        <div className="col-main">
-          <div className="card">
-            <div className="grid grid-cols-2 gap-2">
-              <label className="grid gap-1"><span className="lbl">When</span><input type="date" className="input" value={v.date} onChange={(e) => draft.setValue({ ...v, date: e.target.value })} required data-testid="reh-date" /></label>
-              <div className="grid gap-1"><span className="lbl">Where</span>
-                <RehearsalLocationField initial={v.location?.name ?? v.location?.address ?? ""} rehearsals={m.rehearsals}
-                  onType={(t) => draft.setValue({ ...v, location: t.trim() ? { name: t.trim() } : null })}
-                  onPick={(p) => draft.setValue({ ...v, location: placeOf(p) })} />
-              </div>
-            </div>
-            <span className="lbl">Band members</span>
-            <div className="flex flex-wrap gap-1.5">
-              {m.musicians.filter((x) => x.active).map((x) => (
-                <PickChip key={x.id} on={v.personnel.includes(x.id)} testid={`reh-who-${x.name}`}
-                  onToggle={() => draft.setValue({ ...v, personnel: v.personnel.includes(x.id) ? v.personnel.filter((i) => i !== x.id) : [...v.personnel, x.id] })}>{x.name}</PickChip>
-              ))}
-            </div>
-            <span className="lbl">Songs</span>
-            <div className="grid gap-1.5" data-testid="reh-songs">
-              <SongSearch songs={m.songs} exclude={Object.keys(v.ran)} onAdd={(sid) => draft.setValue({ ...v, ran: { ...v.ran, [sid]: "" } })} />
-              {Object.keys(v.ran).map((sid) => (
-                <div key={sid} className="flex min-h-[44px] items-center gap-2" data-testid={`reh-song-${titleOf(m, sid)}`}>
-                  <span className="flex-1 text-sm font-semibold">{titleOf(m, sid)}</span>
-                  <input className="input !w-1/2" placeholder="Note" value={v.ran[sid]} onChange={(e) => draft.setValue({ ...v, ran: { ...v.ran, [sid]: e.target.value } })} aria-label={`Note for ${titleOf(m, sid)}`} data-testid={`reh-note-${titleOf(m, sid)}`} />
-                  <button type="button" aria-label={`Remove ${titleOf(m, sid)}`} className="min-h-[44px] min-w-[44px] border-0 bg-transparent text-lg s"
-                    onClick={() => { const { [sid]: _gone, ...rest } = v.ran; draft.setValue({ ...v, ran: rest }); }} data-testid="reh-song-remove">×</button>
-                </div>
-              ))}
-            </div>
-            <label className="grid gap-1"><span className="lbl">Notes</span><textarea className="input" rows={2} value={v.notes} onChange={(e) => draft.setValue({ ...v, notes: e.target.value })} data-testid="reh-notes" /></label>
-            <DraftNote restoredAt={draft.restoredAt} status={draft.status} onStartOver={() => void draft.clear({ reset: true })} />
-            <div className="flex items-center gap-2">
-              <button className="btn acc" disabled={busy || !v.date} data-testid="reh-save">Create Rehearsal</button>
-            </div>
-            <ErrorBox error={error} />
-          </div>
-        </div>
-        <div className="col-side">
-          <div className="card"><span className="lbl">Recording</span><DrivePicker defaultKind="rehearsal" onChange={setPicks} testid="picker" /></div>
-        </div>
-      </div>}
-    </form>
-  );
-}
-
 // ---------- existing rehearsal ----------
 
 type Tab = "info" | "money";
@@ -173,18 +96,25 @@ type CardKey = "when";
  * from the search box and items from the line under it, drag any row by its grip to put it anywhere, remove with ×, and tap a
  * song's note or an item's text to edit it in place (rehearsals.update with songs and agenda; clearing an item's text removes it). A song's title opens its song page, whose Back returns here (?rehearsal=).
  */
-function ExistingRehearsal({ id, m, admin }: { id: string; m: Music; admin: boolean }) {
+function ExistingRehearsal({ id, existing, m, admin }: { id: string; existing: Row; m: Music; admin: boolean }) {
   const router = useRouter();
-  const sp = useSearchParams();
-  const tab: Tab = TABS.includes(sp.get("tab") as Tab) ? (sp.get("tab") as Tab) : "info";
-  const setTab = (t: Tab) => router.replace(`/rehearsals/${id}${t === "info" ? "" : `?tab=${t}`}`);
+    const draft = !!existing.draft;
+  const fresh = useJustCreated();
+  const [pickedTab, setTab] = useTabParam<Tab>(TABS);
+  const tab: Tab = draft ? "info" : pickedTab;
+  const full = useHref();
+  const d = useDraftParts("rehearsals", existing as never);
+  const undo = useUndo();
   const { call, error, busy } = useCommand();
-  const existing = m.rehearsals.find((x) => x.id === id)!;
   const [form, setForm] = useState<RehForm>(() => formOf(existing));
   const [picks, setPicks] = useState<Pick[]>([]);
   const [adding, setAdding] = useState(false); // Drive picker for recordings
   const edit = useSingleEdit<CardKey>();
-  const setlist = useDoc<SetlistTemplate>("setlistTemplates", existing.fromSetlistId ?? "none");
+  // A draft opens with When & where ready to fill in.
+  useEffect(() => { if (draft && fresh) edit.open("when"); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const fromShow = existing.fromSetlistKind === "show";
+  const setlist = useDoc<SetlistTemplate>("setlistTemplates", existing.fromSetlistId && !fromShow ? existing.fromSetlistId : "none");
+  const sourceShow = useDoc<Show>("shows", existing.fromSetlistId && fromShow ? existing.fromSetlistId : "none");
   // Existing record = autosave through rehearsals.update; no Save button.
   const as = useAutosave({ command: "rehearsals.update", id, rev: existing.rev, onUseTheirs: () => setForm(formOf(existing)) });
   // Keep the form in step with the record when it changes under us (Undo, someone else), unless we have unsaved edits.
@@ -250,41 +180,52 @@ function ExistingRehearsal({ id, m, admin }: { id: string; m: Music; admin: bool
     <div className="grid gap-1">
       {loc?.name && <span className="font-semibold" data-testid="reh-location-name">{loc.name}</span>}
       {loc?.address && <span data-testid="reh-location-address">{loc.address}</span>}
-      {mapsQuery && <a className="text-sm underline" target="_blank" rel="noreferrer" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapsQuery)}`}>Open in Maps</a>}
+      {mapsQuery && <a className="text-sm underline" target="_blank" rel="noreferrer" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapsQuery)}`}>Directions ↗</a>}
     </div>
   ) : <span className="d-muted">{admin ? "No address yet. Add one so members can get directions and log gas in one tap." : "No address yet. An admin will add it. You can still log gas by typing where you drove."}</span>;
-  const archive = async () => { if (confirm(existing.calendarEventId ? "Archive this rehearsal? Its event comes off the band calendar too." : "Archive this rehearsal?") && (await call("rehearsals.remove", { id: existing.id }))) router.push("/rehearsals"); };
+  const archive = async () => {
+    const done = existing.calendarEventId ? "Archived the rehearsal, and took it off the band calendar" : "Archived the rehearsal";
+    if (await undo.run("rehearsals.remove", { id: existing.id }, { done, key: `archive:${existing.id}` })) router.push("/rehearsals");
+  };
 
   return (
-    <DetailPage testid="rehearsal-page" back={<BackLink href="/rehearsals" label="All rehearsals" />}
-      title={`Rehearsal · ${fmtLong(form.date)}`}
-      meta={<span data-testid="reh-times">{[timeLine, loc?.name ?? loc?.address ?? "", fullBand ? "Full band" : ""].filter(Boolean).join(" · ")}</span>}
-      more={<div className="flex flex-wrap items-center gap-2">
+    <DetailPage testid="rehearsal-page" parents={[{ label: "Rehearsals", href: "/rehearsals" }]}
+      title={`Rehearsal · ${fmtLong(form.date)}`} status={d.badge}
+      tab={tab === "info" ? undefined : { label: "Money", href: full(`/rehearsals/${id}?tab=${tab}`) }}
+      meta={draft ? d.note : <span data-testid="reh-times">{[timeLine, loc?.name ?? loc?.address ?? "", fullBand ? "Full band" : ""].filter(Boolean).join(" · ")}</span>}
+      primary={<>
         {admin && <SaveStatus {...as.statusProps} />}
-        {!admin && <Link href={`/money/expense?rehearsalId=${existing.id}`} className="btn acc" data-testid="reh-add-expense">+ New expense</Link>}
-        {admin && <Menu label="More actions" testid="reh" trigger={<span className="px-2 text-sm font-semibold">More ▾</span>}
-          items={[{ key: "archive", label: "Archive", danger: true, disabled: busy, onSelect: archive }]} />}
-      </div>}>
-      <Tabs<Tab> testid="reh-tab" value={tab} onChange={setTab} options={[["info", "Info"], ["money", "Money"]]} />
+        {admin && d.primary}
+        {!admin && <ButtonLink variant="primary" icon={<PlusIcon />} href={`/money/expense?rehearsalId=${existing.id}`} testid="reh-add-expense">New expense</ButtonLink>}
+      </>}
+      menu={admin ? (draft
+        ? { label: "Draft actions", testid: "reh-actions", listTestid: "reh-menu", items: d.discardItem }
+        : { label: "More actions", testid: "reh-actions", listTestid: "reh-menu", items: (
+          <button type="button" role="menuitem" className="menu-item danger" disabled={undo.busy} onClick={() => void archive()} data-testid="reh-menu-archive">Archive rehearsal</button>
+        ) }) : undefined}>
+      <ErrorBox error={d.error ?? undo.error} />
+      {!draft && <TabBar<Tab> testid="reh-tab" label="Rehearsal" value={tab} onChange={setTab} options={[["info", "Info"], ["money", "Money"]]} />}
       <ErrorBox error={error} />
 
-      {tab === "info" && <>
+      {tab === "info" && (
+        // Two stacks of cards side by side from 1040px (so a short card never leaves a gap under it); one column below that.
+        <div className="d-split">
+          <div className="d-stack">
         <DetailCard private title="When & where" testid="reh-when-card" editKey="when" edit={admin ? edit : undefined} editTestid="reh-when-edit" doneTestid="reh-when-done" onDone={flush}
           editChildren={
             <div className="grid gap-3">
               <div className="flex flex-wrap items-end gap-2">
                 <label className="grid gap-1"><span className="lbl">Date</span>
-                  <input type="date" className="input !w-auto" value={form.date} onChange={(e) => change({ ...form, date: e.target.value })} onBlur={flush} required data-testid="reh-date" /></label>
+                  <TextInput type="date" className="!w-auto" value={form.date} onChange={(e) => change({ ...form, date: e.target.value })} onBlur={flush} required data-testid="reh-date" /></label>
                 <label className="grid gap-1"><span className="lbl">Start</span>
-                  <input type="time" className="input !w-auto" value={form.startTime} onChange={(e) => change({ ...form, startTime: e.target.value })} onBlur={flush} data-testid="reh-start" /></label>
+                  <TextInput type="time" className="!w-auto" value={form.startTime} onChange={(e) => change({ ...form, startTime: e.target.value })} onBlur={flush} data-testid="reh-start" /></label>
                 <span className="s pb-3">–</span>
                 <label className="grid gap-1"><span className="lbl">End</span>
-                  <input type="time" className="input !w-auto" value={form.endTime} onChange={(e) => change({ ...form, endTime: e.target.value })} onBlur={flush} data-testid="reh-end" /></label>
+                  <TextInput type="time" className="!w-auto" value={form.endTime} onChange={(e) => change({ ...form, endTime: e.target.value })} onBlur={flush} data-testid="reh-end" /></label>
               </div>
               <div className="grid gap-1"><span className="lbl">Where</span>
-                {hasLoc && <div className="text-sm s">Now: {loc?.name ? `${loc.name}, ` : ""}{loc?.address}</div>}
                 {/* Picking a suggestion saves it at once (rehearsals.setLocation). */}
-                <RehearsalLocationField initial="" rehearsals={m.rehearsals} onPick={setLocation} />
+                <RehearsalLocationField initial={loc?.name ? `${loc.name}, ${loc.address}` : loc?.address ?? ""} rehearsals={m.rehearsals} onPick={setLocation} />
               </div>
             </div>
           }>
@@ -294,31 +235,15 @@ function ExistingRehearsal({ id, m, admin }: { id: string; m: Music; admin: bool
                 options={openProjects.map((p) => [p.id, p.name] as const)} onSave={setProject} error={projectErr} />
               {admin && projectChanged && <span className="text-xs d-muted" data-testid="reh-project-hint">Its money moves too.</span>}
             </span>],
-            ["Calendar", <CalendarSend key="cal" kind="rehearsals" id={existing.id} eventId={existing.calendarEventId} admin={admin} beforeOpen={() => as.flush()} testid="reh-calendar" />]]} />
+            ...(draft ? [] : [["Calendar", <CalendarSend key="cal" kind="rehearsals" id={existing.id} eventId={existing.calendarEventId} admin={admin} beforeOpen={() => as.flush()} testid="reh-calendar" />] as [string, React.ReactNode]])]} />
         </DetailCard>
 
-        <DetailCard private title="Band members" testid="reh-members-card" headerExtra={fullBand ? <span className="d-muted text-sm">Full band</span> : undefined}>
-          <ul className="m-0 grid list-none p-0">
-            {activeMusicians.map((x) => (
-              <li key={x.id} className="d-row" data-testid="reh-member-row">
-                <span className="flex min-w-0 flex-1 items-center gap-3">
-                  <span aria-hidden className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-soft text-sm font-bold">{x.name.charAt(0)}</span>
-                  <span className="min-w-0 font-semibold">{x.name}{x.instruments.length > 0 && <span className="d-muted font-normal"> · {x.instruments.join(", ")}</span>}</span>
-                </span>
-                <label className="flex min-h-[44px] items-center gap-1.5 text-sm">
-                  <input type="checkbox" checked={form.personnel.includes(x.id)} disabled={admin ? false : busy || x.id !== musicianId} onChange={() => toggleMember(x.id)} data-testid="reh-member-coming" />Coming
-                </label>
-              </li>
-            ))}
-          </ul>
-        </DetailCard>
-
-        <DetailCard private title={<>Agenda <span className="d-muted font-medium">· {ranIds.length} song{ranIds.length === 1 ? "" : "s"}</span></>} testid="reh-songs-card"
+        <DetailCard private title={<>Agenda <span className="d-muted font-semibold">· {ranIds.length} song{ranIds.length === 1 ? "" : "s"}</span></>} testid="reh-songs-card"
           headerExtra={admin ? <ImportSetlistDialog rehearsalId={existing.id} songCount={existing.songs.length} /> : undefined}>
           {admin && <SongSearch songs={m.songs} exclude={ranIds} onAdd={addSong} testid="reh-song-search" />}
           {admin && (
             <form className="flex gap-2" onSubmit={addItem}>
-              <input className="input flex-1" value={itemText} onChange={(e) => setItemText(e.target.value)} maxLength={500}
+              <TextInput className="flex-1" value={itemText} onChange={(e) => setItemText(e.target.value)} maxLength={500}
                 placeholder="Add an item: warm up, talk about the next show…" aria-label="New agenda item" data-testid="reh-item-input" />
               <button className="btn ghost" disabled={!itemText.trim()} data-testid="reh-item-add">Add</button>
             </form>
@@ -340,8 +265,8 @@ function ExistingRehearsal({ id, m, admin }: { id: string; m: Music; admin: bool
                           }} />
                       ) : <span className="min-w-0 whitespace-pre-wrap italic" data-testid="reh-item-text">{e.text}</span>}
                     </span>
-                    {admin && <button type="button" aria-label={`Remove ${e.text}`} className="min-h-[44px] min-w-[44px] shrink-0 border-0 bg-transparent text-lg s" disabled={busy}
-                      onClick={() => removeItem(e.id)} data-testid="reh-item-remove">×</button>}
+                    {admin && <IconButton label={`Remove ${e.text}`} disabled={busy}
+                      onClick={() => removeItem(e.id)} testid="reh-item-remove"><Icon name="close" size={16} /></IconButton>}
                   </li>
                 );
                 const sid = e.songId;
@@ -361,16 +286,33 @@ function ExistingRehearsal({ id, m, admin }: { id: string; m: Music; admin: bool
                     </span>
                   </span>
                   <Metronome id={sid} bpm={m.songs.find((s) => s.id === sid)?.bpm} title={titleOf(m, sid, existing.songs)} />
-                  {admin && <button type="button" aria-label={`Remove ${titleOf(m, sid, existing.songs)}`} className="min-h-[44px] min-w-[44px] shrink-0 border-0 bg-transparent text-lg s" disabled={busy}
-                    onClick={() => removeSong(sid)} data-testid="reh-song-remove">×</button>}
+                  {admin && <IconButton label={`Remove ${titleOf(m, sid, existing.songs)}`} disabled={busy}
+                    onClick={() => removeSong(sid)} testid="reh-song-remove"><Icon name="close" size={16} /></IconButton>}
                 </li>
                 );
               })}
             </ol>
           )}
           {existing.fromSetlistId && (
-            <div className="text-xs s">Imported from template &quot;{setlist.doc?.name ?? "Setlist"}&quot; · edits here don&apos;t change the setlist</div>
+            <div className="text-xs s">{fromShow ? <>Imported from the {sourceShow.doc ? `${showName(sourceShow.doc)} · ${fmtLong(sourceShow.doc.date)}` : "show"} setlist</> : <>Imported from template &quot;{setlist.doc?.name ?? "Setlist"}&quot;</>} · edits here don&apos;t change the setlist</div>
           )}
+        </DetailCard>
+          </div>
+          <div className="d-stack">
+        <DetailCard private title="Band members" testid="reh-members-card" headerExtra={fullBand ? <span className="d-muted text-sm">Full band</span> : undefined}>
+          <ul className="m-0 grid list-none p-0">
+            {activeMusicians.map((x) => (
+              <li key={x.id} className="d-row" data-testid="reh-member-row">
+                <span className="flex min-w-0 flex-1 items-center gap-3">
+                  <span aria-hidden className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-soft text-sm font-semibold">{x.name.charAt(0)}</span>
+                  <span className="min-w-0 font-semibold">{x.name}{x.instruments.length > 0 && <span className="d-muted font-normal"> · {x.instruments.join(", ")}</span>}</span>
+                </span>
+                <label className="flex min-h-[44px] items-center gap-2 text-sm">
+                  <input type="checkbox" checked={form.personnel.includes(x.id)} disabled={admin ? false : busy || x.id !== musicianId} onChange={() => toggleMember(x.id)} data-testid="reh-member-coming" />Coming
+                </label>
+              </li>
+            ))}
+          </ul>
         </DetailCard>
 
         <DetailCard private title="Notes" testid="reh-notes-card">
@@ -393,13 +335,15 @@ function ExistingRehearsal({ id, m, admin }: { id: string; m: Music; admin: bool
           <div className="grid" data-testid="rehearsal-files">
             {files.map((f: FileRow) => (
               <RecordingRow key={f.id} file={f}
-                remove={admin && <button type="button" aria-label="Remove recording" className="min-h-[44px] min-w-[44px] border-0 bg-transparent text-lg s" disabled={busy} onClick={() => call("files.remove", { id: f.id })} data-testid="file-remove">×</button>} />
+                remove={admin && <button type="button" aria-label="Remove recording" className="min-h-[44px] min-w-[44px] border-0 bg-transparent text-lg s" disabled={busy} onClick={() => call("files.remove", { id: f.id })} data-testid="file-remove"><Icon name="close" size={16} /></button>} />
             ))}
             {files.length === 0 && <span className="d-muted">No recordings yet.</span>}
           </div>
           <div className="text-xs s">Files stay in Drive — the app stores links only.</div>
         </DetailCard>
-      </>}
+          </div>
+        </div>
+      )}
 
       {tab === "money" && (admin
         ? <MoneyOutCard context={{ kind: "rehearsal", rehearsalId: existing.id, projectId }} />

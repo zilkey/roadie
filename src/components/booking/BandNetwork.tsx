@@ -7,9 +7,9 @@
 import { Fragment, useMemo, useState } from "react";
 import Link, { useZone } from "@/lib/artist";
 import { useDocs } from "@/lib/firestore-hooks";
-import { PageTitle } from "@/components/ui";
+import { PageHeader } from "@/components/ui";
 import { DetailCard } from "@/components/booking/DetailCards";
-import { BackLink, hrefFor, useBooking } from "@/components/booking/common";
+import { hrefFor, useBooking } from "@/components/booking/common";
 import { useBandMembers, useWeKnowData } from "@/components/booking/WhoWeKnow";
 import { bandNetwork, knownActIds, type BandLink, type BandNetwork, type BandNode } from "@/lib/whoWeKnow";
 import { fmtEventYear } from "@/lib/venueEvents";
@@ -122,10 +122,9 @@ export function BandNetworkPage() {
   const empty = net.people.length === 0;
   return (
     <div className="grid gap-4" data-testid="band-network">
-      <span className="min-[900px]:hidden"><BackLink href="/booking" label="Booking" /></span>{/* desktop: the Booking sub-nav */}
-      <PageTitle title="Network" sub="Who in the band knows whom, and the venues, promoters and festivals they can get us into." />
+      <PageHeader title="Network" parents={[{ label: "Booking", href: "/booking" }]} meta="Who in the band knows whom, and the venues, promoters and festivals they can get us into." />
       {net.members.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Whose network" data-testid="band-network-who">
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Whose network" data-testid="band-network-who">
           <span className="s font-semibold">Whose network</span>
           <button type="button" className={`chip ${who === null ? "a" : "w"}`} aria-pressed={who === null} onClick={() => setWho(null)} data-testid="band-network-who-all">Everyone</button>
           {net.members.map((m) => (

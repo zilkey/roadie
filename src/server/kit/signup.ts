@@ -25,7 +25,7 @@ const REFUSED: Record<string, string> = {
 };
 
 /** Someone who should be in Kit and isn't: Kit said no, the try never finished, or they signed up before Kit was connected (so there is no state, error or sentAt). */
-export const needsKit = (f: Doc) => !f.deletedAt && (!!f.kit?.error || (!f.sentAt && !f.kit?.state));
+export const needsKit = (f: Doc) => !f.deletedAt && !f.unsubscribed && (!!f.kit?.error || (!f.sentAt && !f.kit?.state));
 
 export async function sendFanToKit(ctx: Ctx, fanId: string, referrer?: string): Promise<KitOutcome> {
   try {

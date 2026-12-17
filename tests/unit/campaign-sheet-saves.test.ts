@@ -132,6 +132,9 @@ test("the view: ?view= wins for the load, else the saved choice, else List", () 
   assert.equal(pickView("list", "sheet"), "sheet");
   assert.equal(pickView("sheet", "list"), "list");
   assert.equal(pickView("sheet", "grid"), "sheet");
+  // A phone shows the cards even when the saved choice is the spreadsheet; ?view= still wins.
+  assert.equal(pickView("sheet", null, "sheet", true), "list");
+  assert.equal(pickView("sheet", "sheet", "list", true), "sheet");
   assert.equal(switchedSearch("?view=sheet&sort=-due&status=idea&q=wib&campaign=c1&by=initial"), "?q=wib&campaign=c1");
   assert.equal(switchedSearch("?by=initial"), "");
 });

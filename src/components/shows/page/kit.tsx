@@ -10,8 +10,9 @@
  * onSave returns true when it saved; the card then goes back to view mode.
  */
 import { useLayoutEffect, useRef, useState } from "react";
-import { ErrorBox } from "@/components/ui";
+import { ErrorBox, TextArea } from "@/components/ui";
 import { PencilButton } from "@/components/InlineValue";
+import { Icon } from "@/components/ui/icons";
 
 // ---------- a card that flips ----------
 
@@ -42,8 +43,8 @@ export function EditableCard({ title, editLabel, testid, ed, badge, aside, onSav
   return (
     <section className={`card${ed.editing ? " editing" : ""}`} data-testid={testid} data-editing={ed.editing ? "1" : undefined}>
       <div className="card-head">
-        <div className="flex flex-wrap items-center gap-2.5"><h2>{title}</h2>{badge}</div>
-        {ed.editing ? <span className="tag">Editing</span> : (
+        <div className="flex flex-wrap items-center gap-3"><h2>{title}</h2>{badge}</div>
+        {ed.editing ? <span className="badge neutral sm">Editing</span> : (
           <div className="flex items-center gap-2">
             {aside}
             {ed.canEdit && <PencilButton label={`Edit ${editLabel ?? (typeof title === "string" ? title : testid)}`} onClick={ed.start} testid={`${testid}-edit`} />}
@@ -57,7 +58,7 @@ export function EditableCard({ title, editLabel, testid, ed, badge, aside, onSav
           <div className="card-foot">
             {footLeft}
             <div className="end">
-              <button type="button" className="btn outline" disabled={busy} onClick={() => { onCancel?.(); ed.cancel(); }} data-testid={`${testid}-cancel`}>Cancel</button>
+              <button type="button" className="btn ghost" disabled={busy} onClick={() => { onCancel?.(); ed.cancel(); }} data-testid={`${testid}-cancel`}>Cancel</button>
               <button type="button" className="btn acc" disabled={busy} onClick={() => void save()} data-testid={`${testid}-save`}>{saveLabel}</button>
             </div>
           </div>
@@ -71,7 +72,7 @@ export function EditableCard({ title, editLabel, testid, ed, badge, aside, onSav
 export function ShowCard({ title, testid, badge, aside, children, className }: { title: React.ReactNode; testid: string; badge?: React.ReactNode; aside?: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
     <section className={`card${className ? ` ${className}` : ""}`} data-testid={testid}>
-      <div className="card-head"><div className="flex flex-wrap items-center gap-2.5"><h2>{title}</h2>{badge}</div>{aside}</div>
+      <div className="card-head"><div className="flex flex-wrap items-center gap-3"><h2>{title}</h2>{badge}</div>{aside}</div>
       {children}
     </section>
   );
@@ -83,9 +84,19 @@ export function ShowCard({ title, testid, badge, aside, children, className }: {
 export function AdminOnlyBadge() {
   return (
     <span className="admin-only" data-testid="admin-only">
-      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 018 0v3" /></svg>
+      <Icon name="lock" size={13} />
       Admins only
     </span>
+  );
+}
+
+/** One line at the top of a tab whose cards are all admin-only (the show's Money), instead of a badge on every card. */
+export function AdminOnlyNote() {
+  return (
+    <p className="admin-only m-0 self-start" data-testid="admin-only">
+      <Icon name="lock" size={13} />
+      Only admins see money.
+    </p>
   );
 }
 
@@ -97,7 +108,7 @@ export function UnfinishedPlaceholder({ lead, children, actions, row, testid }: 
   return (
     <div className={`todo${row ? " row" : ""}`} data-testid={testid}>
       <span><b>{lead}</b>{children ? <> {children}</> : null}</span>
-      {actions && <div className="flex flex-wrap items-center gap-2.5">{actions}</div>}
+      {actions && <div className="flex flex-wrap items-center gap-3">{actions}</div>}
     </div>
   );
 }
@@ -111,7 +122,7 @@ export function AutoGrowTextarea({ className, value, onChange, ...rest }: Omit<R
     t.style.height = "auto";
     t.style.height = `${t.scrollHeight + 2}px`;
   }, [value]);
-  return <textarea ref={ref} rows={1} {...rest} className={`input grow${className ? ` ${className}` : ""}`} value={value} onChange={(e) => onChange(e.target.value)} />;
+  return <TextArea bare ref={ref} rows={1} {...rest} className={`input grow${className ? ` ${className}` : ""}`} value={value} onChange={(e) => onChange(e.target.value)} />;
 }
 
 /** Initials for the round avatar ("Nora Quill" -> "NQ", "Rudy" -> "R"). */

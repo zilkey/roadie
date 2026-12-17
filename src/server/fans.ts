@@ -2,13 +2,10 @@
  * The fan email list (stories 31, F3-F5). The public page talks to `listView` and `signup` (no login: the route files are thin);
  * the fans.* commands use the rest. Fan emails are private to the artist's admins: everything that leaves here for anyone else is a count.
  */
-import { pathOf } from "@/schema/owners";
-import { assertWritable } from "./layout";
 import { softChargeTo, type Charge } from "./usage";
 import { createHash } from "node:crypto";
 import { artistFlags } from "./platform";
 import { z } from "zod";
-import { firestore } from "./admin";
 import { db, run, type Doc, type Writer } from "./db";
 import { AppError } from "./errors";
 import { newRunId, systemCtx, type Ctx } from "./ctx";
@@ -24,7 +21,7 @@ import { bump, dayId, KIT_SIGNUPS_DAY } from "./formCounts";
 import { getKit } from "./kit/connection";
 import { sendFanToKit } from "./kit/signup";
 import { publicShowName, showCity, type ShowPlaceLike } from "@/lib/shows";
-import { DEFAULT_LIST_WORDING, mergeCities, parseCity, sameCity, type CityLike } from "@/lib/fans";
+import { DEFAULT_LIST_WORDING, isMailable, mergeCities, parseCity, sameCity, type CityLike } from "@/lib/fans";
 
 // ---------- ids and access ----------
 
@@ -103,7 +100,7 @@ export interface ListView {
   links: { id: string; name: string; url: string }[];
   /** The artist's public links (Instagram, Spotify, website...), in ARTIST_LINKS order, for the footer. */
   socials: { key: string; label: string; url: string }[];
-  style: { theme: "auto" | "light" | "dark"; accent: string | null };
+  style: { theme: "auto" | "light" | "dark"; accent: string | null; look: "classic" | "stage" };
 }
 
 /** Artist by URL slug, with the fan list switched on. Same 404 for "no such band" and "list is off", so nothing is revealed. */
@@ -151,7 +148,7 @@ export async function listView(slug: string, now: Date = new Date(), previewShow
   const hit = await currentShow(ctx, now);
   const pay = typeof artist.paymentUrl === "string" ? paymentAppOf(artist.paymentUrl) : null;
   const merchOn = (artist.features as { merch?: boolean } | undefined)?.merch === true && pay?.app === "venmo";
-  const style = (artist.fanPageStyle ?? {}) as { theme?: "auto" | "light" | "dark"; accent?: string };
+  const style = (artist.fanPageStyle ?? {}) as { theme?: "auto" | "light" | "dark"; accent?: string; look?: "classic" | "stage" };
   const items = ((artist.merchItems ?? []) as MerchItem[]).map(({ id, name, priceCents }) => ({ id, name, priceCents }));
   const links = ((artist.fanLinks ?? []) as FanLink[]).map(({ id, name, url }) => ({ id, name, url }));
   const socials = ARTIST_LINKS.flatMap(([key, label]) => {
@@ -170,7 +167,7 @@ export async function listView(slug: string, now: Date = new Date(), previewShow
     tip: pay?.app === "venmo" && artist.hideTips !== true ? { venmo: pay.handle } : null,
     links,
     socials,
-    style: { theme: style.theme ?? "auto", accent: style.accent ?? null },
+    style: { theme: style.theme ?? "auto", accent: style.accent ?? null, look: style.look ?? "classic" },
   };
 }
 
@@ -227,6 +224,8 @@ export async function upsertFan(ctx: Ctx, a: FanWrite): Promise<{ id: string; cr
     }
     if (cur.deletedAt) await w.restore("fans", id);
     await w.update("fans", id, {
+      // Signing up again, or being added from a paper sheet, is the person asking: a Roadie unsubscribe no longer stands.
+      ...(cur.unsubscribed ? { unsubscribed: null } : {}),
       cities: mergeCities((cur.cities ?? []) as CityLike[], cities),
       showIds: [...new Set([...(cur.showIds ?? []), ...a.showIds])],
       ...(cur.firstName || !a.firstName ? {} : { firstName: a.firstName }),
@@ -292,7 +291,13 @@ export async function signup(slug: string, body: SignupBody, now: Date = new Dat
 
 // ---------- reading and deleting (commands) ----------
 
+/** The fans who get the band's emails: counts, exports and "near" read this. Unsubscribed, bounced and marked-as-spam fans are not here. */
 export async function loadFans(ctx: Ctx): Promise<Doc[]> {
+  return (await loadAllFans(ctx)).filter(isMailable);
+}
+
+/** Every fan, subscribed or not. Nobody is ever deleted: unsubscribing keeps the record. */
+export async function loadAllFans(ctx: Ctx): Promise<Doc[]> {
   return db.list(ctx, "fans");
 }
 
@@ -300,12 +305,4 @@ export async function requireFan(w: Writer, id: string): Promise<Doc> {
   const f = await w.get("fans", id);
   if (!f || f.deletedAt) throw new AppError("not_found", "Fan not found", 404);
   return f;
-}
-
-/** Hard delete (answer 12): the fan and their history are gone for good, so the address cannot be read back from a change log. */
-export async function deleteFan(ctx: Ctx, id: string): Promise<void> {
-  const f = await db.get(ctx, "fans", id);
-  if (!f) throw new AppError("not_found", "Fan not found", 404);
-  await assertWritable();
-  await firestore().recursiveDelete(firestore().collection(pathOf("fans", { artistId: ctx.artistId })).doc(id));
 }

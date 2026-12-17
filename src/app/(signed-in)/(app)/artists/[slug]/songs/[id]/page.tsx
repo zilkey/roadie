@@ -1,6 +1,5 @@
 "use client";
 import { Metronome } from "@/components/music/Metronome";
-import { BackLink } from "@/components/BackLink";
 import { fmtInstant } from "@/lib/timezone";
 import { useParams, useSearchParams } from "next/navigation";
 import { fmtLong } from "@/lib/shows";
@@ -11,11 +10,13 @@ import { SaveStatus } from "@/components/SaveStatus";
 import { InlineValue } from "@/components/InlineValue";
 import { celebrateSong } from "@/components/Celebrate";
 import { useAutosave } from "@/lib/autosave";
-import { Dialog, ErrorBox, PageTitle, useCommand } from "@/components/ui";
+import { Dialog, ErrorBox, PageHeader, StatusBadge, useCommand, useUndo, NativeSelect, TextArea, TextInput } from "@/components/ui";
+import { typedTitle } from "@/lib/recordDrafts";
+import { useDraftParts, useJustCreated } from "@/components/drafts/RecordDraft";
 import { useProfile } from "@/lib/auth";
 import { todayStr } from "@/lib/booking";
 import { daysAgoLabel, driveIdFromUrl, fmtLen, linkName, refsLabel, songRefs, STATUS_LABEL, KIND_LABEL, KIND_ORDER, LINK_KINDS, lastRehearsed, parseLen, playerFor, playsInline, PROVIDER_LABEL, providerFor, STATUS_ORDER, type FileKind, type SongStatus } from "@/lib/music";
-import { FileIcon, Missing, fmtDay, useMusic, type FileRow, type SongRow } from "@/components/music/common";
+import { FileIcon, Missing, SONG_TONE, fmtDay, useMusic, type FileRow, type SongRow } from "@/components/music/common";
 import { DrivePicker, NoBandFolder, NoChartsFolder, type Pick } from "@/components/music/DrivePicker";
 import { UploadMenu, type UploadChoice } from "@/components/music/Upload";
 import { WhoPlays } from "@/components/music/WhoPlays";
@@ -33,9 +34,10 @@ function Page() {
   const { id } = useParams<{ id: string }>();
   const m = useMusic();
   const router = useRouter();
-  const song = m.songs.find((s) => s.id === id);
-  // A song that was merged into another one is archived with a pointer: its old address goes to the song that was kept.
+  // A draft song is on no list: its own page reads it by id.
   const old = useDoc<Song>("songs", id, { includeDeleted: true }).doc;
+  const song = m.songs.find((s) => s.id === id) ?? (old?.draft && !old.deletedAt ? old : undefined);
+  // A song that was merged into another one is archived with a pointer: its old address goes to the song that was kept.
   const mergedInto = old?.deletedAt ? old.mergedInto : undefined;
   useEffect(() => { if (mergedInto) router.replace(`/songs/${mergedInto}`); }, [mergedInto, router]);
   if (mergedInto) return <div className="card" data-testid="merged-redirect">This song was merged into another one. Taking you there…</div>;
@@ -47,14 +49,15 @@ function Page() {
 function Player({ file }: { file: FileRow }) {
   if (playsInline(file)) return <AudioPanel file={file} />;
   const pl = playerFor(file);
-  if (pl.mode === "video") return <video controls preload="none" src={pl.src} className="w-full rounded-lg" data-testid="player-video" />;
+  if (pl.mode === "video") return <video controls preload="none" src={pl.src} className="w-full rounded-control" data-testid="player-video" />;
   if (pl.mode === "embed") return <iframe src={pl.src} title={file.title} allow="autoplay; encrypted-media; clipboard-write; picture-in-picture; fullscreen" allowFullScreen loading="lazy"
-    className={`w-full rounded-lg border-0 ${pl.wide ? "aspect-video" : "h-[152px]"}`} data-testid="player-embed" />;
+    className={`w-full rounded-control border-0 ${pl.wide ? "aspect-video" : "h-[152px]"}`} data-testid="player-embed" />;
   return null;
 }
 
 function FileLine({ file, m, admin }: { file: FileRow; m: ReturnType<typeof useMusic>; admin: boolean }) {
   const { call, error, busy } = useCommand();
+  const undo = useUndo();
   const [open, setOpen] = useState(false);
   const [describing, setDescribing] = useState(false);
   const audio = playsInline(file);
@@ -110,8 +113,8 @@ function FileLine({ file, m, admin }: { file: FileRow; m: ReturnType<typeof useM
             <Menu label={`More for ${file.title}`} testid="file" items={[
               ...kinds.map((k) => ({ key: `kind-${k}`, label: KIND_LABEL[k], checked: file.kind === k, onSelect: () => { if (k !== file.kind) call("files.update", { id: file.id, patch: { kind: k } }); } })),
               ...(!isDrive ? [{ key: "describe", label: file.description ? "Edit description" : "Add description", divider: true, onSelect: () => setDescribing(true) }] : []),
-              { key: "remove", label: "Remove…", danger: true, divider: true, disabled: busy, testid: "file-remove",
-                onSelect: () => { if (confirm(`Remove ${file.title} from this song? ${isDrive ? "The Drive file stays put." : "The link itself is untouched."}`)) call("files.remove", { id: file.id }); } },
+              { key: "remove", label: "Remove", danger: true, divider: true, disabled: busy, testid: "file-remove",
+                onSelect: () => void undo.run("files.remove", { id: file.id }, { done: `Removed ${file.title}${isDrive ? ". The Drive file stays put" : ""}` }) },
             ]} />
           )}
         </span>
@@ -125,7 +128,7 @@ function FileLine({ file, m, admin }: { file: FileRow; m: ReturnType<typeof useM
           {names.length > 0 && <button className="btn ghost sm" disabled={busy} onClick={() => call("files.shareWithBand", fixIds)} data-testid="fix-share">Share with band</button>}
         </div>
       )}
-      <ErrorBox error={error} />
+      <ErrorBox error={error ?? undo.error} />
     </div>
   );
 }
@@ -134,6 +137,7 @@ function SongView({ song, m }: { song: SongRow; m: ReturnType<typeof useMusic> }
   const admin = useProfile().role === "admin";
   const router = useRouter();
   const rehId = useSearchParams().get("rehearsal");
+  const fresh = useJustCreated();
   const fromReh = rehId ? m.rehearsals.find((r) => r.id === rehId) : undefined;
   const { call, error, busy } = useCommand();
   // Existing record = autosave: each field is a patch through songs.update, "Saved" + Undo toast after.
@@ -194,35 +198,46 @@ function SongView({ song, m }: { song: SongRow; m: ReturnType<typeof useMusic> }
     if (r) setCheckMsg(`Checked ${r.checked} files: ${r.withGaps} the band can't open${r.outsideBandFolder === null ? "" : `, ${r.outsideBandFolder} outside the band folder`}${r.errors.length ? `, ${r.errors.length} not found in Drive` : ""}.`);
   }
 
+  const d = useDraftParts("songs", song as never);
   const meta = [song.key, song.bpm ? `${song.bpm} bpm` : null, song.lengthSec ? fmtLen(song.lengthSec) : null].filter(Boolean).join(" · ");
   return (
     <div className="sg-page !max-w-none" data-testid="song-page">
-      <PageTitle
-        back={fromReh
-          // Opened from a rehearsal's song list (?rehearsal=): Back names that rehearsal and goes to it.
-          ? <BackLink href={`/rehearsals/${fromReh.id}`} label={`Rehearsal · ${fmtLong(fromReh.date)}`} />
-          : <BackLink mode="back" href={song.status === "writing" ? "/songs?seg=writing" : "/songs"} label="All songs" />}
-        title={song.title}
-        pill={<>
-          {/* The status reads beside the title for everyone; admins change it from More. */}
-          <span className={`pill${shown === "active" ? " ok" : ""}`} data-testid="song-status">{STATUS_LABEL[shown]}</span>
+      <PageHeader title={song.title} center
+        // Opened from a rehearsal's song list (?rehearsal=): the crumb names that rehearsal. Else Songs, on the Writing tab for a song still being written.
+        parents={fromReh ? [{ label: `Rehearsal · ${fmtLong(fromReh.date)}`, href: `/rehearsals/${fromReh.id}` }] : [{ label: "Songs", href: song.status === "writing" ? "/songs?tab=writing" : "/songs" }]}
+        status={<>
+          {/* The status reads beside the title for everyone; admins change it from the menu. */}
+          {d.badge}
+          {/* A new song starts as Learning: the status is picked right here on the draft. */}
+          {d.draft && admin && (
+            <NativeSelect className="!w-auto" aria-label="Status" value={shown} onChange={(e) => setStatusTo(e.target.value as SongStatus)} data-testid="song-status-select">
+              {STATUS_ORDER.map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
+            </NativeSelect>
+          )}
+          {!d.draft && <StatusBadge status={shown} tone={SONG_TONE[shown]} label={STATUS_LABEL[shown]} testid="song-status" />}
           <Metronome id={song.id} bpm={song.bpm} title={song.title} />
         </>}
         // Key · bpm · length, then the releases it's on (admins, like Releases itself): one small link per track.
-        sub={meta || admin ? <>{meta}{admin && <ReleaseLinks songId={song.id} lead={!!meta} />}</> : undefined}
-        actions={admin ? <>
+        meta={d.draft ? d.note : meta || admin ? <>{meta}{admin && <ReleaseLinks songId={song.id} lead={!!meta} />}</> : undefined}
+        primary={admin ? <>
           {/* Conflicts and failed saves still surface here; the plain Saved tick sits beside each value. */}
           <SaveStatus {...as.statusProps} />
-          <Menu label="More actions" testid="song" trigger={<span className="px-2 text-sm font-semibold">More ▾</span>}
-            items={[
-              // The status is a choice in the menu: picking one saves at once, with the usual Saved + Undo toast.
-              ...STATUS_ORDER.map((s) => ({ key: `status-${s}`, label: STATUS_LABEL[s], checked: shown === s, onSelect: () => setStatusTo(s) })),
-              // The band-wide Drive sharing check (every song's files), with when it last ran.
-              { key: "sharing-check", label: "Run sharing check", sub: lastCheck ? `Last checked ${lastCheck}` : "Never checked", divider: true, disabled: busy, testid: "run-sharing-check", onSelect: check },
-              { key: "archive", label: "Archive song…", danger: true, divider: true, disabled: busy, onSelect: () => setArchiving(true) },
-            ]} />
-          {archiving && <ArchiveSongDialog song={song} m={m} onClose={() => setArchiving(false)} onRetire={() => { setArchiving(false); setStatusTo("retired"); }} />}
-        </> : undefined} />
+          {d.primary}
+        </> : undefined}
+        menu={!admin ? undefined : d.draft
+          ? { label: "Draft actions", testid: "song-actions", listTestid: "song-menu", items: d.discardItem }
+          : { element: (
+            <Menu label="More actions" testid="song"
+              items={[
+                // The status is a choice in the menu: picking one saves at once, with the usual Saved + Undo toast.
+                ...STATUS_ORDER.map((s) => ({ key: `status-${s}`, label: STATUS_LABEL[s], checked: shown === s, onSelect: () => setStatusTo(s) })),
+                // The band-wide Drive sharing check (every song's files), with when it last ran.
+                { key: "sharing-check", label: "Run sharing check", sub: lastCheck ? `Last checked ${lastCheck}` : "Never checked", divider: true, disabled: busy, testid: "run-sharing-check", onSelect: check },
+                { key: "archive", label: "Archive song…", danger: true, divider: true, disabled: busy, onSelect: () => setArchiving(true) },
+              ]} />
+          ) }} />
+      {admin && archiving && <ArchiveSongDialog song={song} m={m} onClose={() => setArchiving(false)} onRetire={() => { setArchiving(false); setStatusTo("retired"); }} />}
+      <ErrorBox error={d.error} />
       <div className="show-cols">
       <div className="show-main">
       <section className="sg-sec" aria-labelledby="song-details-h">
@@ -231,7 +246,7 @@ function SongView({ song, m }: { song: SongRow; m: ReturnType<typeof useMusic> }
         {/* One compact box of label | value rows in two columns (the song, then its history), then the artist's own fields, then the free text. */}
         <div className="sf-grid sf-tight" data-testid="song-fields">
           <dl className="card sf-box sf-wide sf-cols">
-            {admin && <div className="sf-row"><dt className="lbl">Title</dt><dd><InlineValue testid="field-title" label="Title" kind="text" value={text("title", song.title)} canEdit
+            {admin && <div className="sf-row"><dt className="lbl">Title</dt><dd><InlineValue testid="field-title" label="Title" kind="text" value={typedTitle("songs", text("title", song.title))} placeholder="Untitled song" emptyLabel="Untitled song" canEdit autoStart={fresh && !!song.draft}
               validate={(v) => (v ? null : "A song needs a title")} onSave={(v) => save("title", v, { title: v })} error={as.error} /></dd></div>}
             {admin && <div className="sf-row"><dt className="lbl">Short title</dt><dd><InlineValue testid="field-short-title" label="Short title" kind="text" value={text("shortTitle", song.shortTitle)} canEdit
               onSave={(v) => save("shortTitle", v, { shortTitle: v || null })} error={as.error} /></dd></div>}
@@ -283,8 +298,8 @@ function SongView({ song, m }: { song: SongRow; m: ReturnType<typeof useMusic> }
                   Rehearsal take goes to the rehearsal's recording route (its "{date} Rehearsal" folder) and attaches to both. */}
               <UploadMenu key={song.status === "writing" ? "writing" : "song"} url={`/api/songs/${encodeURIComponent(song.id)}/upload`} testid="song-upload"
                 tooBig="Trim it, or put it in Drive yourself and add it from Drive." choices={[...uploadChoices(song.status === "writing", artistDoc), ...(takeReh ? [takeChoice(song.id, takeReh)] : [])]} />
-              <button className="btn outline" onClick={() => { setAdding(!adding); setLinking(false); }} data-testid="add-from-drive">{adding ? "Cancel" : "+ From Drive"}</button>
-              <button className="btn outline" onClick={() => { setLinking(!linking); setAdding(false); }} data-testid="add-link">{linking ? "Cancel" : "+ Link"}</button>
+              <button className="btn ghost" onClick={() => { setAdding(!adding); setLinking(false); }} data-testid="add-from-drive">{adding ? "Cancel" : "+ From Drive"}</button>
+              <button className="btn ghost" onClick={() => { setLinking(!linking); setAdding(false); }} data-testid="add-link">{linking ? "Cancel" : "+ Link"}</button>
             </div>
           )}
         </div>
@@ -320,7 +335,7 @@ function SongView({ song, m }: { song: SongRow; m: ReturnType<typeof useMusic> }
 
       {/* The song's to-dos: named lists like a show's (song templates), in the right-hand column like a show's checklists. Members tick and add items; lists are admins'. */}
       <aside className="show-side" aria-label="To dos" data-testid="song-todos">
-        <ChecklistSidebar host={{ kind: "song", id: song.id, artistId, checklists: song.checklists ?? [] }} admin={admin} title="To dos" />
+        <ChecklistSidebar host={{ kind: "song", id: song.id, artistId, checklists: song.checklists ?? [] }} admin={admin} />
       </aside>
 
       {/* Each attached Google Doc (lyrics, then charts) read inline, at the bottom of the page. Word and PDF files stay links above. */}
@@ -392,14 +407,14 @@ function AddLinkForm({ songId, onDone }: { songId: string; onDone(): void }) {
   const valid = (() => { try { const u = new URL(/^https?:\/\//i.test(url.trim()) ? url.trim() : `https://${url.trim()}`); return u.hostname.includes("."); } catch { return false; } })();
   return (
     <form className="card grid gap-2" onSubmit={add} data-testid="add-link-form">
-      <input className="input" inputMode="url" autoFocus placeholder="Paste a Spotify, YouTube or web link" aria-label="Link" value={url} onChange={(e) => setUrl(e.target.value)} data-testid="link-url" />
+      <TextInput inputMode="url" autoFocus placeholder="Paste a Spotify, YouTube or web link" aria-label="Link" value={url} onChange={(e) => setUrl(e.target.value)} data-testid="link-url" />
       <div className="flex flex-wrap gap-2">
-        <input className="input min-w-0 flex-1" placeholder="Name (optional)" aria-label="Name" value={title} onChange={(e) => setTitle(e.target.value)} data-testid="link-title" />
-        <select className="select !w-auto" aria-label="Kind" value={kind} onChange={(e) => setKind(e.target.value as FileKind)} data-testid="link-kind">
+        <TextInput className="min-w-0 flex-1" placeholder="Name (optional)" aria-label="Name" value={title} onChange={(e) => setTitle(e.target.value)} data-testid="link-title" />
+        <NativeSelect className="!w-auto" aria-label="Kind" value={kind} onChange={(e) => setKind(e.target.value as FileKind)} data-testid="link-kind">
           {LINK_KINDS.map((k) => <option key={k} value={k}>{KIND_LABEL[k].replace(/s$/, "")}</option>)}
-        </select>
+        </NativeSelect>
       </div>
-      <textarea className="input" rows={2} placeholder="Description (optional): a reference track, what to listen for…" aria-label="Description" value={description}
+      <TextArea rows={2} placeholder="Description (optional): a reference track, what to listen for…" aria-label="Description" value={description}
         onChange={(e) => setDescription(e.target.value)} data-testid="link-description-new" />
       <div><button className="btn acc" type="submit" disabled={busy || !valid} data-testid="link-save">Add</button></div>
       {msg && <span className="s" data-testid="link-msg">{msg}</span>}
@@ -435,7 +450,7 @@ function ArchiveSongDialog({ song, m, onClose, onRetire }: { song: SongRow; m: R
       <ErrorBox error={error} />
       <div className="flex flex-wrap gap-2">
         <button className="btn danger" disabled={busy} onClick={archive} data-testid="archive-confirm">Archive</button>
-        {song.status !== "retired" && <button className="btn outline" disabled={busy} onClick={onRetire} data-testid="archive-retire">Mark Retired instead</button>}
+        {song.status !== "retired" && <button className="btn ghost" disabled={busy} onClick={onRetire} data-testid="archive-retire">Mark Retired instead</button>}
         <button className="btn ghost" onClick={onClose} data-testid="archive-cancel">Cancel</button>
       </div>
     </Dialog>

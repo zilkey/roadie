@@ -41,6 +41,7 @@ test("a new release from a setlist template gets its own project; tracks are add
   await signInAs(page, "rudy");
   // a setlist template to start from
   await page.goto(A("/setlists"));
+  await page.getByTestId("page-header").getByTestId("new-setlist-open").click();
   await page.getByTestId("new-setlist-name").fill(SET_NAME);
   await page.getByTestId("new-setlist").click();
   await expect(page.getByTestId("setlist-page")).toBeVisible();
@@ -51,20 +52,26 @@ test("a new release from a setlist template gets its own project; tracks are add
   }
 
   await openTab(page, "releases");
-  await page.getByTestId("add-release-btn").click();
-  await expect(page.getByTestId("new-release")).toBeVisible();
-  await page.getByTestId("release-title").fill(REL_NAME);
-  await page.getByTestId("release-kind-ep").check();
-  // the release folder is picked right here, from anywhere in Drive: by name, with Change / Clear, or by pasting a link
-  await page.getByTestId("release-folder-q").fill("Rehearsal");
-  await page.getByTestId("release-folder-search").click();
-  await page.getByTestId("release-folder-hit-Rehearsal recordings").getByTestId("release-folder-choose").click();
-  await expect(page.getByTestId("release-folder-picked")).toContainText("Rehearsal recordings");
+  await page.getByTestId("add-release-btn").click(); // New creates a draft and opens its page
+  await expect(page.getByTestId("draft-badge")).toBeVisible();
+  await expect(page.getByTestId("create-release")).toBeDisabled(); // a draft needs a real title
+  await page.getByTestId("field-title-input").fill(REL_NAME);
+  await page.getByTestId("field-title-input").press("Enter");
+  await page.getByTestId("release-kind").click();
+  await page.getByTestId("release-kind-input").selectOption("ep");
+  await expect(page.getByTestId("release-kind-input")).toHaveCount(0); // a select commits on change and closes; Enter would race the re-render
+  // the release folder is picked on the page, from anywhere in Drive: by name, with Change, or by pasting a link
+  await page.getByTestId("connect-folder-btn").click();
+  await page.getByTestId("release-drive-q").fill("Rehearsal");
+  await page.getByTestId("release-drive-search").click();
+  await page.getByTestId("release-drive-hit-Rehearsal recordings").getByTestId("release-drive-choose").click();
+  await expect(page.getByTestId("release-folder-link")).toContainText("Rehearsal recordings");
   await page.getByTestId("release-folder-change").click();
-  await page.getByTestId("release-folder-q").fill("https://drive.google.com/drive/folders/fake-folder-demos?usp=sharing");
-  await page.getByTestId("release-folder-search").click();
-  await expect(page.getByTestId("release-folder-picked")).toContainText("Demos");
+  await page.getByTestId("release-drive-q").fill("https://drive.google.com/drive/folders/fake-folder-demos?usp=sharing");
+  await page.getByTestId("release-drive-search").click();
+  await expect(page.getByTestId("release-folder-link")).toContainText("Demos");
   await page.getByTestId("create-release").click();
+  await expect(page.getByTestId("draft-badge")).toHaveCount(0);
   await expect(page.getByTestId("release-page")).toBeVisible();
   const releaseId = idFromUrl(page, "releases");
   await expect(page.getByTestId("page-title")).toContainText(REL_NAME);
@@ -103,7 +110,7 @@ test("a new release from a setlist template gets its own project; tracks are add
   // the release's project is on the Money page, and the release is reachable from it
   await openTab(page, "money");
   await page.getByTestId("money-seg-projects").click();
-  const prow = page.getByTestId("projects-table").locator("tr", { hasText: REL_NAME });
+  const prow = page.getByTestId("projects-table").locator('[data-testid^="project-row-"]', { hasText: REL_NAME });
   await expect(prow).toContainText("Release");
   await prow.locator('[data-testid^="project-release-"]').click();
   await expect(page).toHaveURL(new RegExp(`/releases/${releaseId}$`));
@@ -162,8 +169,8 @@ test("a track's page: status steps, a mix added from Drive becomes v3, approving
 
   // mastered by tapping the step (already mastered on a retry: tapping would step it back)
   const mastered = page.getByTestId("track-step-mastered");
-  if (!/\bok\b/.test((await mastered.getAttribute("class")) ?? "")) await mastered.click();
-  await expect(mastered).toHaveClass(/\bok\b/);
+  if ((await mastered.getAttribute("data-reached")) !== "true") await mastered.click();
+  await expect(mastered).toHaveAttribute("data-reached", "true");
   // credits and release details
   await expect(page.getByTestId("credits")).toContainText("Lead vocals, acoustic guitar");
   await page.getByTestId("credit-who").fill("Sam");
@@ -183,7 +190,9 @@ test("a track's page: status steps, a mix added from Drive becomes v3, approving
   // back on the release the track reads mastered
   await page.locator('[data-testid^="on-release-"]').first().click();
   await expect(page.getByTestId("track-page")).toBeVisible();
-  await page.getByTestId("back").click();
+  // the last crumb is the release: it opens the release, not the song history just left
+  await page.getByTestId("breadcrumbs").getByRole("link", { name: /Wild Hearts LP/ }).last().click();
+  await expect(page.getByTestId("release-page")).toBeVisible();
   await expect(page.locator('[data-testid^="track-row-"]', { hasText: "Low Light" }).getByTestId("track-status")).toHaveText("Mastered");
   await expect(page.getByTestId("release-progress")).toHaveText(/Mastered [1-9]\d*\/10/);
 });
@@ -217,7 +226,7 @@ test("the Money tab: spent, earned and net, the Money in and Money out cards (li
   // + Money in is the Money page's form on the release's project
   await moneyIn.getByTestId("money-in-open").click();
   await expect(page.getByTestId("money-in-modal")).toBeVisible();
-  await page.getByTestId("mi-got").check();
+  await page.getByTestId("mi-got").click();
   await page.getByTestId("mi-cat").selectOption("sync");
   await page.getByTestId("mi-from").fill("Netflix sync");
   await page.getByTestId("mi-amount").fill("780");
@@ -233,10 +242,9 @@ test("the Money tab: spent, earned and net, the Money in and Money out cards (li
   await moneyOut.getByTestId("money-out-open").click();
   const out = page.getByTestId("money-out-modal");
   await expect(out).toBeVisible();
-  await out.getByTestId("mo-owe").check(); // Money out starts on We paid
+  await out.getByTestId("mo-owe").click(); // Money out starts on We paid
   await out.getByTestId("mo-kind").selectOption("pay");
   await out.getByTestId("mo-who-input").fill("Ava Strings");
-  await out.getByTestId("mo-who-other").click();
   await out.getByTestId("mo-amount").fill("200");
   await out.getByTestId("mo-what").fill("cello on Low Light");
   await expect(out.getByTestId("mo-project")).toHaveCount(0); // whole release: no Project or Track pickers

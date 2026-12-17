@@ -5,6 +5,7 @@
  */
 import { addDays } from "./shows";
 import { incomeExpected, incomeSoFar, moneyTotals, type ExpenseLike, type IncomeLike, type PayoutLike } from "./money";
+import { dateRange as fmtDateRange, duration, longDate } from "./format";
 
 export interface EntryLike {
   id: string; kind: "show" | "option" | "drive" | "stay" | "note"; date?: string; position: number; visibility?: string;
@@ -44,8 +45,7 @@ export function slotIn(day: readonly { id: string; position: number }[], o: { af
 
 /** "Sat Oct 11" for YYYY-MM-DD. */
 export function dayLabel(date: string): string {
-  const [y, m, d] = date.split("-").map(Number);
-  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }).replace(",", "");
+  return longDate(date).replace(",", "");
 }
 
 /** Every date from `from` to `to`, inclusive (empty when to is before from). */
@@ -74,9 +74,20 @@ export function tourDays<E extends EntryLike>(tour: TourLike, entries: readonly 
   };
 }
 
+/** True for a date before the tour's start or after its end (only when the tour has both dates). */
+export const isOutsideTour = (tour: TourLike, date: string): boolean => !!tour.startDate && !!tour.endDate && (date < tour.startDate || date > tour.endDate);
+
+/**
+ * The tour's days split for display, one rule for every page (Plan, Sheet, day numbers): the tour's own days in date order,
+ * numbered "Day n of m" counting only them, then days outside the tour's dates (an entry dated before or after) in date order, unnumbered.
+ */
+export function splitTourDays<D extends { date: string }>(tour: TourLike, days: readonly D[]): { own: (D & { n: number; of: number })[]; outside: D[] } {
+  const own = days.filter((d) => !isOutsideTour(tour, d.date));
+  return { own: own.map((d, i) => ({ ...d, n: i + 1, of: own.length })), outside: days.filter((d) => isOutsideTour(tour, d.date)) };
+}
+
 const toMinutes = (t: string) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
 const clock = (n: number) => `${Math.floor(n / 60) % 24}:${String(n % 60).padStart(2, "0")}`;
-const hoursText = (min: number) => { const h = Math.floor(min / 60), m = Math.round(min % 60); return m ? `${h} h ${m} min` : `${h} h`; };
 
 export type TourWarningKind = "noStay" | "openDate" | "longDrive" | "lateArrival" | "outsideDates";
 export interface TourWarning { kind: TourWarningKind; date?: string; entryId?: string; message: string }
@@ -107,7 +118,7 @@ export function tourWarnings(tour: TourLike, entries: readonly EntryLike[], show
   }
   for (const e of live) {
     if (e.kind !== "drive" || !e.date) continue;
-    if ((e.minutes ?? 0) > LONG_DRIVE_MINUTES) out.push({ kind: "longDrive", date: e.date, entryId: e.id, message: `The drive on ${dayLabel(e.date)} is ${hoursText(e.minutes!)}` });
+    if ((e.minutes ?? 0) > LONG_DRIVE_MINUTES) out.push({ kind: "longDrive", date: e.date, entryId: e.id, message: `The drive on ${dayLabel(e.date)} is ${duration(e.minutes! * 60)}` });
     if (e.leaveBy && e.minutes !== undefined) {
       const arrive = toMinutes(e.leaveBy) + Math.round(e.minutes);
       for (const s of live) {
@@ -130,21 +141,8 @@ export function tourWarnings(tour: TourLike, entries: readonly EntryLike[], show
 
 // ---------- the pages ----------
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const parts = (d: string) => { const [y, m, day] = d.split("-").map(Number); return { y, m: MONTHS[m - 1], d: day }; };
-
 /** "Mar 9–14, 2027", "Mar 30 – Apr 2, 2027", "Dec 30, 2026 – Jan 2, 2027"; one end only: "From Mar 9, 2027" / "Until Mar 14, 2027". */
-export function fmtTourDates(start?: string, end?: string): string {
-  if (!start && !end) return "No dates yet";
-  const one = (d: string) => { const p = parts(d); return `${p.m} ${p.d}, ${p.y}`; };
-  if (!end) return `From ${one(start!)}`;
-  if (!start) return `Until ${one(end)}`;
-  if (start === end) return one(start);
-  const a = parts(start), b = parts(end);
-  if (a.y !== b.y) return `${one(start)} – ${one(end)}`;
-  if (a.m !== b.m) return `${a.m} ${a.d} – ${b.m} ${b.d}, ${b.y}`;
-  return `${a.m} ${a.d}–${b.d}, ${b.y}`;
-}
+export const fmtTourDates = fmtDateRange;
 
 export const TOUR_STATUS_LABEL = { idea: "Idea", planning: "Planning", booked: "Booked", done: "Done" } as const;
 
@@ -169,7 +167,7 @@ export function attentionText(warnings: readonly { kind: TourWarningKind }[]): s
 
 /** "7 h 10 min · 463 mi"; either half alone; empty when the server has neither yet. */
 export function driveText(minutes?: number, miles?: number): string {
-  return [minutes !== undefined ? hoursText(minutes) : "", miles !== undefined ? `${Math.round(miles).toLocaleString("en-US")} mi` : ""].filter(Boolean).join(" · ");
+  return [minutes !== undefined ? duration(minutes * 60) : "", miles !== undefined ? `${Math.round(miles).toLocaleString("en-US")} mi` : ""].filter(Boolean).join(" · ");
 }
 
 /** The stat pills over the plan: shows booked, open dates and dated options, the warnings that need doing (each with its first day), and the driving. */
@@ -190,7 +188,7 @@ export function planStats(entries: readonly EntryLike[], warnings: readonly Tour
     options: live.filter((e) => e.kind === "option" && e.date).length,
     openDates: n("openDate"),
     attention,
-    driving: drives.length ? `${Math.round(miles).toLocaleString("en-US")} mi · ${Math.round(minutes / 60)} h driving` : "",
+    driving: drives.length ? `${Math.round(miles).toLocaleString("en-US")} mi · ${duration(minutes * 60)} driving` : "",
   };
 }
 
@@ -228,9 +226,9 @@ export function tourByDay(m: TourMoneyRecords, entryDates: ReadonlyMap<string, s
 
 /** Which day of the tour a date is: { n: 2, of: 5 } for the second of five days; null when it is outside the tour's days. */
 export function tourDayNumber(tour: TourLike, entries: readonly EntryLike[], date: string): { n: number; of: number } | null {
-  const { days } = tourDays(tour, entries);
-  const i = days.findIndex((d) => d.date === date);
-  return i < 0 ? null : { n: i + 1, of: days.length };
+  const { own } = splitTourDays(tour, tourDays(tour, entries).days);
+  const d = own.find((x) => x.date === date);
+  return d ? { n: d.n, of: d.of } : null;
 }
 
 /** When the tour's drive gets in on `date` as "HH:MM": the last drive (leaveBy + minutes) before the day's show entry by position, else the day's last drive. Null without one. */

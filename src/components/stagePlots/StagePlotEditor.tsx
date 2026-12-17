@@ -1,10 +1,9 @@
 "use client";
-import { BackLink } from "@/components/BackLink";
 import { useEffect, useMemo, useState } from "react";
 import Link, { useArtist, useArtistRouter as useRouter } from "@/lib/artist";
 import type { Musician, StagePlot } from "@/schema";
 import type { PlotShape } from "@/schema/stagePlots";
-import { Dialog, ErrorBox, PageTitle, Select, useCommand } from "@/components/ui";
+import { Button, ButtonLink, Dialog, ErrorBox, PageHeader, Select, useCommand, useUndo, TextArea, TextInput } from "@/components/ui";
 import { Menu } from "@/components/Menu";
 import { SaveStatus } from "@/components/SaveStatus";
 import { useCollection, useDoc, type Row } from "@/lib/firestore-hooks";
@@ -21,7 +20,7 @@ import { useRowEdits } from "./useRowEdits";
 export function StagePlotEditor({ id }: { id: string }) {
   const { doc, loading } = useDoc<StagePlot>("stagePlots", id);
   if (loading) return null;
-  if (!doc) return <div className="card" data-testid="not-found">That stage plot isn&apos;t here any more. <Link href="/stage-plots" className="font-bold">Back to Stage plots</Link></div>;
+  if (!doc) return <div className="card" data-testid="not-found">That stage plot isn&apos;t here any more. <Link href="/stage-plots" className="font-semibold">Back to Stage plots</Link></div>;
   return <Editor plot={doc} />;
 }
 
@@ -32,10 +31,10 @@ function Counter({ label, value, max, busy, onSet, testid }: { label: string; va
   return (
     <div className="flex items-center gap-2">
       <span className="font-semibold">{label}:</span>
-      <button type="button" className="btn outline sm" disabled={busy || value <= 0} onClick={() => onSet(value - 1)} aria-label={`Fewer ${label.toLowerCase()}`} data-testid={`${testid}-minus`}>−</button>
-      <input className="input w-16 text-center" type="number" min={0} max={max} inputMode="numeric" aria-label={`${label} count`} data-testid={`${testid}-count`}
+      <button type="button" className="btn ghost sm" disabled={busy || value <= 0} onClick={() => onSet(value - 1)} aria-label={`Fewer ${label.toLowerCase()}`} data-testid={`${testid}-minus`}>−</button>
+      <TextInput className="w-16 text-center" type="number" min={0} max={max} inputMode="numeric" aria-label={`${label} count`} data-testid={`${testid}-count`}
         value={text ?? String(value)} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") commit(); }} />
-      <button type="button" className="btn outline sm" disabled={busy || value >= max} onClick={() => onSet(value + 1)} aria-label={`More ${label.toLowerCase()}`} data-testid={`${testid}-plus`}>+</button>
+      <button type="button" className="btn ghost sm" disabled={busy || value >= max} onClick={() => onSet(value + 1)} aria-label={`More ${label.toLowerCase()}`} data-testid={`${testid}-plus`}>+</button>
     </div>
   );
 }
@@ -56,7 +55,7 @@ function DuplicateDialog({ plot, open, onClose }: { plot: Row<StagePlot>; open: 
     <Dialog open={open} onClose={onClose} title="Duplicate this plot" testid="plot-duplicate">
       <form className="grid gap-3" onSubmit={go}>
         <label className="grid gap-1"><span className="s">Name</span>
-          <input className="input" value={name} onChange={(e) => setName(e.target.value)} data-testid="dup-name" aria-label="Name of the copy" autoFocus /></label>
+          <TextInput value={name} onChange={(e) => setName(e.target.value)} data-testid="dup-name" aria-label="Name of the copy" autoFocus /></label>
         <div className="flex gap-2">
           <button className="btn acc" disabled={busy || !name.trim()} data-testid="dup-go">Duplicate</button>
           <button type="button" className="btn ghost" onClick={onClose} data-testid="dup-cancel">Cancel</button>
@@ -84,7 +83,7 @@ function Editor({ plot }: { plot: Row<StagePlot> }) {
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [paper, setPaper] = usePlotPaper();
   const [duplicating, setDuplicating] = useState(false);
-  const more = useCommand();
+  const more = useUndo();
   const waiting = unplaced(view);
   const armed = armedRaw && [...waiting.inputs.map((r) => r.input.id), ...waiting.mixes.map((r) => r.monitor.id)].includes(armedRaw) ? armedRaw : null;
   const highlight = [hover, selected, armed].filter((x): x is string => !!x);
@@ -99,13 +98,11 @@ function Editor({ plot }: { plot: Row<StagePlot> }) {
 
   const setInputs = (n: number) => {
     const lost = dropsWork(view, n);
-    if (lost.length && !confirm(`Lowering to ${n} removes ${lost.length === 1 ? "an input" : `${lost.length} inputs`} that ${lost.length === 1 ? "is" : "are"} placed or filled in. Remove?`)) return;
-    void saver.send("stagePlots.setInputCount", { count: n });
+    void saver.send("stagePlots.setInputCount", { count: n }, lost.length ? `Lowered to ${n} ${n === 1 ? "input" : "inputs"}, ${lost.length} removed` : undefined);
   };
   const setMixes = (n: number) => {
     const lost = view.monitors.slice(n).filter((m) => m.x !== undefined || m.musicianId || m.wants);
-    if (lost.length && !confirm(`Lowering to ${n} removes ${lost.length === 1 ? "a mix" : `${lost.length} mixes`} that ${lost.length === 1 ? "is" : "are"} placed or filled in. Remove?`)) return;
-    void saver.send("stagePlots.setMixCount", { count: n });
+    void saver.send("stagePlots.setMixCount", { count: n }, lost.length ? `Lowered to ${n} ${n === 1 ? "mix" : "mixes"}, ${lost.length} removed` : undefined);
   };
   const stageKey = `${plot.stage.widthFt}x${plot.stage.depthFt}`;
   const sizes = STAGE_PRESETS.map((p) => `${p.widthFt}x${p.depthFt}`);
@@ -121,9 +118,9 @@ function Editor({ plot }: { plot: Row<StagePlot> }) {
   async function pdf() { setPdfError(null); try { await downloadPlotPdf(plot.id, paper); } catch (e) { setPdfError((e as Error).message); } }
   async function duplicate() { rows.flush(); await saver.settle(); setDuplicating(true); }
   async function archive() {
-    if (!confirm(`Archive "${plot.name}"? Shows that picked it lose it and its engineer link stops working. You can undo this from History.`)) return;
     rows.flush(); await saver.settle();
-    if (await more.call("stagePlots.remove", { id: plot.id })) router.push("/stage-plots");
+    // Shows that picked it lose it and its engineer link stops working until Undo.
+    if (await more.run("stagePlots.remove", { id: plot.id }, { done: `Archived ${plot.name}. Shows that picked it lose it and its engineer link stops working`, key: `archive:${plot.id}` })) router.push("/stage-plots");
   }
 
   // The page title follows the saved name.
@@ -131,20 +128,19 @@ function Editor({ plot }: { plot: Row<StagePlot> }) {
   useEffect(() => { if (!admin) setSelected(null); }, [admin]);
 
   return (
-    <div className="grid gap-5" data-testid="stage-plot-page">
-      <PageTitle
-        back={<BackLink href="/stage-plots" label="All stage plots" />}
-        title={plot.name}
-        sub={`${lineup?.name ?? "Any lineup"} · v${plot.version}`}
-        actions={<>
+    <div className="grid gap-6" data-testid="stage-plot-page">
+      <PageHeader title={plot.name} parents={[{ label: "Stage plots", href: "/stage-plots" }]} meta={`${lineup?.name ?? "Any lineup"} · v${plot.version}`}
+        primary={<>
           <Select<Paper> value={paper} options={PAPER_OPTIONS} onChange={setPaper} testid="plot-paper" label="Paper size" className="print-paper" />
-          <button type="button" className="btn outline" onClick={pdf} data-testid="plot-pdf">Download PDF</button>
-          {admin && <Menu label="More actions" testid="plot" trigger={<span className="px-1 font-semibold">More ▾</span>} items={[
+          <Button onClick={pdf} testid="plot-pdf">Download PDF</Button>
+          {admin ? <Button variant="primary" onClick={done} testid="plot-done">Done</Button> : <ButtonLink variant="primary" href="/stage-plots" testid="plot-done">Done</ButtonLink>}
+        </>}
+        menu={admin ? { element: (
+          <Menu label="More actions" testid="plot" items={[
             { key: "duplicate", label: "Duplicate…", onSelect: () => void duplicate() },
             { key: "archive", label: "Archive plot", danger: true, divider: true, disabled: more.busy, onSelect: () => void archive() },
-          ]} />}
-          {admin ? <button type="button" className="btn acc" onClick={done} data-testid="plot-done">Done</button> : <Link href="/stage-plots" className="btn acc" data-testid="plot-done">Done</Link>}
-        </>} />
+          ]} />
+        ) } : undefined} />
       {pdfError && <div className="err" role="alert">{pdfError}</div>}
       <ErrorBox error={more.error} />
       {admin && <DuplicateDialog plot={plot} open={duplicating} onClose={() => setDuplicating(false)} />}
@@ -152,7 +148,7 @@ function Editor({ plot }: { plot: Row<StagePlot> }) {
       {admin && (
         <div className="card">
           <div className="flex flex-wrap items-center gap-2">
-            <input className="input min-w-48 flex-1" aria-label="Plot name" data-testid="plot-name" value={name}
+            <TextInput className="min-w-48 flex-1" aria-label="Plot name" data-testid="plot-name" value={name}
               onChange={(e) => rows.editText({ name: e.target.value })} onBlur={() => { if (!name.trim()) rows.revertText("name"); else rows.flush(); }} />
             {configurations.length > 0 && <div className="w-56"><Select value={plot.configurationId ?? ""} options={configurations.map((c) => [c.id, c.name] as const)} placeholder="Any lineup" testid="plot-lineup" label="Lineup"
               onChange={(v) => void saver.send("stagePlots.rename", { configurationId: v || null })} /></div>}
@@ -173,16 +169,16 @@ function Editor({ plot }: { plot: Row<StagePlot> }) {
         onAddItems={(items) => void saver.send("stagePlots.addItems", { items })}
         onRemoveItems={(ids) => void saver.send("stagePlots.removeItems", { ids })} />
 
-      <section className="grid gap-2"><h2 className="text-lg font-bold">Channel list</h2>
+      <section className="grid gap-2"><h2 className="text-lg font-extrabold">Channel list</h2>
         <ChannelList inputs={view.inputs} edits={rows.edits.i} onEdit={rows.editInput} onReorder={(o) => void saver.commitOrder(o)} ctl={ctl} /></section>
-      <section className="grid gap-2"><h2 className="text-lg font-bold">Monitor mixes</h2>
+      <section className="grid gap-2"><h2 className="text-lg font-extrabold">Monitor mixes</h2>
         <MixList monitors={view.monitors} edits={rows.edits.m} onEdit={rows.editMix} ctl={ctl} /></section>
 
-      <section className="grid gap-3 md:grid-cols-2">
+      <section className="grid gap-3 tablet:grid-cols-2">
         {(["bring", "need"] as const).map((k) => (
-          <label key={k} className="grid gap-1"><span className="text-lg font-bold">{k === "bring" ? "We bring" : "We need"}</span>
+          <label key={k} className="grid gap-1"><span className="text-lg font-extrabold">{k === "bring" ? "We bring" : "We need"}</span>
             {admin
-              ? <textarea className="input min-h-24" data-testid={`plot-${k}`} value={rows.edits.t[k] ?? plot[k] ?? ""} placeholder={k === "bring" ? "Our own kick mic, in-ear packs…" : "Four monitor wedges, a drum riser…"}
+              ? <TextArea className="min-h-24" data-testid={`plot-${k}`} value={rows.edits.t[k] ?? plot[k] ?? ""} placeholder={k === "bring" ? "Our own kick mic, in-ear packs…" : "Four monitor wedges, a drum riser…"}
                   onChange={(e) => rows.editText({ [k]: e.target.value })} onBlur={() => rows.flush()} />
               : <p className="whitespace-pre-wrap" data-testid={`plot-${k}`}>{plot[k] || <span className="s">Nothing listed.</span>}</p>}
           </label>

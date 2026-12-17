@@ -93,7 +93,8 @@ test("a partial venue address asks first and shows old -> new; nothing changes u
   const s = await sess();
   const out = await execTool(s, "venues.update", { id: venueId, patch: { address: { street: "9 S Broadway" } } }, noop);
   assert.equal((out.output as { needsConfirmation?: boolean }).needsConfirmation, true);
-  assert.match(out.action!.label, /address: 7 S Broadway, Denver, CO → 9 S Broadway, Denver, CO/);
+  assert.match(out.action!.label, /^Update /); // the heading is just the name; the rows below show the change
+  assert.equal(out.action!.fields?.find((f) => f.label === "Address")?.value, "9 S Broadway, Denver, CO (was 7 S Broadway, Denver, CO)");
   assert.equal(((await db.get(SYS, "venues", venueId))!.address as { street: string }).street, "7 S Broadway");
 });
 
@@ -117,7 +118,7 @@ test("read-backs use names, not ids", async () => {
   assert.equal(await readback("venues.create", { name: "Deep End" }, { id: venueId, merged: true }, s), "Deep End was already in the directory: merged into the existing venue");
   assert.equal(await readback("setlists.setItems", { showId, items: [{ type: "song" }, { type: "break" }, { type: "song" }] }, {}, s), "Set the setlist for Deep End · 2026-11-14: 2 songs");
   assert.match(await readback("artists.update", { id: TEST_ARTIST, patch: { links: { website: "x" } } }, {}, s), /^Updated the band: links \(website\)$/);
-  assert.equal(await readback("something.else", {}, {}, s), "Ran something.else");
+  assert.equal(await readback("venueEvents.setTake", {}, {}, s), "Set take"); // a command with no read-back of its own is said in words, never by its name
 });
 
 test("a checklist tick reads back the item and the show", async () => {

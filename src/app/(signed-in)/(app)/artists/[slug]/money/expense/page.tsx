@@ -1,11 +1,10 @@
 "use client";
-import { BackLink } from "@/components/BackLink";
 import { draftPath } from "@/schema/drafts";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useArtist, useArtistRouter as useRouter } from "@/lib/artist";
 import { useProfile } from "@/lib/auth";
-import { ErrorBox, PageTitle, Select, useCommand } from "@/components/ui";
+import { Drawer, ErrorBox, Select, useCommand, NativeSelect, TextInput } from "@/components/ui";
 import { CategoryField } from "@/components/money/CategoryField";
 import { GasFields, gasAmount, useGas } from "@/components/money/GasFields";
 import { DraftNote } from "@/components/drafts/UnfinishedCard";
@@ -17,6 +16,8 @@ import { fmtLong, isOff, showName } from "@/lib/shows";
 import { useTourEntries } from "@/components/tours/money";
 import type { Release, Project, Rehearsal, Show, Tour, User } from "@/schema";
 import { fileIdOf } from "@/lib/receipts";
+import { AdminMoney } from "@/components/money/AdminMoney";
+import { MyMoney } from "@/components/money/MyMoney";
 import { ReceiptPhoto } from "@/components/money/ReceiptPhoto";
 
 interface Hit { driveFileId: string; name: string; url: string }
@@ -56,7 +57,7 @@ function AddExpense() {
   const reh = useDoc<Rehearsal>("rehearsals", rehearsalId || "none");
   const rehearsal = rehearsalId ? reh.doc : null;
   // Opened from a rehearsal or show page: Save, Cancel and Back go back there.
-  const returnTo = tourId ? `/tours/${tourId}` : rehearsalId ? `/rehearsals/${rehearsalId}?tab=money` : fromShow ? `/shows/${fromShow}?tab=finances` : fromRelease ? `/releases/${fromRelease.id}?tab=money` : "/money";
+  const returnTo = tourId ? `/tours/${tourId}` : rehearsalId ? `/rehearsals/${rehearsalId}?tab=money` : fromShow ? `/shows/${fromShow}?tab=money` : fromRelease ? `/releases/${fromRelease.id}?tab=money` : "/money";
   const draft = useDraft(
     tourId ? draftPath.newUnder("tours", tourId, "expenses") : fromShow ? draftPath.newUnder("shows", fromShow, "expenses") : rehearsalId ? draftPath.newUnder("rehearsals", rehearsalId, "expenses")
       : fromProject ? draftPath.newUnder("projects", fromProject, "expenses") : draftPath.newIn("expenses"),
@@ -145,41 +146,43 @@ function AddExpense() {
   }
 
   return (
-    <div className="grid max-w-xl gap-5" data-testid="add-expense">
-      <PageTitle back={<BackLink href={returnTo} label={tourId ? tour?.name ?? "Tour" : rehearsalId ? "Rehearsal" : fromShow ? "Show" : fromRelease ? fromRelease.title : "My money"} />} title="New expense"
-        sub={rehearsal ? `Rehearsal · ${fmtLong(rehearsal.date)}` : showDoc ? showName(showDoc) : undefined} />
-      {!draft.ready ? null : <div className="card">
+    <div>
+      {/* A small record: it opens in a drawer over the Money overview, Save or Close goes back to where it came from. */}
+      {me.role === "admin" ? <AdminMoney /> : <MyMoney />}
+      <Drawer open testid="add-expense" onClose={() => void cancel()} title="New expense" header={<span className="grid"><b>New expense</b>
+        <span className="s">{rehearsal ? `Rehearsal · ${fmtLong(rehearsal.date)}` : showDoc ? showName(showDoc) : tourId ? tour?.name : ""}</span></span>}>
+      {!draft.ready ? null : <div className="grid gap-4 p-4">
         <CategoryField value={cat} options={CATEGORIES} onChange={(k) => patch({ cat: k })} testid="exp-cat" />
 
         {isGas && <GasFields g={gas} testid="exp" you hideDriver hideSetRehearsal />}
 
         <label className="grid gap-1"><span className="lbl">{isGas ? "Amount" : "How much"}</span>
-          <input className="input font-mono" inputMode="decimal" placeholder={isGas ? "Or type the amount yourself" : "$0.00"} value={amount}
+          <TextInput className="tabular-nums" inputMode="decimal" placeholder={isGas ? "Or type the amount yourself" : "$0.00"} value={amount}
             onChange={(e) => patch({ amount: e.target.value, amountEdited: e.target.value.trim() !== "" })} data-testid="exp-amount" />
           {gasAmt && <span className="s">Pre-filled from the estimate. Change it if you paid something different.</span>}
         </label>
         <label className="grid gap-1"><span className="lbl">What for</span>
-          <input className="input" placeholder={isGas ? "Gas to Fort Collins" : cat === "gear" ? "Drum heads" : "What was it"} value={what} onChange={(e) => patch({ what: e.target.value })} data-testid="expense-what" /></label>
+          <TextInput placeholder={isGas ? "Gas to Fort Collins" : cat === "gear" ? "Drum heads" : "What was it"} value={what} onChange={(e) => patch({ what: e.target.value })} data-testid="expense-what" /></label>
 
         {!fromShow && !onlyOne && <label className="grid gap-1"><span className="lbl">Project</span>
           <Select testid="exp-project" value={projectId} onChange={(v) => patch({ projectId: v })} options={openProjects.map((p) => [p.id, p.name] as [string, string])} /></label>}
         {!rehearsalId && !fromShow && <label className="grid gap-1"><span className="lbl">For a show?</span>
-          <select className="select" value={showId} onChange={(e) => patch({ showId: e.target.value })} data-testid="expense-show">
+          <NativeSelect value={showId} onChange={(e) => patch({ showId: e.target.value })} data-testid="expense-show">
             <option value="">Pick a show (optional)</option>
             {sorted.map((s) => <option key={s.id} value={s.id}>{fmtLong(s.date)} · {showName(s)}</option>)}
-          </select></label>}
+          </NativeSelect></label>}
 
         {tourId && <label className="grid gap-1"><span className="lbl">On (optional)</span>
-          <select className="select" value={tourEntryId} onChange={(e) => patch({ tourEntryId: e.target.value })} data-testid="expense-on">
+          <NativeSelect value={tourEntryId} onChange={(e) => patch({ tourEntryId: e.target.value })} data-testid="expense-on">
             <option value="">Whole tour</option>
             {tourEntries.options.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
-          </select></label>}
+          </NativeSelect></label>}
 
         {showReceipt || link ? <>
           <span className="lbl">Receipt</span>
-          <input className="input" placeholder="Paste a Drive link" value={link} onChange={(e) => patch({ link: e.target.value })} data-testid="expense-receipt" />
+          <TextInput placeholder="Paste a Drive link" value={link} onChange={(e) => patch({ link: e.target.value })} data-testid="expense-receipt" />
           <div className="flex gap-2">
-            <input className="input" placeholder="…or search Drive" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Enter" && q.trim() && find()} data-testid="receipt-search" />
+            <TextInput placeholder="…or search Drive" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Enter" && q.trim() && find()} data-testid="receipt-search" />
             <button type="button" className="btn ghost" disabled={!q.trim() || search.busy} onClick={find} data-testid="receipt-search-go">Search</button>
           </div>
           <ErrorBox error={search.error} />
@@ -204,6 +207,7 @@ function AddExpense() {
           <button className="btn acc" disabled={busy || cents <= 0 || !whatOut} onClick={save} data-testid="exp-save">{cents > 0 ? `Save ${formatCents(cents)}` : "Save"}</button>
         </div>
       </div>}
+      </Drawer>
     </div>
   );
 }

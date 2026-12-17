@@ -3,12 +3,13 @@ import Link, { useArtist, useArtistRouter as useRouter } from "@/lib/artist";
 import { useParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { AdminOnly } from "@/components/Guard";
-import { ErrorBox, useCommand } from "@/components/ui";
+import { ErrorBox, Icon, buttonClass, useCommand, useUndo } from "@/components/ui";
+import { fmtPhone } from "@/lib/venues";
 import { Menu } from "@/components/Menu";
 import { useCollection, useDoc, type Row } from "@/lib/firestore-hooks";
 import { formatCents } from "@/lib/money";
 import { fmtLongYear, showCity, showName } from "@/lib/shows";
-import { BackLink, ContactLinks, CopyButton, EntityForm, contactForm, contactInfoForm, hrefFor, useBooking, useNotFound } from "@/components/booking/common";
+import { ContactLinks, CopyButton, EntityForm, contactForm, contactInfoForm, hrefFor, useBooking, useNotFound } from "@/components/booking/common";
 import { CardGroup, DetailCard, DetailPage, KV, useSingleEdit } from "@/components/booking/DetailCards";
 import { STATUS_CHIP } from "@/components/shows/common";
 import { InlineValue, PlusButton } from "@/components/InlineValue";
@@ -30,6 +31,7 @@ function ContactPage() {
   const { doc: shared, loading } = useDoc<Contact>("contacts", id);
   const b = useBooking();
   const { call, error, busy, setError } = useCommand();
+  const undo = useUndo();
   const edit = useSingleEdit<"info">();
   const [linking, setLinking] = useState(false);
   const { artistId } = useArtist();
@@ -52,7 +54,7 @@ function ContactPage() {
   const free: PickItem[] = places.flatMap(([k, rows]) => rows
     .filter((x) => !x.contactIds?.includes(id))
     .map((x) => ({ id: `${k}:${x.id}`, name: x.name, sub: [PARENT_NOUN[k], x.address?.city].filter(Boolean).join(" · ") })));
-  const archive = async () => { if (confirm(`Archive ${c.name}?`) && (await call("contacts.remove", { id }))) router.replace("/contacts"); };
+  const archive = async () => { if (await undo.run("contacts.remove", { id }, { done: `${c.name} archived` })) router.replace("/contacts"); };
   const link = async (value: string) => {
     const [kind, parentId] = value.split(":");
     return kind && parentId ? call("contacts.attach", { contactId: id, kind, id: parentId }) : undefined;
@@ -62,12 +64,18 @@ function ContactPage() {
     ["Email", c.emails.length > 0 ? (
       <div className="grid gap-2">
         {c.emails.map((e) => (
-          <div key={e} className="flex items-center justify-between gap-2"><span className="font-mono text-sm break-all">{e}</span><CopyButton text={e} label="Copy email" /></div>
+          <span key={e} className="cg-cell contact-grid"><a href={`mailto:${e}`} className="cg-text text-sm" title={e}>{e}</a>
+            <span className="cg-icons"><a href={`mailto:${e}`} className="icon-btn sm" aria-label={`Email ${e}`} title={`Email ${e}`} data-testid="contact-email"><Icon name="mail" size={16} /></a>
+              <CopyButton icon text={e} label={`Copy ${e}`} /></span></span>
         ))}
       </div>
     ) : null],
     ["Phone", c.phones.length > 0 ? (
-      <div className="grid gap-1">{c.phones.map((p) => <span key={p} className="font-mono text-sm">{p}</span>)}</div>
+      <div className="grid gap-1">{c.phones.map((p) => (
+        <span key={p} className="cg-cell contact-grid"><span className="cg-text text-sm tabular-nums">{fmtPhone(p)}</span>
+          <span className="cg-icons"><a href={`tel:${p}`} className="icon-btn sm" aria-label={`Call ${p}`} title={`Call ${p}`}><Icon name="phone" size={16} /></a>
+            <CopyButton icon text={p} label={`Copy ${p}`} testid="copy-phone" /></span></span>
+      ))}</div>
     ) : null],
     ["Role", c.title],
     ["Links", c.links?.length ? <ContactLinks links={c.links} /> : null],
@@ -75,13 +83,13 @@ function ContactPage() {
   ];
 
   return (
-    <DetailPage testid="contact-page" back={<BackLink mode="back" href="/contacts" label="All contacts" />} title={c.name} meta={c.title}
-      more={<span className="flex flex-wrap items-center gap-2">
+    <DetailPage testid="contact-page" parents={[{ label: "Contacts", href: "/contacts" }]} title={c.name} meta={c.title}
+      primary={<>
         <WeKnowToggle kind="contact" id={id} on={!!c.weKnow} knownBy={c.knownBy} />
-        <a className="btn ghost sm" href={personSearchUrl(c.name, c.title)} target="_blank" rel="noreferrer" data-testid="contact-google">Google ↗</a>
-        <Menu label="More actions" testid="contact" trigger={<span className="px-2 text-sm font-semibold">More ▾</span>} items={[{ key: "archive", label: "Archive contact", danger: true, onSelect: archive }]} />
-      </span>}>
-      <ErrorBox error={error} />
+        <a className={buttonClass("secondary", "md")} href={personSearchUrl(c.name, c.title)} target="_blank" rel="noreferrer" data-testid="contact-google" title="Open a Google search for this person" aria-label="Search Google for this person">Search Google ↗</a>
+      </>}
+      menu={{ element: <Menu label="More actions" testid="contact" items={[{ key: "archive", label: "Archive contact", danger: true, onSelect: archive }]} /> }}>
+      <ErrorBox error={error ?? undo.error} />
       {/* A contact is this band's own (contacts/{id}.artistId): every card is private, nothing here is shared with other bands. */}
       <CardGroup kind="private">
         <DetailCard private title="Contact info" editKey="info" edit={edit} editTestid="edit-toggle"
@@ -98,7 +106,8 @@ function ContactPage() {
           {at.length === 0 && actIds.length === 0 ? <div className="empty"><span>Not linked to anything yet.</span></div> : at.map((a) => (
             <div key={a.kind + a.id} className="d-row" data-testid={`works-${a.name}`}>
               <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-                <Link href={hrefFor(a.kind, a.id)} className="font-bold text-[var(--accent-text)] hover:underline">{a.name}</Link><span className="d-muted">{[a.kind, ...a.roles].join(" · ")}</span>
+                <Link href={hrefFor(a.kind, a.id)} className="font-semibold text-[var(--accent-text)] underline" data-testid={`works-link-${a.name}`}>{a.name}</Link><span className="d-muted">{a.kind}</span>
+                {a.roles.map((r) => <span key={r} className="chip m" data-testid={`works-role-${a.name}-${r}`}>{r === "books" ? "Booking" : r === "day-of" ? "Day-of" : r}</span>)}
               </div>
               <RowX label={`Remove ${c.name} from ${a.name}`} disabled={busy} testid={`works-remove-${a.name}`}
                 onClick={() => void call("contacts.detach", { contactId: id, kind: PARENT[a.kind], id: a.id })} />
@@ -107,7 +116,7 @@ function ContactPage() {
           {actIds.map((actId) => (
             <ActRow key={actId} actId={actId} disabled={busy} onRemove={() => void call("contacts.detach", { contactId: id, kind: "acts", id: actId })} contactName={c.name} />
           ))}
-          {at.length + actIds.length > 0 && <span className="s" data-testid="works-foot">× takes {c.name} off that place; they stay in Contacts.</span>}
+          {at.length + actIds.length > 0 && <span className="s" data-testid="works-foot">Remove a row to take {c.name} off that place; they stay in Contacts.</span>}
         </DetailCard>
         <PickDialog open={linking} onClose={() => { setError(null); setLinking(false); }} title="Link a place" subtitle={`For ${c.name}`} testid="works-add"
           findLabel="Find it" placeholder="Name, kind or city" addLabel="Link" busy={busy} error={error} items={free}
@@ -131,7 +140,7 @@ function ActRow({ actId, contactName, disabled, onRemove }: { actId: string; con
   return (
     <div className="d-row" data-testid={`works-${act.name}`}>
       <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-        <Link href={hrefFor("act", actId)} className="font-bold text-[var(--accent-text)] hover:underline">{act.name}</Link><span className="d-muted">act</span>
+        <Link href={hrefFor("act", actId)} className="font-semibold text-[var(--accent-text)] underline">{act.name}</Link><span className="d-muted">act</span>
       </div>
       <RowX label={`Remove ${contactName} from ${act.name}`} disabled={disabled} testid={`works-remove-${act.name}`} onClick={onRemove} />
     </div>
@@ -194,7 +203,7 @@ function MoneyCard({ contactId }: { contactId: string }) {
               <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
                 <b>{r.date ? fmtLongYear(r.date) : "No date"}</b><span>{r.what}</span><span className="d-muted">{r.kind}{r.open ? " · we owe" : ""}</span>
               </div>
-              <span className="font-mono text-sm">{formatCents(r.amount)}</span>
+              <span className="tabular-nums text-sm">{formatCents(r.amount)}</span>
             </div>
           ))}
         </div>

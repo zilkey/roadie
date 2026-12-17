@@ -15,13 +15,14 @@ import { ContactLinks, hrefFor, type Noted } from "@/components/booking/common";
 import type { Contact } from "@/schema";
 
 import type { Row } from "@/lib/firestore-hooks";
+import { Icon } from "@/components/ui/icons";
 
 const hostOf = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return u; } };
 
 /** The button, for the Contacts card's header. */
 export function FindTeamButton({ busy, onClick }: { busy: boolean; onClick(): void }) {
   return (
-    <button type="button" className="btn soft sm" disabled={busy} onClick={onClick} data-testid="act-find-team">
+    <button type="button" className="btn ghost sm" disabled={busy} onClick={onClick} data-testid="act-find-team">
       {busy ? "Looking…" : "Find their team"}
     </button>
   );
@@ -50,7 +51,7 @@ export function TeamFindings({ result, actId, actName, hasWebsite, contacts, lin
   const where = `${result.read.length ? `${result.read.length} page${result.read.length === 1 ? "" : "s"}` : ""}${result.read.length && result.searched ? " and " : ""}${result.searched ? "a Google search" : ""}`;
 
   return (
-    <div className="grid gap-3 rounded-xl border border-[var(--divider)] p-3" data-testid="act-team">
+    <div className="grid gap-3 rounded-card border border-[var(--divider)] p-3" data-testid="act-team">
       <div className="flex items-start justify-between gap-2">
         <span className="grid gap-0.5">
           <b>{result.people.length ? `Found ${result.people.length} on the web` : `Couldn't find ${actName}'s team`}</b>
@@ -61,7 +62,7 @@ export function TeamFindings({ result, actId, actName, hasWebsite, contacts, lin
             {!hasWebsite && " Add their website under About and try again for a closer look."}
           </span>
         </span>
-        <button type="button" className="btn ghost sm" aria-label="Close" onClick={onClose} data-testid="act-team-close">×</button>
+        <button type="button" className="btn ghost sm" aria-label="Close" onClick={onClose} data-testid="act-team-close"><Icon name="close" size={16} /></button>
       </div>
       <ErrorBox error={error} />
       {result.people.map((p, i) => {
@@ -74,7 +75,7 @@ export function TeamFindings({ result, actId, actName, hasWebsite, contacts, lin
             <span className="grid min-w-0 flex-[1_1_240px] gap-0.5">
               <span className="flex flex-wrap items-baseline gap-x-2">
                 {contactId
-                  ? <Link href={hrefFor("contact", contactId)} className="font-bold text-[var(--accent-text)] hover:underline" data-testid={`act-team-link-${i}`}>{p.name ?? p.email}</Link>
+                  ? <Link href={hrefFor("contact", contactId)} className="font-semibold text-[var(--accent-text)] hover:underline" data-testid={`act-team-link-${i}`}>{p.name ?? p.email}</Link>
                   : <b>{p.name ?? p.email}</b>}
                 <span className="chip">{TEAM_ROLE_LABEL[p.role]}</span>
                 {p.company && <span className="s">{p.company}</span>}
@@ -90,7 +91,7 @@ export function TeamFindings({ result, actId, actName, hasWebsite, contacts, lin
             {contactId
               ? (
                 <span className="flex items-center gap-2">
-                  {patch && <button type="button" className="btn soft sm" disabled={busy} onClick={() => void addInfo(c!, patch)} data-testid={`act-team-update-${i}`}>Add their info</button>}
+                  {patch && <button type="button" className="btn ghost sm" disabled={busy} onClick={() => void addInfo(c!, patch)} data-testid={`act-team-update-${i}`}>Add their info</button>}
                   {c && !isLinked
                     ? <button type="button" className="btn acc sm" disabled={busy} onClick={() => void link(c)} data-testid={`act-team-attach-${i}`}>Link</button>
                     : <Link href={hrefFor("contact", contactId)} className="chip a" data-testid={`act-team-added-${i}`}>In contacts →</Link>}

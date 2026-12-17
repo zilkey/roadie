@@ -113,3 +113,27 @@ test("festivals.setYear: per user and per artist, all years by default", async (
   await dispatch("festivals.setYear", bearer(hugo.token), { year: null });
   assert.equal(await year(hugo.token), null);
 });
+
+test("prefs.setListView: per person, per band and per page; a field left out stays; Roadie isn't offered it", async () => {
+  const { listViews } = await import("@/server/prefs");
+  const { isExcluded } = await import("@/server/assistant/policy");
+  const rudy = await makeUser("rudy@example.com", "admin");
+  const hugo = await makeUser("hugo@example.com", "member");
+  const call = (tok: string, body: unknown) => dispatch("prefs.setListView", bearer(tok), body);
+  assert.deepEqual(await listViews(rudy.uid, TEST_ARTIST), {});
+  assert.equal((await call(rudy.token, { page: "songs", view: "list" })).status, 200);
+  assert.equal((await call(rudy.token, { page: "songs", order: ["title", "bpm"], hidden: ["key"], groupBy: "status" })).status, 200);
+  assert.deepEqual((await listViews(rudy.uid, TEST_ARTIST)).songs, { view: "list", order: ["title", "bpm"], hidden: ["key"], groupBy: "status" }, "the view set earlier stays");
+  assert.equal((await call(rudy.token, { page: "songs", hidden: [] })).status, 200);
+  assert.deepEqual((await listViews(rudy.uid, TEST_ARTIST)).songs, { view: "list", order: ["title", "bpm"], hidden: [], groupBy: "status" });
+  await call(rudy.token, { page: "*", view: "grid" });
+  await call(rudy.token, { page: "booking-venues", groupBy: "none" });
+  assert.deepEqual(Object.keys(await listViews(rudy.uid, TEST_ARTIST)).sort(), ["*", "booking-venues", "songs"]);
+  assert.deepEqual(await listViews(rudy.uid, "other-band"), {}, "another band keeps its own");
+  assert.deepEqual(await listViews(hugo.uid, TEST_ARTIST), {}, "nobody else's changes");
+  assert.equal((await call(hugo.token, { page: "songs", view: "grid" })).status, 200, "a member sets their own too");
+  assert.equal((await call(rudy.token, { page: "songs", view: "sheet" })).status, 400);
+  assert.equal((await call(rudy.token, { page: "Not A Page", view: "list" })).status, 400);
+  assert.equal((await call(rudy.token, { page: "songs", extra: 1 })).status, 400);
+  assert.ok(isExcluded("prefs.setListView"));
+});

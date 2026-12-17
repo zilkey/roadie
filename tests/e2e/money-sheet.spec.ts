@@ -24,6 +24,7 @@ test("an admin chooses their own Money sheet, and Send to sheet fills its Roadie
 
   // Off until a sheet is chosen
   await openTab(page, "money");
+  await page.getByTestId("money-more").click();
   await expect(page.getByTestId("money-sheet-send")).toHaveAttribute("title", /Choose a Money sheet/);
   await expect(page.getByTestId("money-sheet-send")).toBeDisabled();
 
@@ -42,6 +43,7 @@ test("an admin chooses their own Money sheet, and Send to sheet fills its Roadie
   await expect(card.getByTestId("money-sheet-whose-band")).toBeChecked();
 
   await openTab(page, "money");
+  await page.getByTestId("money-more").click();
   await page.getByTestId("money-sheet-send").click();
   const dlg = page.getByTestId("money-sheet-result");
   await expect(dlg).toBeVisible();

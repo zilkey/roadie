@@ -35,7 +35,7 @@ const row = (page: Page, id: string) => page.locator(`[data-testid="shows-row"][
 // The tab's own columns: custom field columns (.cf) come and go with Admin > Custom fields, which other specs change in parallel.
 const heads = (page: Page, tab: string) => page.getByTestId(`shows-table-${tab}`).locator("th:not(.cf)");
 
-test("Booked it turns a pitch into a show with a set length, show start and a deal; the calendar event goes out only from its button", async ({ page, request }) => {
+test("Booked it turns a pitch into a show; the calendar event goes out only from its button", async ({ page, request }) => {
   type CalEv = { id: string; title: string; attendees: { email: string }[]; start: string };
   const calIds = new Set(((await (await request.get(`${CAL}/events`)).json()) as CalEv[]).map((e) => e.id)); // fake state outlives runs
   await signInAs(page, "rudy");
@@ -44,38 +44,22 @@ test("Booked it turns a pitch into a show with a set length, show start and a de
   await page.getByTestId("pitch-list").locator("tr", { hasText: "Heron Theatre" }).locator("[data-testid^='flag-'][data-flagged='1']").click(); // the filled flag opens the pitch
   await expect(page.getByTestId(/^pitch-(page|body)$/)).toBeVisible();
   const pitchUrl = page.url();
-  await page.goto(pitchUrl.replace("/booking/pitches/", "/shows/new?pitch=")); // Booked it's form lives on the pitch page; this route stays for Roadie
-
-  // prefilled from the pitch
-  await expect(page.getByTestId("new-show")).toBeVisible();
-  await expect(page.getByTestId("show-venue")).not.toHaveValue("");
-  await expect(page.getByTestId("billed-as")).toHaveValue("full-band");
-  for (const n of ["Nora", "Rudy", "Hugo", "Felix", "Iris"]) await expect(page.getByTestId(`play-${n}`)).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByTestId("sound")).toHaveValue("venueProvided");
-
-  // billed as fills who's playing, and stays editable
-  await page.getByTestId("billed-as").selectOption("duo");
-  await expect(page.getByTestId("play-Hugo")).toHaveAttribute("aria-pressed", "false");
-  await page.getByTestId("billed-as").selectOption("full-band");
-  await expect(page.getByTestId("play-Hugo")).toHaveAttribute("aria-pressed", "true");
-
-  await page.getByTestId("show-date").fill(BOOKED);
-  await page.getByTestId("show-set").fill("20:00");
-  await page.getByTestId("show-showStart").fill("19:30");
-  await page.getByTestId("show-length").fill("1h 30m");
-  await expect(page.getByTestId("show-length-says")).toHaveText("1 hour 30 minutes · ends at 9:30 PM");
-  await expect(page.getByTestId("show-notes")).toHaveCount(0);
-  await page.getByTestId("sound").selectOption("bandProvided");
-  await page.getByTestId("need-poster").click();
-  await expect(page.getByTestId("need-poster")).toBeChecked();
-  await page.getByTestId("need-merch").click();
-  await expect(page.getByTestId("need-merch")).toBeChecked();
-  await page.getByTestId("deal-guarantee").fill("400");
-  await page.getByTestId("show-save").click();
-  // a pitch becoming a show is celebrated
-  await expect(page.getByTestId("celebration-title")).toHaveText("It's a show!");
-  await expect(page.getByTestId("celebration-text")).toContainText("Heron Theatre");
-
+  await page.getByTestId("booked-it").click();
+  await page.getByTestId("book-date-other").check();
+  await page.getByTestId("book-other-date").fill(BOOKED);
+  await expect(page.getByTestId("book-dialog")).toBeVisible(); // Booked it is a modal
+  await page.getByTestId("book-submit").click();
+  // Create show goes to the new show, where a pitch becoming a show is celebrated: the headline, confetti and stage lights,
+  // and the standard toast with Undo (which this test leaves alone: the show is used below)
+  await expect(page.getByTestId("show-page")).toBeVisible();
+  await expect(page.getByTestId("booked-title")).toHaveText("You booked Heron Theatre!");
+  await expect(page.getByTestId("booked-text")).toContainText(/\w{3}, \w{3} \d+/);
+  await expect(page.getByTestId("confetti")).toBeAttached();
+  await expect(page.getByTestId("stage-lights")).toBeAttached();
+  await expect(page.getByTestId("toast").filter({ hasText: "You booked Heron Theatre!" }).getByTestId("undo-button")).toBeVisible();
+  await page.goto(pitchUrl);
+  await expect(page.getByTestId("status-chip")).toHaveText("Booked");
+  await page.locator('[data-testid^="pitch-show-"]').first().click();
   await expect(page.getByTestId("show-page")).toBeVisible();
   const id = showId(page);
 
@@ -144,13 +128,13 @@ test("Ask who's free: the pitch's dates ahead are picked, and Send says why it's
   await expect(page.getByTestId("ask-message")).toHaveValue("Hey all, Marisol in early March. In?");
   await expect(page.getByTestId("ask-message-dates")).toContainText(fmtPitchDate(EARLY));
   await page.getByTestId("ask-message-reset").click();
-  await expect(page.getByTestId("ask-message")).toHaveValue(new RegExp(`show at Marisol' Other Side in Denver, CO on ${fmtPitchDate(EARLY)}\\. Can you play\\?`));
+  await expect(page.getByTestId("ask-message")).toHaveValue(new RegExp(`show at Marisol's Other Side in Denver, CO on ${fmtPitchDate(EARLY)}\\. Can you play\\?`));
   await page.getByTestId("pitch-dates-remove-1").click();
   await expect(page.getByTestId("ask-send")).toBeEnabled();
   await expect(page.getByTestId("ask-send-why")).toHaveCount(0);
   // the column's × takes the date off the pitch again
   await page.getByTestId("pitch-dates-remove-0").click();
-  await expect(page.getByTestId("save-status")).toHaveText("Saved");
+  await expect(page.getByTestId("save-status")).toHaveText(/^Saved/);
   await expect(page.getByTestId("ask-no-dates")).toBeVisible();
 });
 
@@ -241,18 +225,20 @@ test("Shows list: title row with New show and no subtitle; one table per tab; th
   await expect(head.locator(".page-meta")).toHaveCount(0);
   await expect(page.getByText("Upcoming, played, canceled and dropped.")).toHaveCount(0);
 
-  await expect(heads(page, "upcoming")).toHaveText(["Date", "Venue", "Address", "Load in", "Sound check", "Doors", "Show starts", "Set starts", "Sound", "Contact", "Setlist"]);
+  await expect(heads(page, "upcoming")).toHaveText(["Date", "Venue", "Status", "Address", "Load in", "Sound check", "Doors", "Show starts", "Set starts", "Sound", "Contact", "Setlist"]);
   const hi = page.getByTestId("shows-row").filter({ hasText: "Deep End" }).filter({ hasText: mmmD(SEED.deepEnd) });
-  await expect(hi.locator("td").nth(5)).toHaveText("8:30 pm"); // doors
+  await expect(hi.getByTestId("shows-status")).toHaveText("Confirmed"); // a hold never looks confirmed
+  await expect(hi.locator("td").nth(6)).toHaveText("8:30 pm"); // doors
   await expect(hi.locator("td.addr a")).toHaveAttribute("href", /google\.com\/maps\/search\/\?api=1&query=7%20S%20Broadway/);
-  await expect(hi.locator("td").nth(8)).toHaveText("They provide");
+  await expect(hi.locator("td").nth(9)).toHaveText("They provide");
   await expect(hi.locator("td.contact")).toHaveCount(1);
   const lake = page.getByTestId("shows-row").filter({ hasText: "Pine Hollow Lounge" }).first();
-  await expect(lake.locator("td").nth(3)).toHaveText("—"); // no load-in
-  await expect(lake.locator("td").nth(3).locator(".dash")).toHaveCount(1);
+  await expect(lake.getByTestId("shows-status")).toHaveText("Hold");
+  await expect(lake.locator("td").nth(4)).toHaveText("—"); // no load-in
+  await expect(lake.locator("td").nth(4).locator(".dash")).toHaveCount(1);
 
   await page.getByTestId("shows-filter-played").click();
-  await expect(page).toHaveURL(/#played$/);
+  await expect(page).toHaveURL(/\?tab=played$/);
   await expect(heads(page, "played")).toHaveText(["Date", "Venue", "Duration", "Total income", "Total expenses", "Net"]);
   const creamery = page.getByTestId("shows-row").filter({ hasText: "Creamery Arts Center" });
   await expect(creamery.locator("td").nth(2)).toHaveText("50m");
@@ -262,9 +248,9 @@ test("Shows list: title row with New show and no subtitle; one table per tab; th
   await expect(page.getByTestId("shows-filter-played")).toHaveAttribute("aria-selected", "true");
   await expect(page.getByTestId("shows-table-played")).toBeVisible();
   await page.getByTestId("shows-filter-dropped").click();
-  await expect(page).toHaveURL(/#dropped$/);
+  await expect(page).toHaveURL(/\?tab=dropped$/);
   await page.getByTestId("shows-filter-canceled").click();
-  await expect(page).toHaveURL(/#canceled$/);
+  await expect(page).toHaveURL(/\?tab=canceled$/);
 
   const hugo = await as(browser, "hugo");
   await hugo.page.goto(A("/shows#played"));
@@ -293,7 +279,7 @@ test("Shows list: Played Net column matches the show page's Net card; members ha
     await page.goto(A("/shows#played"));
     const listed = (await page.locator(`[data-testid="shows-row"][data-id="${id}"]`).getByTestId("shows-net").innerText()).trim();
     await page.goto(A(`/shows/${id}`));
-    await page.getByTestId("show-tab-finances").click();
+    await page.getByTestId("show-tab-money").click();
     const card = (await page.getByTestId("net-net").innerText()).trim(); // "$1,234.56": the list shows whole dollars
     const cents = Math.round(parseFloat(card.replace(/[$,]/g, "")) * 100);
     const dollars = `${cents < 0 ? "-" : ""}$${Math.round(Math.abs(cents) / 100).toLocaleString("en-US")}`;
@@ -329,4 +315,38 @@ test("Shows list: totals come from the show's money, even when its stored totals
   } finally {
     if (saved.totals) await request.patch(`${url}?updateMask.fieldPaths=totals`, { headers: owner, data: { fields: { totals: saved.totals } } });
   }
+});
+
+test("A played show offers How'd it go? on Show details and in its menu; an upcoming show doesn't", async ({ page }) => {
+  await signInAs(page, "rudy");
+  await page.goto(A("/shows#played"));
+  // The hash picks the tab after load: wait for the Played table, or the first row read is an upcoming show's.
+  const id = await page.getByTestId("shows-table-played").getByTestId("shows-row").first().getAttribute("data-id");
+  await page.goto(A(`/shows/${id}`));
+  await expect(page.getByTestId("after-entry")).toContainText("How'd it go?");
+  await expect(page.getByTestId("after-entry-link")).toHaveText("Rate the night");
+  await page.getByTestId("show-menu").click();
+  await expect(page.getByTestId("show-after")).toHaveText("How'd it go?");
+  await page.keyboard.press("Escape");
+  await page.getByTestId("after-entry-link").click();
+  await expect(page).toHaveURL(new RegExp(`/shows/${id}/after$`));
+  await expect(page.getByTestId("after-page")).toBeVisible();
+
+  await page.goto(A("/shows#upcoming"));
+  const up = await page.getByTestId("shows-row").first().getAttribute("data-id");
+  await page.goto(A(`/shows/${up}`));
+  await expect(page.getByTestId("show-page")).toBeVisible();
+  await expect(page.getByTestId("after-entry")).toHaveCount(0);
+  await page.getByTestId("show-menu").click();
+  await expect(page.getByTestId("show-after")).toHaveCount(0);
+});
+
+test("Old ?tab=finances links still open a show's Money tab", async ({ page }) => {
+  await signInAs(page, "rudy");
+  await page.goto(A("/shows#played"));
+  const id = await page.getByTestId("shows-row").first().getAttribute("data-id");
+  await page.goto(A(`/shows/${id}?tab=finances`));
+  await expect(page.getByTestId("show-tab-money")).toHaveAttribute("aria-selected", "true");
+  await page.goto(A(`/shows/${id}?tab=money`));
+  await expect(page.getByTestId("show-tab-money")).toHaveAttribute("aria-selected", "true");
 });

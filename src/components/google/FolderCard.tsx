@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { ErrorBox, useCommand } from "@/components/ui";
+import { ErrorBox, useCommand, TextInput } from "@/components/ui";
 import type { Folder, Status } from "./shared";
 
 /** What each folder card says and which command saves it. Test ids keep the band folder's "band-folder-*" names. */
@@ -104,12 +104,12 @@ export function FolderCard({ which, status, onChange }: { which: keyof typeof FO
         <form className="grid gap-2" onSubmit={find} data-testid={`${c.tid}-form`}>
           <label htmlFor={`${c.tid}-q`} className="lbl">Folder name, or paste a Drive folder link</label>
           <div className="flex gap-2">
-            <input id={`${c.tid}-q`} className="input" value={q} autoFocus onChange={(e) => { setQ(e.target.value); setFound(null); setError(null); }} data-testid={`${c.tid}-q`} />
+            <TextInput id={`${c.tid}-q`}  value={q} autoFocus onChange={(e) => { setQ(e.target.value); setFound(null); setError(null); }} data-testid={`${c.tid}-q`} />
             <button className="btn ghost" disabled={busy || !q.trim()} data-testid={`${c.tid}-search`}>{isLink ? "Use link" : "Search"}</button>
           </div>
           {found && found.length === 0 && <span className="s" data-testid={`${c.tid}-empty`}>No folders with that name in the band&apos;s Drive.</span>}
           {(found ?? []).map((x) => (
-            <div key={x.id} className="flex items-center gap-2 rounded-lg border border-line p-2" data-testid={`${c.tid}-hit-${x.name}`}>
+            <div key={x.id} className="flex items-center gap-2 rounded-control border border-line p-2" data-testid={`${c.tid}-hit-${x.name}`}>
               <span className="grid min-w-0 flex-1"><b className="truncate text-sm">{x.name}</b><span className="s">{x.ownerEmail}</span></span>
               <a className="btn ghost sm" href={x.url} target="_blank" rel="noreferrer">Open</a>
               <button type="button" className="btn acc sm" disabled={busy || x.id === f?.id} onClick={() => choose(x.id)} data-testid={`${c.tid}-choose`}>{x.id === f?.id ? "Current" : "Choose"}</button>
@@ -117,7 +117,7 @@ export function FolderCard({ which, status, onChange }: { which: keyof typeof FO
           ))}
           <ErrorBox error={error} />
           <div className="card-foot"><div className="end">
-            <button type="button" className="btn text" onClick={() => { setOpen(false); setQ(""); setFound(null); setError(null); }} data-testid={`${c.tid}-cancel`}>Cancel</button>
+            <button type="button" className="btn quiet" onClick={() => { setOpen(false); setQ(""); setFound(null); setError(null); }} data-testid={`${c.tid}-cancel`}>Cancel</button>
           </div></div>
         </form>
       )}

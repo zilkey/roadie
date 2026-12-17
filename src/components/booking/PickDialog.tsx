@@ -1,7 +1,8 @@
 "use client";
 import { useState } from "react";
-import { Dialog, ErrorBox } from "@/components/ui";
+import { Dialog, ErrorBox, TextInput } from "@/components/ui";
 import { DialogClose, DialogFoot } from "@/components/booking/AddContactDialog";
+import { Icon } from "@/components/ui/icons";
 
 export interface PickItem { id: string; name: string; /** The muted line under the name (a kind, a city). */ sub?: string; /** Higher comes first (suggestions); ties go A to Z. */ rank?: number }
 
@@ -40,7 +41,7 @@ function Picker({ findLabel, placeholder, items, addLabel, busy, onPick, onCance
     <>
       <label className="grid gap-1">
         <span className="lbl">{findLabel}</span>
-        <input className="input" placeholder={placeholder} value={q} autoFocus data-testid={`${testid}-find`}
+        <TextInput placeholder={placeholder} value={q} autoFocus data-testid={`${testid}-find`}
           onChange={(e) => { setQ(e.target.value); setPicked(null); }} />
       </label>
       <div className="hit-list" data-testid={`${testid}-hits`}>
@@ -62,7 +63,7 @@ function Picker({ findLabel, placeholder, items, addLabel, busy, onPick, onCance
 export function RowX({ label, onClick, disabled, testid }: { label: string; onClick(): void; disabled?: boolean; testid?: string }) {
   return (
     <button type="button" className="row-x" aria-label={label} title={label} disabled={disabled} onClick={onClick} data-testid={testid}>
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12" /></svg>
+      <Icon name="close" size={16} />
     </button>
   );
 }

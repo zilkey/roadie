@@ -30,10 +30,10 @@ export function SongTodosCard({ showId, artistId, admin }: { showId: string; art
   if (!rows.length) return null;
   return (
     <section className="mt-6 grid gap-4" data-testid="song-todos">
-      <h2 className="text-lg font-bold">Songs</h2>
+      <h2 className="text-lg font-extrabold">Songs</h2>
       {rows.map(({ s, lists }) => (
         <div key={s.id} className="grid gap-2" data-testid={`song-todos-${s.id}`}>
-          <h3 className="font-bold"><Link href={`/songs/${s.id}`} className="underline" data-testid="song-todos-title">{s.title}</Link></h3>
+          <h3 className="font-extrabold"><Link href={`/songs/${s.id}`} className="underline" data-testid="song-todos-title">{s.title}</Link></h3>
           {lists.map((l) => (
             <ChecklistCard key={l.id} host={{ kind: "song", id: s.id, artistId, checklists: s.checklists ?? [] }} list={l} admin={admin} templateLive={!!l.templateId && live.has(l.templateId)} />
           ))}

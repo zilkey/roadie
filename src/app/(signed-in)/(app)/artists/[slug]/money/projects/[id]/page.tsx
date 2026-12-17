@@ -7,6 +7,6 @@ import { Project } from "@/components/money/Project";
 export default function ProjectRoute() {
   const { id } = useParams<{ id: string }>();
   const p = useProfile();
-  if (p.role !== "admin") return <div className="empty"><span>Project money is for admins.</span> <Link href="/money/projects" className="font-bold">Back to Projects</Link></div>;
+  if (p.role !== "admin") return <div className="empty"><span>Project money is for admins.</span> <Link href="/money/projects" className="font-semibold">Back to Projects</Link></div>;
   return <Project id={id} />;
 }

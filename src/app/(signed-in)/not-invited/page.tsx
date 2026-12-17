@@ -17,7 +17,7 @@ export default function NotInvited() {
   }, [state.status, router]);
   const email = state.status === "notInvited" ? state.email : undefined;
   return (
-    <main className="mx-auto grid min-h-dvh max-w-md content-center gap-4 px-4 py-10" data-testid="not-invited">
+    <main className="mx-auto grid min-h-dvh max-w-md content-center gap-4 px-4 py-12" data-testid="not-invited">
       <h1 className="page-title">This account can&apos;t sign in</h1>
       <p>{email ? <b>{email}</b> : "That Google account"} can&apos;t be used to sign in to Roadie. Try a different Google account.</p>
       <Link href="/signin" className="btn acc" data-testid="try-again">Try a different account</Link>

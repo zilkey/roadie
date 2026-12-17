@@ -7,8 +7,9 @@ import type { z } from "zod";
 import { BUILTIN_VENUE_TYPES } from "@/schema";
 import type { CardField } from "@/schema/assistant";
 import { REGION_LABEL } from "@/components/booking/listRows";
-import { fmtField } from "./policy";
+import { fmtField, sharedVenueFields } from "./policy";
 import { makeCtx, runAs, type Session } from "./run";
+import { money } from "@/lib/format";
 
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 export interface Option { value: string; label: string }
@@ -95,27 +96,39 @@ const ID_KINDS: Record<string, string> = {
 };
 const ID_LABEL: Record<string, string> = { contactIds: "Contacts", promoterIds: "Promoters", venueIds: "Venues", personnel: "Playing" };
 const MAX_VALUE = 200;
+/** "venues" -> "venue": how a record's kind reads in a card ("Lost Lake Lounge (venue)"). */
+export const KIND_NOUN: Record<string, string> = { venues: "venue", promoters: "promoter", festivals: "festival", acts: "act", contacts: "contact", shows: "show", editions: "festival year", pitches: "pitch", musicians: "band member" };
+/** A kind said either way ("venue" or "venues") as the collection name. */
+export const collectionOf = (kind: string) => (Object.hasOwn(KIND_NOUN, kind) ? kind : Object.hasOwn(KIND_NOUN, `${kind}s`) ? `${kind}s` : undefined);
+/** A record's name with what it is: "Lost Lake Lounge (venue)". Never its id: when the name can't be found, just what it is ("the venue"). */
+export const recordLabel = (kind: string, name: string | undefined) => { const c = collectionOf(kind); return name ? (c ? `${name} (${KIND_NOUN[c]})` : name) : `the ${c ? KIND_NOUN[c] : "record"}`; };
+const isKindRef = (v: unknown): v is { kind: string; id: string } => !!v && typeof v === "object" && typeof (v as Row).kind === "string" && typeof (v as Row).id === "string" && !!collectionOf((v as Row).kind as string);
+const LABEL_OVERRIDE: Record<string, string> = { attachTo: "Attach to" };
 
 function text(k: string, v: unknown): string {
   if (v === null || v === undefined || v === "") return "";
   if (k === "address" || k === "sound") return fmtField(k, v);
   if (typeof v === "boolean") return v ? "Yes" : "No";
-  if (typeof v === "number") return /^amount$|Cents$/.test(k) ? `$${(v / 100).toFixed(v % 100 ? 2 : 0)}` : String(v);
+  if (typeof v === "number") return /^amount$|Cents$/.test(k) ? money(v, { cents: "auto", group: false }) : String(v);
   if (typeof v === "string") return ENUM_LABEL[k]?.[v] ?? v;
   if (Array.isArray(v)) return v.map((x) => (x && typeof x === "object" ? ((x as Row).url ?? (x as Row).label ?? (x as Row).name ?? text("", x)) : text(k, x))).filter(Boolean).join(", ");
-  return Object.entries(v as Row).map(([k2, x]) => { const t = text(k2, x); return t && `${SHORT[k2] ?? humanize(k2)} ${t}`; }).filter(Boolean).join(", ");
+  // Ids and field keys mean nothing to a person: they never reach a card.
+  return Object.entries(v as Row).filter(([k2]) => k2 !== "id" && !/Ids?$/.test(k2)).map(([k2, x]) => { const t = text(k2, x); return t && `${SHORT[k2] ?? humanize(k2)} ${t}`; }).filter(Boolean).join(", ");
 }
 
 /**
  * The card's rows for a command's input: the fields of `patch` for an update, the input itself otherwise. Ids read as the
  * record's name, list values (venue types) as their label, and a pick as a dropdown.
  */
-export async function cardFields(name: string, input: unknown, picks: Pick[], labels: Record<string, Option[]>, nameOf: (kind: string, id: string) => Promise<string | undefined>): Promise<CardField[]> {
+export async function cardFields(name: string, input: unknown, picks: Pick[], labels: Record<string, Option[]>, nameOf: (kind: string, id: string) => Promise<string | undefined>, before?: Row): Promise<CardField[]> {
   const i = (input ?? {}) as Row;
   const [obj, prefix] = typeof i.id === "string" && i.patch && typeof i.patch === "object" ? [i.patch as Row, "patch."] : [i, ""];
   const rows: CardField[] = [];
+  const target = prefix ? undefined : (isKindRef(i) ? { kind: i.kind as string, id: i.id as string } : undefined); // contacts.attach / detach: {kind, id, contactId}
   for (const [k, v] of Object.entries(obj)) {
     if (k === "id" || k === "matchKey") continue;
+    if (target && k === "kind") { rows.push({ label: "For", value: recordLabel(target.kind, await nameOf(collectionOf(target.kind)!, target.id).catch(() => undefined)) }); continue; }
+    if (isKindRef(v)) { rows.push({ label: LABEL_OVERRIDE[k] ?? humanize(k), value: recordLabel(v.kind, await nameOf(collectionOf(v.kind)!, v.id).catch(() => undefined)) }); continue; }
     const path = prefix + k;
     const pick = picks.find((p) => p.path === path);
     const label = ID_LABEL[k] ?? SHORT[k] ?? (ID_KINDS[k] ? humanize(k.replace(/Ids?$/, "")) : humanize(k));
@@ -126,7 +139,11 @@ export async function cardFields(name: string, input: unknown, picks: Pick[], la
       value = (await Promise.all(ids.map(async (id) => (await nameOf(ID_KINDS[k], id).catch(() => undefined)) ?? "?"))).join(", ");
     } else if (/Ids?$/.test(k)) continue;
     else value = typeof v === "string" ? (labels[path]?.find((o) => o.value === v)?.label ?? text(k, v)) : text(k, v);
+    // An update shows what it replaces ("lost-lake.com (was lostlakelounge.com)"), never what the field is called inside Roadie.
+    const was = prefix && before ? text(k, before[k]) : "";
+    if (value && was && was !== value) value = `${value} (was ${was})`;
     if (value) rows.push({ label, value: value.length > MAX_VALUE ? `${value.slice(0, MAX_VALUE)}…` : value });
   }
+  if (name === "venues.update" && sharedVenueFields(input).length) rows.push({ label: "Shared", value: "The room's name, address and facts are the same for every band that uses Roadie" });
   return rows;
 }
