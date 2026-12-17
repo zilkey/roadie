@@ -34,7 +34,7 @@ async function requireOwner(who: Who, threadId: string) {
 
 export type Answer = { status: "done"; runId?: string; label?: string } | { status: "canceled" } | { status: "failed"; message: string };
 
-/** Yes runs the stored command with the stored input as Roadie (`via: "assistant"`). Cancel discards it. Expired or answered cards refuse. */
+/** Yes runs the stored command with the stored input as Roadie (`via: "assistant"`). Cancel discards it. Answered cards refuse; an open card has no time limit. */
 export async function answerPending(who: Who, req: ConfirmRequest, now = new Date()): Promise<Answer> {
   await requireOwner(who, req.threadId);
   const card = (a: { kind: string; pendingId?: string }) => a.kind === "confirm" && a.pendingId === req.pendingId;
@@ -54,12 +54,7 @@ export async function answerPending(who: Who, req: ConfirmRequest, now = new Dat
     throw new AppError("not_allowed", "This one needs a tap: use Yes on the card", 403);
   }
   let input = withPicks(pending, req.picks);
-  try {
-    await claimPending(req.threadId, req.pendingId, now);
-  } catch (e) {
-    if (e instanceof AppError && e.code === "expired") await patchMessageAction(req.threadId, pending.messageId, card, { status: "expired" });
-    throw e;
-  }
+  await claimPending(req.threadId, req.pendingId);
   const resultId = newMessageId();
   const s = sessionFor(who, req.threadId, resultId, now);
   try {

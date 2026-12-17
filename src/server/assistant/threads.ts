@@ -146,13 +146,13 @@ export async function markRunUndone(threadId: string, runId: string) {
 // ---------- pending actions (confirm cards) ----------
 
 /**
- * A confirm card that nobody answered stops working after this long. It was ten minutes, and people who asked for a
- * venue lookup, went off to do something else and came back found "Expired" on the card; a week covers that.
+ * A confirm card works until someone answers it: no time limit. It used to stop after ten minutes, and people who asked
+ * for a venue lookup, went off to do something else and came back found "Expired". Yes still checks the person's role
+ * when it runs. "expired" stays a status only for cards answered that way before (saved messages still show it).
  */
-export const PENDING_TTL_MS = 7 * 24 * 3600 * 1000;
 export type PendingStatus = "pending" | "done" | "canceled" | "expired" | "failed";
 export interface Pending {
-  id: string; command: string; input: unknown; summary: string; messageId: string; status: PendingStatus; createdAt: number; expiresAt: number; runId?: string;
+  id: string; command: string; input: unknown; summary: string; messageId: string; status: PendingStatus; createdAt: number; runId?: string;
   /** The card's rows. */
   fields?: CardField[];
   /** Dropdowns the person must answer before Yes runs: the input path and the values it may take. */
@@ -165,9 +165,9 @@ export interface Pending {
 }
 const pendings = (threadId: string) => threads().doc(threadId).collection("pending");
 
-export async function createPending(threadId: string, p: Omit<Pending, "id" | "status" | "createdAt" | "expiresAt">, now = new Date()): Promise<Pending> {
+export async function createPending(threadId: string, p: Omit<Pending, "id" | "status" | "createdAt">, now = new Date()): Promise<Pending> {
   const ref = pendings(threadId).doc();
-  const doc: Pending = { ...p, id: ref.id, status: "pending", createdAt: now.getTime(), expiresAt: now.getTime() + PENDING_TTL_MS };
+  const doc: Pending = { ...p, id: ref.id, status: "pending", createdAt: now.getTime() };
   await ref.set(doc);
   return doc;
 }
@@ -194,12 +194,12 @@ export async function setPending(threadId: string, id: string, patch: Partial<Pe
   await pendings(threadId).doc(id).update(patch);
 }
 /** A live pending action for the same command and input in this thread (the model asking twice gets the same card). */
-export async function findOpenPending(threadId: string, command: string, input: unknown, now = new Date(), exceptMessageId?: string): Promise<Pending | null> {
+export async function findOpenPending(threadId: string, command: string, input: unknown, exceptMessageId?: string): Promise<Pending | null> {
   const snap = await pendings(threadId).where("status", "==", "pending").get();
   const key = JSON.stringify(input);
   // A card from an earlier message is the same ask repeated. The same input twice in ONE message is two things
   // ("three Venmos: 25, 25 and 15" lost a $25 line, #69), so cards of the message being written never match.
-  return snap.docs.map((d) => d.data() as Pending).find((p) => p.command === command && p.messageId !== exceptMessageId && p.expiresAt > now.getTime() && JSON.stringify(p.input) === key) ?? null;
+  return snap.docs.map((d) => d.data() as Pending).find((p) => p.command === command && p.messageId !== exceptMessageId && JSON.stringify(p.input) === key) ?? null;
 }
 
 /** Change one entry of a saved message's actions (a confirm card's status, a read-back's undone flag). */
@@ -228,18 +228,16 @@ export async function threadOf(threadId: string): Promise<{ ownerUid: string; ar
   return { ownerUid: d.ownerUid as string, artistId: typeof d.artistId === "string" ? d.artistId : null };
 }
 
-/** Claim a pending action for running: only the first caller gets it, and only while it is live. Throws AppError otherwise. */
-export async function claimPending(threadId: string, id: string, now = new Date()): Promise<Pending> {
+/** Claim a pending action for running: only the first caller gets it. Throws AppError otherwise. */
+export async function claimPending(threadId: string, id: string): Promise<Pending> {
   const ref = pendings(threadId).doc(id);
   const got = await firestore().runTransaction(async (t) => {
     const snap = await t.get(ref);
     if (!snap.exists) throw new AppError("not_found", "No such ask", 404);
     const p = snap.data() as Pending;
     if (p.status !== "pending") throw new AppError("already_answered", `That ask was already ${p.status}`, 409);
-    if (p.expiresAt <= now.getTime()) { t.update(ref, { status: "expired" }); return { p, expired: true }; }
     t.update(ref, { status: "done" });
-    return { p, expired: false };
+    return p;
   });
-  if (got.expired) throw new AppError("expired", "That ask expired. Ask me again.", 410, undefined, { pendingId: id, messageId: got.p.messageId });
-  return got.p;
+  return got;
 }

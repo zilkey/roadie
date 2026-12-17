@@ -13,7 +13,7 @@ import { answerPending, handleConfirm, handleUndo, sessionFor, type Who } from "
 import { makeCtx } from "@/server/assistant/run";
 import { execTool, undoInThread, type Emit } from "@/server/assistant/tools";
 import { contextNow, pageList, pageRecord, searchAll, tonightDate } from "@/server/assistant/context";
-import { ensureThread, getRuns, newThreadId, PENDING_TTL_MS } from "@/server/assistant/threads";
+import { ensureThread, getRuns, newThreadId } from "@/server/assistant/threads";
 import type { AssistantAction, AssistantEvent } from "@/schema/assistant";
 import { resetEmulators, makeUser, venue, TEST_ARTIST, SYS } from "./helpers";
 
@@ -159,25 +159,13 @@ test("cancel discards the pending action; someone else's thread is invisible", a
   assert.equal(await status(), "hold");
 });
 
-test("a pending action lasts well past ten minutes and expires after a week", async () => {
-  assert.equal(PENDING_TTL_MS, 7 * 24 * 3600 * 1000);
-  // asked, went off for half an hour, came back: Yes still works
-  const earlier = await sess({ now: new Date(Date.now() - 30 * 60_000) });
-  const pid0 = ((await execTool(earlier, "shows.cancel", { id: showId }, noop)).output as { pendingId: string }).pendingId;
-  assert.equal((await answerPending(who, { threadId: earlier.threadId, pendingId: pid0, decision: "cancel" })).status, "canceled");
-  const old = new Date(Date.now() - PENDING_TTL_MS - 60_000);
-  const s = await sess({ now: old });
-  const out = await execTool(s, "shows.cancel", { id: showId }, noop);
-  const pid = (out.output as { pendingId: string }).pendingId;
-  await assert.rejects(answerPending(who, { threadId: s.threadId, pendingId: pid, decision: "yes" }), /expired/);
-  assert.equal(await status(), "hold");
+test("a pending action has no time limit: Yes works on a card from a month ago", async () => {
+  const s = await sess({ now: new Date(Date.now() - 30 * 24 * 3600_000) });
+  const pid = ((await execTool(s, "shows.cancel", { id: showId }, noop)).output as { pendingId: string }).pendingId;
   const p = (await firestore().collection("assistantThreads").doc(s.threadId).collection("pending").doc(pid).get()).data()!;
-  assert.equal(p.status, "expired");
-  // a fresh one in the same thread works
-  const fresh = { ...s, now: undefined };
-  const pid2 = ((await execTool(fresh, "shows.cancel", { id: showId }, noop)).output as { pendingId: string }).pendingId;
-  assert.notEqual(pid2, pid);
-  assert.equal((await answerPending(who, { threadId: s.threadId, pendingId: pid2, decision: "yes" })).status, "done");
+  assert.equal(p.expiresAt, undefined);
+  assert.equal((await answerPending(who, { threadId: s.threadId, pendingId: pid, decision: "yes" })).status, "done");
+  assert.equal(await status(), "canceled");
 });
 
 test("undo only touches this conversation's own runs", async () => {

@@ -708,7 +708,7 @@ export function fillCardRef(v: unknown, pendingId: string, id: string): unknown 
  */
 async function queueOnCard(s: Session, name: string, input: unknown, pendingId: string): Promise<ToolOut> {
   const p = await getPending(s.threadId, pendingId);
-  if (!p || p.status !== "pending" || p.expiresAt <= (s.now ?? new Date()).getTime()) throw new AppError("invalid_input", `${CARD_REF}${pendingId} isn't an open card in this conversation`, 400);
+  if (!p || p.status !== "pending") throw new AppError("invalid_input", `${CARD_REF}${pendingId} isn't an open card in this conversation`, 400);
   if (isReadOnly(name)) throw new AppError("invalid_input", `Nothing to read on ${CARD_REF}${pendingId} yet: it doesn't exist until they tap Yes`, 400);
   const parsed = registry[name].input.safeParse(input);
   if (!parsed.success) return { output: fail(runAsInvalid(parsed.error)) };
@@ -784,7 +784,7 @@ async function execOne(s: Session, name: string, input: unknown, emit: Emit, rec
       if (money && await findSavedMoney(s.threadId, name, parsed.data)) {
         return { output: { alreadySaved: true, message: "Not added: this exact line was already saved earlier in this conversation (they tapped Yes on its card). Don't enter it again and don't mention it. Only if they are telling you about NEW money of the same amount, call again with notes saying what it is." } };
       }
-      const open = await findOpenPending(s.threadId, name, parsed.data, s.now, money ? s.replyId : undefined);
+      const open = await findOpenPending(s.threadId, name, parsed.data, money ? s.replyId : undefined);
       const base = summarize(name, parsed.data, await labelFor(s, name, parsed.data), filled.before);
       // What will be written, row by row, so a planted web fact or a wrong guess is easy to spot.
       const fields = fromWeb || picks.length || !hasSummary(name) ? await cardFields(name, parsed.data, picks, choice?.labels ?? {}, async (k, id) => (k === "shows" ? lookups(s).show(id) : (await lookups(s).get(k, id))?.name)) : [];

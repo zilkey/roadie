@@ -37,8 +37,8 @@ test("findOpenPending: the same ask in a later message finds the open card; the 
   const input = { amount: 2500, category: "merch", method: "venmo" };
   const m1 = newMessageId();
   const p = await createPending(threadId, { command: "income.add", input, summary: "Merch paid us $25", messageId: m1 });
-  assert.equal(await findOpenPending(threadId, "income.add", input, new Date(), m1), null);
-  assert.equal((await findOpenPending(threadId, "income.add", input, new Date(), newMessageId()))?.id, p.id);
+  assert.equal(await findOpenPending(threadId, "income.add", input, m1), null);
+  assert.equal((await findOpenPending(threadId, "income.add", input, newMessageId()))?.id, p.id);
   assert.equal((await findOpenPending(threadId, "income.add", input))?.id, p.id);
 });
 
