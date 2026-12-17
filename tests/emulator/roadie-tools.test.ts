@@ -159,7 +159,12 @@ test("cancel discards the pending action; someone else's thread is invisible", a
   assert.equal(await status(), "hold");
 });
 
-test("a pending action expires after ten minutes", async () => {
+test("a pending action lasts well past ten minutes and expires after a week", async () => {
+  assert.equal(PENDING_TTL_MS, 7 * 24 * 3600 * 1000);
+  // asked, went off for half an hour, came back: Yes still works
+  const earlier = await sess({ now: new Date(Date.now() - 30 * 60_000) });
+  const pid0 = ((await execTool(earlier, "shows.cancel", { id: showId }, noop)).output as { pendingId: string }).pendingId;
+  assert.equal((await answerPending(who, { threadId: earlier.threadId, pendingId: pid0, decision: "cancel" })).status, "canceled");
   const old = new Date(Date.now() - PENDING_TTL_MS - 60_000);
   const s = await sess({ now: old });
   const out = await execTool(s, "shows.cancel", { id: showId }, noop);

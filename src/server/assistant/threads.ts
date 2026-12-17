@@ -145,8 +145,11 @@ export async function markRunUndone(threadId: string, runId: string) {
 
 // ---------- pending actions (confirm cards) ----------
 
-/** A confirm card that nobody answered stops working after this long. */
-export const PENDING_TTL_MS = 10 * 60 * 1000;
+/**
+ * A confirm card that nobody answered stops working after this long. It was ten minutes, and people who asked for a
+ * venue lookup, went off to do something else and came back found "Expired" on the card; a week covers that.
+ */
+export const PENDING_TTL_MS = 7 * 24 * 3600 * 1000;
 export type PendingStatus = "pending" | "done" | "canceled" | "expired" | "failed";
 export interface Pending {
   id: string; command: string; input: unknown; summary: string; messageId: string; status: PendingStatus; createdAt: number; expiresAt: number; runId?: string;
