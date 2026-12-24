@@ -154,8 +154,10 @@ function WebsiteBody() {
         {view !== "draft" && !n && !viewN
           ? <p className="s" data-testid="site-empty">Nothing is published to {view} yet.</p>
           : <div className="rounded-control border border-border bg-white" style={{ height: "70vh", maxWidth: phone ? 390 : "100%", margin: phone ? "0 auto" : undefined, width: "100%" }}>
-              <iframe title="Website preview" data-testid="site-preview" sandbox="allow-popups" srcDoc={html} style={{ width: "100%", height: "100%", border: 0, borderRadius: 8 }} />
+              {/* Scripts run, but with no origin of their own: never add allow-same-origin, which would give the site's script this app. */}
+              <iframe title="Website preview" data-testid="site-preview" sandbox="allow-scripts allow-popups" srcDoc={html} style={{ width: "100%", height: "100%", border: 0, borderRadius: 8 }} />
             </div>}
+        {/<iframe[^>]+youtube/.test(html) && <p className="s" data-testid="site-video-note">YouTube videos don&apos;t play in this preview. They play on staging and the live site.</p>}
         <p className="s">Ask Roadie or Claude to change the site (&ldquo;make the bio shorter&rdquo;, &ldquo;put this photo on the home page&rdquo;, &ldquo;publish to staging&rdquo;). Changes go to the draft; nothing goes public until you publish, here or by asking.</p>
         </div>
       </div>}

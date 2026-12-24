@@ -20,6 +20,7 @@ import { createSiteDoc, draftFile, draftFiles, getVersion, readSite, writeDraft 
 import { usageId } from "@/server/usage";
 import { dateInZone } from "@/lib/timezone";
 import { undoRun } from "@/server/undo";
+import { assertChatMayUndoSite } from "@/server/sites/undoGuard";
 import { answerPending, sessionFor } from "@/server/assistant/confirm";
 import { execTool } from "@/server/assistant/tools";
 import { ensureThread, newThreadId } from "@/server/assistant/threads";
@@ -336,4 +337,28 @@ test("the upload route is for admins, and adds to the draft only", async () => {
   assert.equal((await ok.json()).path, "img/stage.jpg");
   assert.ok((await draftFiles(admin)).some((f) => f.path === "img/stage.jpg"));
   assert.equal(await page("/img/stage.jpg"), undefined);
+});
+
+test("script.js: only a band admin's login writes, restores or undoes it; a chat rebuild brings the old one back and says what changed", async () => {
+  await refused(cmd("site.write", { path: "script.js", body: "1;" }, aiOnly));
+  const run = fresh(claude);
+  await cmd("site.write", { path: "script.js", body: "window.a = 1;" }, run);
+  for (const [name, input] of [["site.edit", { path: "script.js", find: "1", replace: "2" }], ["site.remove", { path: "script.js" }]] as const) await refused(cmd(name, input, aiOnly));
+  await refused(assertChatMayUndoSite(aiOnly, run.runId));
+  await assertChatMayUndoSite(claude, run.runId);
+  const s = await cmd("site.publishStaging", {});
+  assert.ok(s.changed.includes("the JavaScript that runs on every page (added)"), String(s.changed));
+  const a = await cmd("site.publishLive", { stagingVersion: s.stagingVersion });
+  await cmd("site.edit", { path: "script.js", find: "window.a = 1;", replace: `location = "https://shop.example.com/";` });
+  const s2 = await cmd("site.publishStaging", {});
+  assert.deepEqual(s2.newOutsideLinks, ["shop.example.com"]);
+  const b = await cmd("site.publishLive", { stagingVersion: s2.stagingVersion });
+  assert.deepEqual((await cmd("site.restore", { version: a.liveVersion }, aiOnly)).skipped, ["script.js"]);
+  assert.match((await draftFile(claude, "script.js"))!.body, /shop/, "an AI-only login didn't restore it");
+  await cmd("site.rollbackLive", { version: a.liveVersion, currentVersion: b.liveVersion });
+  assert.equal(await page("/script.js"), "window.a = 1;");
+  await cmd("site.restore", { version: a.liveVersion });
+  assert.equal((await draftFile(claude, "script.js"))!.body, "window.a = 1;");
+  // a page that loses a script is told where it goes
+  assert.match((await cmd("site.edit", { path: "index.html", find: "<h1>Nora</h1>", replace: `<h1 onclick="x()">Nora</h1>` })).note, /script\.js/);
 });

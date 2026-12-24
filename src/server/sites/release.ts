@@ -32,6 +32,7 @@ export function diffSources(was: Record<string, string> | null | undefined, now:
 export function plainName(path: string): string {
   if (path === "index.html") return "Home page";
   if (path === "style.css") return "the look of every page";
+  if (path === "script.js") return "the JavaScript that runs on every page";
   if (path === "partials/header.html") return "the header and menu";
   if (path === "partials/footer.html") return "the footer";
   if (path === "site.json") return "site settings";
@@ -41,10 +42,11 @@ export function plainName(path: string): string {
 }
 export const describeChanges = (changes: Change[]) => changes.map((c) => `${plainName(c.path)}${c.change === "changed" ? "" : ` (${c.change})`}`);
 
-/** The other websites these pages link to or embed. */
-function outsideHosts(files: SiteFile[]): Set<string> {
+/** The other websites these pages link to or embed, and the addresses written out in the script (one it builds from pieces can't be seen). */
+export function outsideHosts(files: SiteFile[]): Set<string> {
   const out = new Set<string>();
   for (const f of files) {
+    if (f.kind === "script") for (const m of f.body.matchAll(/(?:https?:|["'`])\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)+)/gi)) out.add(m[1].toLowerCase());
     if (f.kind !== "page" && f.kind !== "partial") continue;
     const $ = cheerio.load(f.body, null, false);
     $("a[href], iframe[src]").each((_, el) => {

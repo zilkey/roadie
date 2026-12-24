@@ -9,7 +9,7 @@ Status: built. Part of [Sites](README.md). The mail provider is Kit; Roadie neve
 | `<roadie-contact></roadie-contact>` | A form with Name, Email and Message. |
 | `<roadie-signup></roadie-signup>` | An email field and a Join button. Where it posts depends on the settings below. |
 
-Both are plain HTML forms. No script runs on a site (`script-src 'none'`). The author can't write a `<form>`: the sanitizer
+Both are plain HTML forms and need no script on the site. The author can't write a `<form>`: the sanitizer
 removes it, and only render() creates one.
 
 **The forms need the Roadie app.** Both post to `app.myroadie.online`. When the app is down the pages still serve, and the
@@ -199,7 +199,7 @@ the first name and every custom field. `src/server/kit/list.ts` reads and writes
 | **Kit a day** | 200 signups per artist are passed to Kit. Past it, the fan is still saved and waits for "Put them on the list". |
 | **Flood guard** | 2,000 a day per artist and form. Past it the visitor gets 429. A contact message past it is still stored (as `failed`, or `spam`). |
 
-- **No time trap, no CAPTCHA on the site.** Both need a script, and the sites allow none, so the script runs on Roadie's
+- **No time trap, no CAPTCHA on the site.** Both need a script, and the forms must work without one of the site's, so the script runs on Roadie's
   own "Sending…" page instead. If spam from real browsers (headless bots) still gets through, the next step is an
   invisible challenge such as Cloudflare Turnstile on that same page.
 - The Origin check stops other websites from posting in a visitor's browser. It doesn't stop a bot, which can send any

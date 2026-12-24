@@ -22,8 +22,8 @@ export async function restoreDraft(ctx: Ctx, a: { version: number; paths?: strin
   for (const path of wanted.sort()) {
     let target = was.get(path);
     const have = now.get(path);
-    // An AI-only login can't change settings or photos by restoring either.
-    if (!a.isAdmin && (path === "site.json" || path.startsWith("img/"))) { if (target?.body !== have?.body) skipped.push(path); continue; }
+    // An AI-only login can't change settings, photos or the script by restoring either.
+    if (!a.isAdmin && (path === "site.json" || path === "script.js" || path.startsWith("img/"))) { if (target?.body !== have?.body) skipped.push(path); continue; }
     if (path === "site.json") {
       if (!target) continue; // never removed
       const current = configObject(have?.body);
@@ -39,5 +39,5 @@ export async function restoreDraft(ctx: Ctx, a: { version: number; paths?: strin
     for (const f of writes) await writeDraft(ctx, { path: f.path, kind: f.kind, body: f.body });
     for (const p of removes) await removeDraft(ctx, p);
   }
-  return { version: a.version, versionWas: v.site, dryRun: !!a.dryRun, changes, ...(skipped.length ? { skipped, skippedWhy: "Only a band admin can restore settings and photos" } : {}) };
+  return { version: a.version, versionWas: v.site, dryRun: !!a.dryRun, changes, ...(skipped.length ? { skipped, skippedWhy: "Only a band admin can restore settings, photos and script.js" } : {}) };
 }

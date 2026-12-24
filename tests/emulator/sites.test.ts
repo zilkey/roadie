@@ -190,3 +190,23 @@ test("preview renders the draft or a version, with signed image links", async ()
   assert.doesNotMatch((await cmd("site.preview", { path: "index.html", n: 1 })).html, /Draft/);
   assert.match((await cmd("site.preview", { path: "index.html" })).html, /Draft/);
 });
+
+test("script.js: published, changed and rolled back with its version", async () => {
+  await refused(cmd("site.write", { path: "script.js", body: "let = ;" }), "invalid_input");
+  await refused(cmd("site.write", { path: "script.js", body: "1;" }, mctx));
+  await cmd("site.write", { path: "script.js", body: "window.a = 1;" });
+  assert.deepEqual((await cmd("site.pages", {})).files.find((f: { path: string }) => f.path === "script.js"), { path: "script.js", kind: "script", size: 13 });
+  const one = await cmd("site.publish", { site: "live" });
+  assert.equal(await fakeServe("ingrid", "/script.js"), "window.a = 1;");
+  assert.match((await fakeServe("ingrid", "/"))!, /<script defer src="\/script\.js\?v=/);
+  await cmd("site.edit", { path: "script.js", find: "1", replace: "2" });
+  assert.deepEqual((await cmd("site.status", {})).changes, [{ path: "script.js", change: "changed" }]);
+  await cmd("site.publish", { site: "live" });
+  assert.equal(await fakeServe("ingrid", "/script.js"), "window.a = 2;");
+  await cmd("site.rollback", { site: "live", n: one.n });
+  assert.equal(await fakeServe("ingrid", "/script.js"), "window.a = 1;");
+  await cmd("site.remove", { path: "script.js" });
+  await cmd("site.publish", { site: "live" });
+  assert.equal(await fakeServe("ingrid", "/script.js"), undefined);
+  assert.doesNotMatch((await fakeServe("ingrid", "/"))!, /script\.js/);
+});

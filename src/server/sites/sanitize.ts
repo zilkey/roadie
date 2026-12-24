@@ -22,7 +22,7 @@ const DROP = new Set(["script", "style", "object", "embed", "base", "form", "for
 
 const GLOBAL_ATTRS = new Set(["class", "id", "title", "lang", "dir", "role", "style", "hidden"]);
 const ATTRS: Record<string, string[]> = {
-  a: ["href", "target", "rel"], img: ["src", "alt", "width", "height", "loading", "srcset", "sizes"], iframe: ["src", "width", "height", "allow", "allowfullscreen", "loading", "frameborder"],
+  a: ["href", "target", "rel"], img: ["src", "alt", "width", "height", "loading", "srcset", "sizes"], iframe: ["src", "width", "height", "allow", "allowfullscreen", "loading", "frameborder", "referrerpolicy"],
   source: ["src", "srcset", "type", "media"], video: ["src", "controls", "poster", "width", "height", "muted", "loop", "playsinline"], audio: ["src", "controls"],
   td: ["colspan", "rowspan"], th: ["colspan", "rowspan", "scope"], col: ["span"], time: ["datetime"], ol: ["start", "reversed"],
   meta: ["name", "content"], "roadie-shows": ["limit"], details: ["open"],
@@ -39,6 +39,9 @@ export const embedAllowed = (src: string) => {
     return u.protocol === "https:" && EMBED_HOSTS.includes(u.hostname);
   } catch { return false; }
 };
+
+/** An embed must still send which site it is on: YouTube refuses to play without it ("Error 153"). */
+const EMBED_REFERRER = new Set(["strict-origin-when-cross-origin", "strict-origin", "origin"]);
 
 const URL_ATTRS = new Set(["href", "src", "poster"]);
 /** A URL attribute's value is safe: http(s), mailto, tel, a path or fragment, or a data: image. */
@@ -92,7 +95,7 @@ export function sanitizeHtml(html: string): SanitizeResult {
       for (const [k, v] of Object.entries(el.attribs)) {
         const key = k.toLowerCase();
         const ok = (allowed.has(key) || key.startsWith("aria-") || key.startsWith("data-")) && !key.startsWith("on")
-          && (!URL_ATTRS.has(key) || safeUrl(v, key)) && !(key === "srcset" && /javascript:/i.test(v));
+          && (!URL_ATTRS.has(key) || safeUrl(v, key)) && !(key === "srcset" && /javascript:/i.test(v)) && !(key === "referrerpolicy" && !EMBED_REFERRER.has(v.trim().toLowerCase()));
         if (!ok) { removed.push(`${name}[${key}]`); delete el.attribs[k]; continue; }
         if (key === "style") el.attribs[k] = sanitizeCss(v).replace(/url\([^)]*\)/gi, "");
       }

@@ -100,6 +100,7 @@ test("only photos something refers to are published; CSS removals can't rebuild 
 test("the guide names every block and embed host, and tells an AI-only login it can't publish", () => {
   const urls = { live: "https://l.example", staging: "https://s.example" };
   const guide = siteGuide({ name: "Nora", files: [{ path: "style.css", kind: "css", body: ".hero{}" }], isAdmin: true, urls });
-  for (const x of [...BLOCKS, ...EMBED_HOSTS, "hero", "site.publishStaging", "site.publishLive", "site.restore"]) assert.ok(guide.includes(x), x);
+  for (const x of [...BLOCKS, ...EMBED_HOSTS, "hero", "script.js", "site.publishStaging", "site.publishLive", "site.restore"]) assert.ok(guide.includes(x), x);
   assert.match(siteGuide({ name: "Nora", files: [], isAdmin: false, urls }), /can't publish/);
+  assert.match(siteGuide({ name: "Nora", files: [], isAdmin: false, urls }), /script\.js[^\n]*not change it/);
 });

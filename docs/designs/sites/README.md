@@ -15,7 +15,7 @@ a change, it edits the draft, and the preview updates. The public site changes o
 one automatic change is the **data refresh**: when the shows or links a site lists change, the published pages are
 rendered again with today's data, and no draft edit goes with it. Any published version can be rolled back.
 
-Published pages are static HTML with no script. Each artist has a live site and a staging site.
+Published pages are static HTML. A site may have one JavaScript file of its own ([JavaScript](#javascript)). Each artist has a live site and a staging site.
 
 Two requirements shaped the design:
 
@@ -32,7 +32,7 @@ Two requirements shaped the design:
 | **Roadie app** | The Next.js app at app.myroadie.online (`roadie-web-prod` in project `roadie-prod-iab`). |
 | **Roadie (the assistant)** | The chat panel in the app. Its tools are app commands; `src/server/assistant/policy.ts` decides which. |
 | **Website page** | The app page at `/artists/{slug}/website` (admins; shown when `artists.features.sites` is on): the preview, Publish, History and Forms. "Website › Forms" is its Forms card. |
-| **Draft** | The site's editable files in Firestore: pages, partials, one stylesheet, `site.json` and images. The assistant changes only the draft. |
+| **Draft** | The site's editable files in Firestore: pages, partials, one stylesheet, one script (`script.js`), `site.json` and images. The assistant changes only the draft. |
 | **Version** | One release to one Hosting site: an immutable record of every file's source and of the files Hosting serves. Versions are numbered 1, 2, 3… per artist, across live and staging. (They aren't called releases, because `releases` are the music records.) |
 | **Live** / **Staging** | Each artist's two Firebase Hosting sites. Staging is never indexed by search engines. |
 | **Preview** | The draft, or a version, rendered inside the app. It isn't public. |
@@ -57,7 +57,7 @@ Serving a page calls nothing in the app or Firestore. A form post does.
 
 ## Hosting
 
-Every version is a complete set of static files: HTML, CSS, images, `sitemap.xml` and `robots.txt`. Firebase Hosting serves
+Every version is a complete set of static files: HTML, CSS, JavaScript, images, `sitemap.xml` and `robots.txt`. Firebase Hosting serves
 them from Google's CDN, with versions, releases and rollback built in.
 
 | Need | How Firebase Hosting covers it |
@@ -189,6 +189,25 @@ Public shows follow the Bandsintown rule (`bandsintownEligible`, `src/lib/bandsi
 the artist's time zone, not deleted, at a venue or festival. Output is plain HTML with documented classes that the
 site's CSS styles.
 
+## JavaScript
+
+- **`script.js`** is a draft file beside `style.css` (`kind: script`): one plain JavaScript file for the whole site. It is
+  written, versioned, published, restored and rolled back like the stylesheet. Every page loads it as
+  `<script defer src="/script.js?v=<hash>">`, only when it exists and isn't blank. A write that doesn't parse is refused with
+  the line; nothing else about it is checked.
+- **Who.** Only a person who is an admin of the band writes, edits, removes, restores or (from chat) undoes it
+  (`requireArtistAdmin`), whatever key or chat they use. An AI-only login that may edit pages can't.
+- **Pages stay without script.** `<script>` and `on*` attributes are still removed from pages, and the write's answer says to
+  use `script.js`.
+- **One YouTube video at a time** is built in (`src/server/sites/youtube.ts`). On a page with two or more YouTube embeds,
+  render adds `enablejsapi=1` to each and loads `/roadie-youtube.js`, a file of ours served from the site. It greets each player
+  and pauses the others when one starts, with the `postMessage` messages YouTube's own `iframe_api` script uses. YouTube
+  doesn't document those messages. If it changes them, videos still play but stop pausing each other. The documented way
+  would load Google's script into the page (`script-src https://www.youtube.com`), giving it the whole page; we chose not to.
+  Checked against real embeds on 2026-12-24, `www.youtube.com` and `www.youtube-nocookie.com`.
+- **`RENDER_VERSION` was not raised** for this, so no site is rebuilt just for it. A site gets it at its next publish, or at
+  the next refresh its shows or links cause.
+
 ## Data refresh
 
 Blocks are filled at render time, so they go stale. The refresh compares what the blocks would show now with what they
@@ -259,7 +278,10 @@ input means running `npm run check:roadie:claude` and `npm run check:roadie:vert
 ## Security
 
 - **Separate origin.** Sites are on their own hosts, never under `myroadie.online`.
-- **Preview.** An `<iframe srcdoc>` with `sandbox="allow-popups"`: no scripts, no same-origin. Images in it are signed
+- **Preview.** An `<iframe srcdoc>` with `sandbox="allow-scripts allow-popups"` and **never `allow-same-origin`**:
+  `script.js` runs there with an opaque origin, so it can't reach the app's page, storage or cookies. The page carries its own
+  CSP (`PREVIEW_CSP`), which blocks calls to other sites as the published one does. The built-in YouTube script is left out,
+  because YouTube doesn't play inside such a frame; the page says so. Images in it are signed
   links, served with `Content-Security-Policy: sandbox` and `nosniff`, so an SVG opened on its own can't run script either.
 - **Sanitizer.** An allowlist built on `cheerio` (`src/server/sites/sanitize.ts`), run on the author's source at every
   write and again at render. It keeps known elements and attributes, the blocks, and `<iframe>` only from the embed
@@ -270,12 +292,21 @@ input means running `npm run check:roadie:claude` and `npm run check:roadie:vert
 - **Site headers**, in every version's config:
 
   ```
-  default-src 'none'; script-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
+  default-src 'none'; script-src <'none', or 'self' when the site serves a script file>; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
   font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; frame-src <embed allowlist>;
   form-action <'none', or 'self' plus where the forms post>; base-uri 'none'; object-src 'none'; frame-ancestors 'none'
   ```
 
-  plus `X-Content-Type-Options: nosniff` and `Referrer-Policy: strict-origin-when-cross-origin`.
+  plus `X-Content-Type-Options: nosniff` and `Referrer-Policy: strict-origin-when-cross-origin` (YouTube refuses to play an
+  embed that doesn't say which site it is on, "Error 153"; for the same reason an iframe's own `referrerpolicy` is kept only when
+  it still sends the origin).
+- **What a site's script can and can't do.** `script-src 'self'` with no `'unsafe-inline'` or `'unsafe-eval'` means only
+  `/script.js` and `/roadie-youtube.js` run: markup that slips past the sanitizer still can't. There is no `connect-src`, so
+  `default-src 'none'` blocks `fetch`, beacons and sockets; images, frames and form posts keep their allowlists. The site is
+  on its own origin, with no login or cookies to steal. **What remains:** the script can change anything a visitor sees and
+  can send the visitor to another address, which a CSP can't stop, so a bad script could show a false form and carry off what
+  is typed. Hence admins only, and the same publish steps: a chat's publish lists "the JavaScript that runs on every page" when
+  it changed, and any new outside address written in it (one put together from pieces can't be seen).
 - **Tenant isolation.** Every command resolves the site from `ctx.artistId`. The public form endpoints take the artist's id
   from the URL the published page was rendered with, and accept posts only from that site's own hosts (forms-email.md).
 
@@ -344,11 +375,14 @@ MX first: cancelling Bandzoogle while it still hosts the zone takes the site and
 - **Fake Hosting** is in process (`src/server/integrations/hosting.ts`): versions, deduped uploads, releases, and a
   failure on demand. Kit is `fakes/fake-kit`; Gmail is `fakes/fake-gmail` (both can be told to fail).
 - **Unit** (`tests/unit/sites-render.test.ts`): render, the sanitizer (one case per thing it removes, and nested unknown
-  elements), the CSP, the forms' markup.
+  elements), the CSP, `script.js` and the YouTube embeds, the forms' markup.
 - **Emulator** (`tests/emulator/sites.test.ts`, `site-forms.test.ts`, `kit.test.ts`): build and release, lease conflicts,
-  reconcile, promote, rollback, refresh and its failure; the form endpoints end to end; the Kit connection and webhooks.
+  reconcile, promote, rollback, refresh and its failure; `script.js` written, published, restored and rolled back; the form endpoints end to end; the Kit connection and webhooks.
 - **E2E** (`tests/e2e/website.spec.ts`): preview, publish to staging, promote, History, roll back; Forms; the banner for a
   message that wasn't emailed.
+- **Browser** (`tests/e2e/site-scripts.spec.ts`): a rendered site under its real CSP in Chromium, with stand-in players that
+  speak YouTube's messages: starting one pauses the other, `script.js` runs, injected inline script and `fetch` don't. And
+  `script.js` in the app's preview, cut off from the app.
 
 ## What it costs
 

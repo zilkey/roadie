@@ -6,8 +6,10 @@
  * nodes (blocks, canonical, Open Graph, JSON-LD), then write sitemap.xml and robots.txt, then build the Hosting config.
  */
 import { createHash } from "node:crypto";
+import { Script } from "node:vm";
 import * as cheerio from "cheerio";
 import { sanitizeCss, sanitizeHtml, EMBED_HOSTS } from "./sanitize";
+import { prepareYoutube, YOUTUBE_SCRIPT, YOUTUBE_SCRIPT_PATH } from "./youtube";
 import { SiteConfig, kindOfPath, urlOfPage, type SiteFileKind, type SiteTarget } from "@/schema/sites";
 import { longDateYear } from "@/lib/format";
 
@@ -159,10 +161,10 @@ export function formActionSources(use: FormUse): string[] {
   return origins.size ? ["'self'", ...[...origins].sort()] : ["'none'"];
 }
 
-/** The fixed security headers (Security: Site headers), plus staging's noindex. */
-export function securityHeaders(target: SiteTarget, formActions: string[] = ["'none'"]): Record<string, string> {
+/** The fixed security headers (Security: Site headers), plus staging's noindex. `scripts`: the site serves a script file of its own. */
+export function securityHeaders(target: SiteTarget, formActions: string[] = ["'none'"], scripts = false): Record<string, string> {
   const csp = [
-    "default-src 'none'", "script-src 'none'", "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com", "font-src 'self' https://fonts.gstatic.com",
+    "default-src 'none'", `script-src ${scripts ? "'self'" : "'none'"}`, "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com", "font-src 'self' https://fonts.gstatic.com",
     "img-src 'self' data:", `frame-src ${EMBED_HOSTS.map((h) => `https://${h}`).join(" ")}`, `form-action ${formActions.join(" ")}`, "base-uri 'none'", "object-src 'none'", "frame-ancestors 'none'",
   ].join("; ");
   return {
@@ -171,13 +173,25 @@ export function securityHeaders(target: SiteTarget, formActions: string[] = ["'n
   };
 }
 
-function hostingConfig(cfg: SiteConfig, target: SiteTarget, formActions: string[]): HostingConfig {
+/**
+ * The preview's CSP, in the page: the site's own rules where the frame can keep them, so a script that calls another site fails
+ * here as it would on the site. Images come from the app's signed links, whose host this doesn't know.
+ */
+const PREVIEW_CSP = [
+  "default-src 'none'", "script-src data:", "style-src 'unsafe-inline' https://fonts.googleapis.com", "font-src https://fonts.gstatic.com",
+  "img-src http: https: data:", `frame-src ${EMBED_HOSTS.map((h) => `https://${h}`).join(" ")}`, "form-action 'none'", "base-uri 'none'",
+].join("; ");
+
+/** The author's script, when there is one with something in it. */
+const scriptOf = (by: Map<string, SiteFile>) => { const js = by.get("script.js")?.body; return js?.trim() ? js : undefined; };
+
+function hostingConfig(cfg: SiteConfig, target: SiteTarget, formActions: string[], scripts: boolean): HostingConfig {
   return {
     cleanUrls: true, trailingSlashBehavior: "REMOVE",
     // Redirects that leave the site go first (first match wins), so a same-site one can't shadow them.
     redirects: [...(cfg.redirects ?? [])].sort((a, b) => Number(a.to.startsWith("/")) - Number(b.to.startsWith("/"))).map((r) => ({ glob: r.from, statusCode: 301, location: r.to })),
     headers: [
-      { glob: "**", headers: securityHeaders(target, formActions) },
+      { glob: "**", headers: securityHeaders(target, formActions, scripts) },
       { glob: "**/*.@(jpg|jpeg|png|webp|gif|svg)", headers: { "Cache-Control": "public, max-age=86400" } },
     ],
   };
@@ -207,7 +221,7 @@ export const THANKS = [
 ];
 
 /** One page, assembled (header + page + footer) with the generated nodes. */
-export function renderPage(input: RenderInput, path: string, opts: RenderOpts): { html: string; removed: string[]; forms: FormUse } {
+export function renderPage(input: RenderInput, path: string, opts: RenderOpts): { html: string; removed: string[]; forms: FormUse; youtube: boolean } {
   const by = new Map(input.files.map((f) => [f.path, f]));
   const page = by.get(path);
   if (!page || page.kind !== "page") throw new Error(`No page ${path}`);
@@ -248,6 +262,9 @@ export function renderPage(input: RenderInput, path: string, opts: RenderOpts): 
   });
   if (preview) root.find("a[href]").each((_, el) => { $(el).attr("href", "#"); $(el).removeAttr("target"); });
 
+  // Two or more YouTube videos: starting one pauses the others. Not in the preview, whose frame YouTube won't play in.
+  const youtube = !preview && prepareYoutube($, root);
+
   const url = urlOfPage(path);
   const title = parts.title || cfg.title || input.data.artistName;
   const description = parts.description || cfg.description || "";
@@ -262,6 +279,14 @@ export function renderPage(input: RenderInput, path: string, opts: RenderOpts): 
   else if (!preview) css = versionedCss(by, css);
   const style = preview ? `<style>${css}</style>` : css ? `<link rel="stylesheet" href="/style.css?v=${sha256(css).slice(0, 10)}">` : "";
 
+  // The preview frame can't load a file of the site's, so there the script is in the page (as data:, so nothing in it can close a tag).
+  const js = scriptOf(by);
+  const tag = (src: string) => `<script defer src="${src}"></script>`;
+  const scripts = [
+    youtube ? tag(`${YOUTUBE_SCRIPT_PATH}?v=${sha256(YOUTUBE_SCRIPT).slice(0, 10)}`) : "",
+    js ? tag(preview ? `data:text/javascript;base64,${Buffer.from(js).toString("base64")}` : `/script.js?v=${sha256(js).slice(0, 10)}`) : "",
+  ];
+
   const ld: unknown[] = [];
   if (usedLinks || url === "/") ld.push({ "@context": "https://schema.org", "@type": "MusicGroup", name: input.data.artistName, url: `https://${host}/`, sameAs: input.data.links.map((l) => l.url) });
   if (usedShows) for (const s of input.data.shows.slice(0, 20)) {
@@ -273,21 +298,22 @@ export function renderPage(input: RenderInput, path: string, opts: RenderOpts): 
   }
 
   const head = [
-    `<meta charset="utf-8">`, `<meta name="viewport" content="width=device-width, initial-scale=1">`, `<title>${esc(title)}</title>`,
+    `<meta charset="utf-8">`, preview ? `<meta http-equiv="Content-Security-Policy" content="${PREVIEW_CSP}">` : "",
+    `<meta name="viewport" content="width=device-width, initial-scale=1">`, `<title>${esc(title)}</title>`,
     description ? `<meta name="description" content="${esc(description)}">` : "",
     preview ? "" : `<link rel="canonical" href="${esc(canonical)}">`,
     `<meta property="og:type" content="website">`, `<meta property="og:title" content="${esc(title)}">`, `<meta property="og:url" content="${esc(canonical)}">`,
     description ? `<meta property="og:description" content="${esc(description)}">` : "", ogImage ? `<meta property="og:image" content="${esc(ogImage)}">` : "",
     `<meta name="twitter:card" content="${ogImage ? "summary_large_image" : "summary"}">`,
     by.get("img/favicon.png") ? `<link rel="icon" href="/img/favicon.png">` : "",
-    fonts, formStyle, style,
+    fonts, formStyle, style, ...scripts,
     ...ld.map((j) => `<script type="application/ld+json">${jsonLd(j)}</script>`),
   ].filter(Boolean).join("\n");
   const html = `<!doctype html>\n<html lang="en">\n<head>\n${head}\n</head>\n<body class="page-${esc(path.replace(/\.html$/, ""))}">\n${root.html()}\n</body>\n</html>\n`;
-  return { html, removed, forms };
+  return { html, removed, forms, youtube };
 }
 
-/** Every file of a version: pages, style.css, images, sitemap.xml, robots.txt and the Hosting config. */
+/** Every file of a version: pages, style.css, script.js, images, sitemap.xml, robots.txt and the Hosting config. */
 export function renderSite(input: RenderInput, opts: RenderOpts): Rendered {
   const by = new Map(input.files.map((f) => [f.path, f]));
   const cfg = parseConfig(by.get("site.json")?.body);
@@ -296,11 +322,13 @@ export function renderSite(input: RenderInput, opts: RenderOpts): Rendered {
   const removed: Record<string, string[]> = {};
   const pages = input.files.filter((f) => f.kind === "page").sort((a, b) => a.path.localeCompare(b.path));
   const use: FormUse = { roadie: [], provider: [] };
+  let youtube = false;
   const add = (from: RenderInput, path: string) => {
     const r = renderPage(from, path, { ...opts, mode: "public" });
     files[`/${path}`] = { text: r.html, type: "text/html; charset=utf-8" };
     use.roadie.push(...r.forms.roadie); use.provider.push(...r.forms.provider);
     if (r.removed.length) removed[path] = r.removed;
+    youtube ||= r.youtube;
   };
   for (const p of pages) add(input, p.path);
   // Where a form sends the visitor afterwards, in the site's own header and style, unless the author wrote that page.
@@ -314,6 +342,9 @@ export function renderSite(input: RenderInput, opts: RenderOpts): Rendered {
   }
   const css = by.get("style.css");
   if (css) files["/style.css"] = { text: versionedCss(by, sanitizeCss(css.body)), type: "text/css; charset=utf-8" };
+  const js = scriptOf(by);
+  if (js) files["/script.js"] = { text: js, type: "text/javascript; charset=utf-8" };
+  if (youtube) files[YOUTUBE_SCRIPT_PATH] = { text: YOUTUBE_SCRIPT, type: "text/javascript; charset=utf-8" };
   const used = referencedImages(input.files);
   for (const f of input.files) if (f.kind === "image" && used.has(f.path)) files[`/${f.path}`] = { asset: f.body, type: mimeOf(f.path) };
   const lastmod = opts.today ? `<lastmod>${opts.today}</lastmod>` : "";
@@ -323,7 +354,16 @@ export function renderSite(input: RenderInput, opts: RenderOpts): Rendered {
   };
   // Never `Disallow`: that would hide staging's noindex header from crawlers.
   files["/robots.txt"] = { text: `User-agent: *\nAllow: /\n\nSitemap: https://${host}/sitemap.xml\n`, type: "text/plain" };
-  return { files, config: hostingConfig(cfg, opts.target, formActionSources(use)), blockInputs: blockInputsOf(input.data), removed };
+  return { files, config: hostingConfig(cfg, opts.target, formActionSources(use), !!js || youtube), blockInputs: blockInputsOf(input.data), removed };
+}
+
+/** Refuse a script.js that can't run. Parsed as the classic script a page loads, never run. */
+function checkScript(body: string) {
+  if (/^\s*<script\b/i.test(body)) throw new Error("script.js holds only JavaScript: leave out the <script> tags");
+  try { new Script(body, { filename: "script.js" }); } catch (e) {
+    const line = /^script\.js:(\d+)/.exec(String((e as Error).stack))?.[1];
+    throw new Error(`script.js has a mistake${line ? ` on line ${line}` : ""}: ${(e as Error).message}`);
+  }
 }
 
 /** Validate a draft write: the kind from its path, sanitized HTML, a parseable site.json. Returns the body to store. */
@@ -340,6 +380,7 @@ export function prepareSource(path: string, body: string): { kind: SiteFileKind;
     const c = sanitizeCss(body);
     return { kind, body: c, removed: c === body ? [] : ["@import / unsafe url()"] };
   }
+  if (kind === "script") { checkScript(body); return { kind, body, removed: [] }; }
   if (kind === "image") throw new Error("An image isn't written as text. Add a photo with site.photos.add (from Drive), site.photos.drop (Claude), by dropping it into Roadie's chat, or on the Website page");
   const s = sanitizeHtml(body);
   if (s.unknownBlocks.length) throw new Error(`Unknown block ${s.unknownBlocks.map((b) => `<${b}>`).join(", ")}: use <roadie-shows>, <roadie-links>, <roadie-signup> or <roadie-contact>`);

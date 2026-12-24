@@ -91,7 +91,7 @@ export const siteStatus = defineCommand({
 
 export const sitePages = defineCommand({
   name: "site.pages", roles: [...ALL], input: strict({}), mcp: { annotations: { title: "List website files", readOnlyHint: true } },
-  description: "List the website's draft files: pages (index.html is the home page, about.html is /about), partials/header.html and partials/footer.html (around every page), style.css, site.json and images (img/…). Read only.",
+  description: "List the website's draft files: pages (index.html is the home page, about.html is /about), partials/header.html and partials/footer.html (around every page), style.css, script.js (the site's JavaScript, if any), site.json and images (img/…). Read only.",
   async run(ctx) {
     await requireSite(ctx);
     return { files: (await draftFiles(ctx)).map((f) => ({ path: f.path, kind: f.kind, size: f.kind === "image" ? null : f.body.length, ...(f.kind === "page" ? { url: urlOfPage(f.path) } : {}) })) };
@@ -114,12 +114,21 @@ export const siteRead = defineCommand({
   },
 });
 
+/** script.js runs for every visitor: only a person who is an admin of the band changes it, whatever key or chat they use. */
+async function requireScriptAdmin(ctx: Ctx, path: string) {
+  if (path === "script.js") await requireArtistAdmin(ctx);
+}
+/** Say where JavaScript goes when a page lost some. */
+const scriptHint = (path: string, removed: string[]) =>
+  path !== "script.js" && removed.some((r) => r === "<script>" || /\[on/.test(r)) ? { note: "JavaScript was removed from this page. Put it in script.js, which every page loads; attach to elements there with addEventListener." } : {};
+
 /** A chat replacing a file must say what it read, so it can't overwrite a change it never saw. */
 const fromChat = (ctx: Ctx) => ctx.via === "assistant" || ctx.via === "mcp" || ctx.role === "mcp";
 
 const BODY_HELP =
   "Pages are HTML fragments (no <html>/<head>/<body>); a page may start with <title> and <meta name=\"description\">. Data blocks: <roadie-shows limit=\"10\"></roadie-shows> (upcoming public shows), " +
-  "<roadie-links></roadie-links> (the band's links), <roadie-signup></roadie-signup> (the mailing-list signup), <roadie-contact></roadie-contact> (the contact form, emailed to the band). Never write a <form>: use these blocks. No scripts, forms, on* attributes or @import: they're removed. " +
+  "<roadie-links></roadie-links> (the band's links), <roadie-signup></roadie-signup> (the mailing-list signup), <roadie-contact></roadie-contact> (the contact form, emailed to the band). Never write a <form>: use these blocks. No <script>, forms, on* attributes or @import in a page: they're removed. " +
+  "JavaScript goes in one file, script.js (plain JavaScript, no <script> tags; a band admin's login only), which every page loads after its HTML. It can't load other sites' scripts or call other sites. YouTube videos on one page already pause each other: write nothing for that. " +
   "Embeds: <iframe> from Spotify, YouTube, Bandcamp or SoundCloud only. Images: <img src=\"/img/name.jpg\">. Changes go to the draft only; publishing is separate (site.publishStaging), when the person asks. Read site.guide before the first change.";
 
 export const siteWrite = defineCommand({
@@ -129,13 +138,14 @@ export const siteWrite = defineCommand({
   async run(ctx, { path, body, expectedHash }) {
     requireAdmin(ctx); refuseConfigFromAi(ctx, path);
     await requireSite(ctx);
+    await requireScriptAdmin(ctx, path);
     let p;
     try { p = prepareSource(path, body); } catch (e) { throw new AppError("invalid_input", (e as Error).message, 400); }
     if (expectedHash === undefined && fromChat(ctx) && (await draftFile(ctx, path))) {
       throw new AppError("conflict", `${path} already exists. Read it first (site.read) and send its hash as expectedHash, or change one piece with site.edit.`, 409);
     }
     const r = await writeDraft(ctx, { path, kind: p.kind, body: p.body }, expectedHash === undefined ? {} : { expected: expectedHash });
-    return { path, ...r, hash: sourceHash({ path, kind: p.kind, body: p.body }), removed: p.removed };
+    return { path, ...r, hash: sourceHash({ path, kind: p.kind, body: p.body }), removed: p.removed, ...scriptHint(path, p.removed) };
   },
 });
 
@@ -146,6 +156,7 @@ export const siteEdit = defineCommand({
   async run(ctx, { path, find, replace }) {
     requireAdmin(ctx); refuseConfigFromAi(ctx, path);
     await requireSite(ctx);
+    await requireScriptAdmin(ctx, path);
     const f = await draftFile(ctx, path);
     if (!f || f.kind === "image") throw new AppError("not_found", `No draft file ${path}`, 404);
     const count = f.body.split(find).length - 1;
@@ -153,7 +164,7 @@ export const siteEdit = defineCommand({
     let p;
     try { p = prepareSource(path, f.body.replace(find, () => replace)); } catch (e) { throw new AppError("invalid_input", (e as Error).message, 400); }
     const r = await writeDraft(ctx, { path, kind: p.kind, body: p.body }, { expected: sourceHash(f) });
-    return { path, ...r, hash: sourceHash({ path, kind: p.kind, body: p.body }), removed: p.removed };
+    return { path, ...r, hash: sourceHash({ path, kind: p.kind, body: p.body }), removed: p.removed, ...scriptHint(path, p.removed) };
   },
 });
 
@@ -163,6 +174,7 @@ export const siteRemove = defineCommand({
   async run(ctx, { path }) {
     requireAdmin(ctx); refuseConfigFromAi(ctx, path);
     await requireSite(ctx);
+    await requireScriptAdmin(ctx, path);
     if (path === "index.html") throw new AppError("invalid_input", "The home page can't be removed; change it instead.", 400);
     if (path.startsWith("img/")) {
       if (fromChat(ctx)) await requireArtistAdmin(ctx);

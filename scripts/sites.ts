@@ -12,7 +12,7 @@
  * Publishing to real Hosting points the site's forms at APP_URL (default https://app.myroadie.online).
  * Against prod: GCLOUD_PROJECT=roadie-prod-iab SITES_HOSTING_PROJECT=roadie-prod-iab GOOGLE_APPLICATION_CREDENTIALS=.secrets/<key>.json.
  * Without SITES_HOSTING_PROJECT the in-memory fake Hosting answers (nothing is published). The folder holds index.html, other
- * pages, partials/header.html, partials/footer.html, style.css, site.json and img/… (see the site.write command's help).
+ * pages, partials/header.html, partials/footer.html, style.css, script.js, site.json and img/… (see the site.write command's help).
  */
 import { useProdKey } from "./prod-key";
 import { createHash } from "node:crypto";

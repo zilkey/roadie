@@ -6,8 +6,8 @@
  */
 import { z } from "zod";
 
-/** What a draft file is: an HTML page fragment, a partial (header/footer), the stylesheet, site.json, or an image. */
-export const SITE_FILE_KINDS = ["page", "partial", "css", "config", "image"] as const;
+/** What a draft file is: an HTML page fragment, a partial (header/footer), the stylesheet, the script, site.json, or an image. */
+export const SITE_FILE_KINDS = ["page", "partial", "css", "script", "config", "image"] as const;
 export const siteFileKind = z.enum(SITE_FILE_KINDS);
 export type SiteFileKind = z.infer<typeof siteFileKind>;
 
@@ -16,16 +16,17 @@ export const siteTarget = z.enum(["live", "staging"]);
 export type SiteTarget = z.infer<typeof siteTarget>;
 
 /**
- * A draft path: `index.html`, `about.html`, `partials/header.html`, `partials/footer.html`, `style.css`, `site.json` or
+ * A draft path: `index.html`, `about.html`, `partials/header.html`, `partials/footer.html`, `style.css`, `script.js`, `site.json` or
  * `img/<name>.<ext>`. Lowercase letters, digits, dashes; no `..`.
  */
-export const SITE_PATH_RE = /^(?:[a-z0-9][a-z0-9-]{0,60}\.html|partials\/(?:header|footer)\.html|style\.css|site\.json|img\/[a-z0-9][a-z0-9._-]{0,80}\.(?:jpg|jpeg|png|webp|gif|svg))$/;
-export const sitePath = z.string().regex(SITE_PATH_RE, "Use a path like about.html, partials/header.html, style.css, site.json or img/photo.jpg");
+export const SITE_PATH_RE = /^(?:[a-z0-9][a-z0-9-]{0,60}\.html|partials\/(?:header|footer)\.html|style\.css|script\.js|site\.json|img\/[a-z0-9][a-z0-9._-]{0,80}\.(?:jpg|jpeg|png|webp|gif|svg))$/;
+export const sitePath = z.string().regex(SITE_PATH_RE, "Use a path like about.html, partials/header.html, style.css, script.js, site.json or img/photo.jpg");
 
 /** The kind a path implies. */
 export function kindOfPath(path: string): SiteFileKind {
   if (path === "site.json") return "config";
   if (path === "style.css") return "css";
+  if (path === "script.js") return "script";
   if (path.startsWith("partials/")) return "partial";
   if (path.startsWith("img/")) return "image";
   return "page";

@@ -1,6 +1,6 @@
 /**
  * A chat's history.undoRun can't be a way round the website's rules (docs/designs/sites/mcp-site-editing.md): undoing a run
- * may not change a locked part of site.json, and undoing settings, photos or links takes an admin, like making the change.
+ * may not change a locked part of site.json, and undoing settings, photos, the script or links takes an admin, like making the change.
  */
 import { db } from "../db";
 import type { Ctx } from "../ctx";
@@ -30,7 +30,7 @@ export async function assertChatMayUndoSite(ctx: Ctx, runId: string): Promise<vo
     // History names a subcollection by its whole path.
     if (kind !== pages) continue;
     const doc = await db.get(ctx, pages, id);
-    if (doc?.kind === "image") needsAdmin = true;
+    if (doc?.kind === "image" || doc?.kind === "script") needsAdmin = true;
     if (id !== configId) continue;
     needsAdmin = true;
     // An edit says what the body was; a create, removal or restore swaps the whole file in or out.

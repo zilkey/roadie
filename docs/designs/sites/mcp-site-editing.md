@@ -82,9 +82,10 @@ commands, so no input of theirs can publish the draft straight to live:
 **Risk accepted by the owner (D1):** the server can't tell whether a person said yes in a Claude chat. Claude reads
 text from other places (venue pages, email through other connectors), and an instruction planted there could change a public
 site, publishing staging and then live in one turn: removing the signup block, say, and adding a link to someone else's
-form. What limits it: admin only; the sanitizer and the CSP (no scripts, no forms but ours, no outside images); the
+form. What limits it: admin only; the sanitizer and the CSP (no script but the site's own `script.js`, no forms but ours, no outside images); the
 locked settings (D5), so the signup form, contact email and domain themselves can't be changed; the daily limit; History;
-and rollback. A public show's ticket link also reaches live through the refresh, as it did before.
+and rollback. Since 2026-12-24 the same planted instruction could also change `script.js`, which can alter what a visitor sees
+and send them elsewhere; the staging and live results name it as changed. A public show's ticket link also reaches live through the refresh, as it did before.
 
 ### Photos
 
@@ -192,7 +193,8 @@ overwrite, remove or bring back a file that changed in the draft since (`--overw
 
 - Each command takes the site from `ctx.artistId`; no tool takes an artist or site id.
 - Draft writes go through the Writer: history and undo.
-- Everything a model writes goes through the sanitizer at write and at render. The CSP doesn't loosen.
+- Everything a model writes goes through the sanitizer at write and at render, except `script.js`, which can't be made safe by filtering: only a band admin's login writes it, and the CSP limits it
+  (README.md, [JavaScript](README.md#javascript) and Security).
 - Anything that releases, or reaches the live site without a publish, checks admin membership, limits and input
   allowlists on the server.
 - Drive import reads only under Socials. Uploads are re-encoded, never stored as received.
