@@ -1,6 +1,7 @@
 import { routeForRecord, type RouteName } from "@/lib/routes";
 import { BAND_SETTINGS } from "./policy";
 import { topicInWords } from "@/lib/help";
+import { splitPhotoNote } from "@/lib/chat-photos";
 
 /**
  * The canned model's brain: what it decides for one turn, from the user's words and the tool results so far. Pure and
@@ -145,6 +146,10 @@ function first(t: string, page?: Page, raw = t): Scripted {
   if (/^(hi|hey|hello|yo|sup|howdy|good (morning|evening))\b/.test(t)) return { text: "Hey. Roadie here. Shows, tours, money: what do you need?" };
   if (BAND_RENAME.test(t)) return { text: BAND_SETTINGS }; // before CANT_DO: no tool call
   if (FORBIDDEN.test(t)) return { text: NO_PEOPLE }; // no tool call at all
+  // An attached picture and the word "poster", on a show's page: put it on that show.
+  const pics = splitPhotoNote(raw).photos;
+  if (pics.length && page?.kind === "show" && page.id && /\bposter\b/i.test(splitPhotoNote(raw).text)) return { calls: [{ name: "shows.posters.addFromChat", input: { showId: page.id, photoIds: pics.map((p) => p.id) } }] };
+  if (pics.length) return { text: "Nice picture. What's it for?" };
   const read = WEB_READ.exec(raw);
   if (read) return { calls: [{ name: "web.read", input: { url: read[1] } }] };
   if (/\b(send|email|mail)\b.*\b(stage ?plot|plot)\b/.test(t)) return { text: PLOT_NOT_SENT };

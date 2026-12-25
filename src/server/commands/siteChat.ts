@@ -15,6 +15,7 @@ import { isArtistAdmin, requireArtistAdmin } from "../sites/admin";
 import { configBody, configObject, isPlainRedirect, lockedRedirects, mergeChatConfig, plainRedirects } from "../sites/config";
 import { siteGuide } from "../sites/guide";
 import { CHAT_LINK_KEYS, linkProblem, type ChatLinkKey } from "../sites/links";
+import { chatPhotoBytes, chatPhotos } from "../assistant/photos";
 import { addFromDrive, addPhoto, listPhotos, smallCopies } from "../sites/photoStore";
 import { prepareSource } from "../sites/render";
 import { chatPublishLive, chatPublishStaging, chatRollbackLive, hosts } from "../sites/release";
@@ -93,6 +94,19 @@ export const sitePhotosAdd = defineCommand({
   async run(ctx, { driveFileId, replace }) {
     await requireAdminOfSite(ctx);
     return addFromDrive(ctx, driveFileId, replace);
+  },
+});
+
+export const sitePhotosAddFromChat = defineCommand({
+  name: "site.photos.addFromChat", roles: ["admin"],
+  description: "Add pictures the person attached to this chat to the website's draft (admins): photoIds are the ids in the message's \"[Attached picture: name (photo id)]\" line. " +
+    "Returns { added: [{ path }] }, the paths to use in a page. Nothing shows on the site until a page uses it and the site is published.",
+  input: strict({ photoIds: z.array(z.string().min(1).max(40)).min(1).max(6) }),
+  async run(ctx, { photoIds }) {
+    await requireAdminOfSite(ctx);
+    const added = [];
+    for (const p of await chatPhotos(ctx, [...new Set(photoIds)])) added.push(await addPhoto(ctx, { input: await chatPhotoBytes(p), name: p.name }));
+    return { added };
   },
 });
 
@@ -215,6 +229,6 @@ export const siteRollbackLive = defineCommand({
 });
 
 export const siteChatCommands = [
-  siteGuideCmd, siteRestore, sitePhotosList, sitePhotosView, sitePhotosAdd, sitePhotosDrop, sitePhotosUpload, siteSettingsSet, siteLinksUpdate,
+  siteGuideCmd, siteRestore, sitePhotosList, sitePhotosView, sitePhotosAdd, sitePhotosAddFromChat, sitePhotosDrop, sitePhotosUpload, siteSettingsSet, siteLinksUpdate,
   sitePublishStaging, sitePublishLive, siteRollbackLive,
 ];

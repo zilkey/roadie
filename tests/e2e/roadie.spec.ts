@@ -208,28 +208,32 @@ test("Stop: while Roadie works, Send becomes Stop; tapping it ends the reply, ma
 });
 
 // The emulators' fake reader returns a PNG's `ocr` text chunk as the image's words (src/server/assistant/readImage.ts).
-test("image: paste, drop or pick one, and its words land in the message box to edit and send", async ({ page }) => {
+test("photo: paste, drop or pick one and it is attached, not read; its words are copied only on a tap", async ({ page }) => {
   await signInAs(page, "nora");
   await page.getByTestId("roadie-new").click();
   const input = page.getByTestId("roadie-input");
+  const attached = page.getByTestId("roadie-attached-photo");
   const b64 = (text: string) => pngWithText(text).toString("base64");
-
-  // Paste a screenshot into an empty box.
-  await input.focus();
-  await input.evaluate((el, data) => {
+  let reads = 0;
+  page.on("request", (r) => { if (r.url().includes("/api/assistant/read-image")) reads++; });
+  const paste = (name: string, plain?: string) => input.evaluate((el, a) => {
     const dt = new DataTransfer();
-    dt.items.add(new File([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], "shot.png", { type: "image/png" }));
+    dt.items.add(new File([Uint8Array.from(atob(a.data), (c) => c.charCodeAt(0))], a.name, { type: "image/png" }));
+    if (a.plain) dt.setData("text/plain", a.plain);
     el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
-  }, b64("Fri Dec 5\nThe Grand, 8pm"));
-  await expect(input).toHaveValue("Fri Dec 5\nThe Grand, 8pm");
+  }, { data: b64("Fri Dec 5\nThe Grand, 8pm"), name, plain });
 
-  // Pick one with the photo button: added after what's already there.
-  await input.fill("add this show:");
-  await page.getByTestId("roadie-photo-input").setInputFiles({ name: "flyer.png", mimeType: "image/png", buffer: pngWithText("Doors 7pm") });
-  await expect(input).toHaveValue("add this show:\n\nDoors 7pm");
+  // Paste a copied picture, then a file copied in Finder (its name comes along as text).
+  await input.focus();
+  await paste("image.png");
+  await expect(attached).toHaveCount(1);
+  await paste("poster.png", "poster.png");
+  await expect(attached).toHaveCount(2);
+  await expect(input).toHaveValue("");
+  await page.getByRole("button", { name: "Don't add poster.png" }).click();
+  await expect(attached).toHaveCount(1);
 
   // Drop one on the panel.
-  await input.fill("");
   const dt = await page.evaluateHandle((data) => {
     const d = new DataTransfer();
     d.items.add(new File([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], "drop.png", { type: "image/png" }));
@@ -237,17 +241,26 @@ test("image: paste, drop or pick one, and its words land in the message box to e
   }, b64("Setlist: Ramble On"));
   await page.getByTestId("roadie-chat").dispatchEvent("dragover", { dataTransfer: dt });
   await page.getByTestId("roadie-chat").dispatchEvent("drop", { dataTransfer: dt });
-  await expect(input).toHaveValue("Setlist: Ramble On");
+  await expect(attached).toHaveCount(2);
+  await page.getByRole("button", { name: "Don't add image.png" }).click();
+  await page.getByRole("button", { name: "Don't add drop.png" }).click();
+  await expect(attached).toHaveCount(0);
 
-  // No words: this band has a website, so it's held as a photo for it (taken off again here), and the box is left alone.
-  await page.getByTestId("roadie-photo-input").setInputFiles({ name: "blank.png", mimeType: "image/png", buffer: pngWithText("", "Comment") });
-  await expect(page.getByTestId("roadie-site-photo")).toHaveCount(1);
-  await expect(input).toHaveValue("Setlist: Ramble On");
-  await page.getByRole("button", { name: "Don't add blank.png" }).click();
-  await expect(page.getByTestId("roadie-site-photo")).toHaveCount(0);
+  // Pick one. Nothing has been read so far; a tap copies its words in after what's already typed.
+  await page.getByTestId("roadie-photo-input").setInputFiles({ name: "flyer.png", mimeType: "image/png", buffer: pngWithText("Doors 7pm") });
+  await expect(attached).toHaveCount(1);
+  await input.fill("what is this:");
+  expect(reads).toBe(0);
+  await page.getByTestId("roadie-read-words").click();
+  await expect(input).toHaveValue("what is this:\n\nDoors 7pm");
 
-  // Nothing is sent until the person sends it.
+  // Sent: the picture goes with the message, and the chat shows its name, live and after a reload.
   await expect(page.getByTestId("roadie-msg-user")).toHaveCount(0);
   await input.press("Enter");
-  await expect(page.getByTestId("roadie-msg-user")).toHaveText("Setlist: Ramble On");
+  await expect(page.getByTestId("roadie-msg-assistant")).toContainText("What's it for?");
+  await expect(attached).toHaveCount(0);
+  await expect(page.getByTestId("roadie-msg-user")).toHaveText("what is this:\n\nDoors 7pm");
+  await page.reload();
+  await expect(page.getByTestId("roadie-msg-photos")).toHaveText("flyer.png");
+  await expect(page.getByTestId("roadie-msg-user")).toHaveText("what is this:\n\nDoors 7pm");
 });

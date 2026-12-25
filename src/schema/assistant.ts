@@ -103,6 +103,8 @@ export const ChatRequest = z.strictObject({
   pageContext: PageContext,
   /** Website photos uploaded with this message (draft paths, from POST /api/sites/upload). */
   photos: z.array(z.string().regex(/^img\/[a-z0-9][a-z0-9._-]{0,80}$/)).min(1).max(6).optional(),
+  /** Pictures attached to this message (ids from POST /api/assistant/photos): shown to Roadie, and put where the person says. */
+  attachments: z.array(autoId).min(1).max(6).optional(),
   /** The message was spoken into the mic (a transcript) and the reply will be read aloud. */
   voice: z.literal(true).optional(),
 });
@@ -161,6 +163,10 @@ export type ReadImageResponse = { text: string };
 export const MAX_IMAGE_BYTES = 8_000_000;
 /** At most this much text comes back: a chat message's own limit. */
 export const MAX_IMAGE_TEXT = 4000;
+
+/** POST /api/assistant/photos (multipart: `image` file): a picture to go with a chat message, kept as it was sent. */
+export type ChatPhotoResponse = { id: string; name: string };
+export const MAX_CHAT_PHOTO_BYTES = 15_000_000;
 
 /** POST /api/assistant/undo: the Undo on a read-back line. Only runs this thread made. */
 export const UndoRequest = z.strictObject({ threadId: id, runId: z.string().min(1).max(100) });

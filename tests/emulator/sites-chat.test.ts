@@ -23,6 +23,7 @@ import { undoRun } from "@/server/undo";
 import { assertChatMayUndoSite } from "@/server/sites/undoGuard";
 import { answerPending, sessionFor } from "@/server/assistant/confirm";
 import { execTool } from "@/server/assistant/tools";
+import { saveChatPhoto } from "@/server/assistant/photos";
 import { ensureThread, newThreadId } from "@/server/assistant/threads";
 import { isEligible } from "@/server/assistant/policy";
 import { POST as uploadPOST } from "@/app/api/sites/upload/route";
@@ -211,6 +212,16 @@ test("photos from Drive come only from the Socials folder; HEIC works from there
   await refused(cmd("site.photos.add", { driveFileId: "no-such-file" }), "not_found");
   await db.update(fresh(admin), "artists", TEST_ARTIST, { postsFolderId: "fake-folder-socials-phone" });
   await refused(cmd("site.photos.add", { driveFileId: "fake-social-loose-1" }), "not_found", /Socials/);
+});
+
+test("a picture attached in Roadie's chat goes into the draft only when asked, for its own sender", async () => {
+  const { id } = await saveChatPhoto(roadie, jpeg, "Porch Set.jpg");
+  const before = await cmd("site.photos.list", {});
+  assert.ok(!before.photos.some((p: { path: string }) => p.path === "img/porch-set.jpg"), "attaching alone adds nothing");
+  const { added } = await cmd("site.photos.addFromChat", { photoIds: [id] }, fresh(roadie));
+  assert.equal(added[0].path, "img/porch-set.jpg");
+  assert.ok(await draftFile(claude, "img/porch-set.jpg"));
+  await refused(cmd("site.photos.addFromChat", { photoIds: [id] }, fresh(member)));
 });
 
 test("settings: a chat changes the few it may; locked ones and outside redirects stay", async () => {

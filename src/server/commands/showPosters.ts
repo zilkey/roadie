@@ -12,6 +12,7 @@ import { driveClient, type DriveFile } from "../integrations";
 import { findOrMakeFolder } from "../driveFolders";
 import { bandFolders, bandmates, inspect, sharingOf, showsFolderId } from "../music";
 import { showName } from "@/lib/shows";
+import { chatPhotoBytes, chatPhotos, isPastedName } from "../assistant/photos";
 
 export const NO_SHOWS_FOLDER = "Choose the Shows folder on Settings > Google first: the show's folder goes inside it";
 
@@ -99,6 +100,33 @@ export const showsPostersAttach = defineCommand({
   },
 });
 
+/** Put a picture or PDF in the show's Drive folder, shared with the band. Attach it with shows.posters.attach. */
+export async function uploadToShowFolder(ctx: Ctx, showId: string, f: { name: string; mimeType: string; data: Blob }) {
+  const folder = await ensureShowFolder(ctx, showId);
+  const drive = driveClient({ artistId: ctx.artistId });
+  const up = await drive.upload({ name: f.name, mimeType: f.mimeType, parentId: folder.id, data: f.data });
+  // The folder is shared with the band already; share the file too so it holds without relying on inheritance.
+  await drive.share(up.id, (await bandmates(ctx)).map((m) => m.email));
+  return { up, folder };
+}
+
+export const showsPostersAddFromChat = defineCommand({
+  name: "shows.posters.addFromChat", roles: ["admin"],
+  description: "Add pictures the person attached to this chat to a show as its posters: photoIds are the ids in the message's \"[Attached picture: name (photo id)]\" line. The picture itself is saved, full size, in the show's Drive folder and shows on the show's Posters card. Returns { ids, skipped }.",
+  input: z.strictObject({ showId: id1, photoIds: z.array(id1).min(1).max(6) }),
+  async run(ctx, i) {
+    const show = await liveShow(ctx, i.showId);
+    const photos = await chatPhotos(ctx, [...new Set(i.photoIds)]);
+    const files: { driveFileId: string }[] = [];
+    for (const [n, p] of photos.entries()) {
+      const name = isPastedName(p.name) ? `${showFolderName(show as never)} poster${photos.length > 1 ? ` ${n + 1}` : ""}.${p.ext}` : p.name;
+      const { up } = await uploadToShowFolder(ctx, show.id, { name, mimeType: p.mimeType, data: new Blob([new Uint8Array(await chatPhotoBytes(p))], { type: p.mimeType }) });
+      files.push({ driveFileId: up.id });
+    }
+    return showsPostersAttach.run(ctx, { showId: show.id, files });
+  },
+});
+
 export const showsPostersRemove = defineCommand({
   name: "shows.posters.remove", roles: ["admin", "member", "mcp"],
   description: "Take a poster off its show (the Drive file is untouched).",
@@ -110,4 +138,4 @@ export const showsPostersRemove = defineCommand({
   }),
 });
 
-export const showPosterCommands = [showsFolder, showsPostersAttach, showsPostersRemove];
+export const showPosterCommands = [showsFolder, showsPostersAttach, showsPostersAddFromChat, showsPostersRemove];

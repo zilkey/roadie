@@ -33,7 +33,7 @@ export const OWNERS = {
   history: "history",
   // server only
   mutations: "server", routeCache: "server", geocodes: "server", metaConnections: "server", kitConnections: "server", stagePlotTokens: "server",
-  assistantStops: "server", ledger: "server", platform: "server", platformUsers: "server", platformArtists: "server",
+  assistantStops: "server", chatPhotos: "server", chatPhotoParts: "server", ledger: "server", platform: "server", platformUsers: "server", platformArtists: "server",
   sharedEditRequests: "server", usage: "server", artistLinks: "server",
 } as const satisfies Record<string, Owner>;
 

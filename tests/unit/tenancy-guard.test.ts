@@ -149,6 +149,7 @@ const ROUTES: Record<string, string> = {
   "commands/[name]": "authenticate (token + x-artist-id)",
   "assistant/chat": "authenticate", "assistant/confirm": "authenticate; the thread's artist must match", "assistant/stop": "authenticate; the thread's artist must match",
   "assistant/undo": "authenticate; the thread's artist must match", "assistant/transcribe": "authenticate", "assistant/read-image": "authenticate",
+  "assistant/photos": "authenticate",
   "files/[id]/audio": "authenticate", "stage-plots/[id]/pdf": "authenticate", "releases/[id]/files": "authenticate",
   "shows/[id]/posters": "authenticate", "receipts": "authenticate", "songs/[id]/upload": "authenticate", "posts/upload": "authenticate", "sites/upload": "authenticate (admins of the artist)",
   "rehearsals/[id]/recording": "authenticate or a shortcut token (resolveToken)",

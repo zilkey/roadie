@@ -8,6 +8,8 @@ import { newRunId } from "../ctx";
 import { AppError, invalid } from "../errors";
 import { ChatRequest, StopRequest, type AssistantAction, type AssistantEvent, type ToolTrace } from "@/schema/assistant";
 import { getChatFlow } from "./flow";
+import { chatPhotos } from "./photos";
+import { photoNote } from "@/lib/chat-photos";
 import type { Session } from "./run";
 import { clearStop, ensureThread, replyIdFor, requestStop, saveTurn, stopRequested, threadFor, threadOf } from "./threads";
 
@@ -38,7 +40,10 @@ export async function handleChat(authHeader: string | null, body: unknown, artis
     const photos = req.photos ?? [];
     for (const p of photos) if ((await draftFile(ctx, p))?.kind !== "image") throw new AppError("invalid_input", `No website photo ${p}`, 400);
     // What's saved and what the model reads: the words, then where the photos went.
-    const message = photos.length ? `${req.message}\n[Photos added to the website: ${photos.join(", ")}]` : req.message;
+    const said = photos.length ? `${req.message}\n[Photos added to the website: ${photos.join(", ")}]` : req.message;
+    // Pictures attached to the message: each must be this person's own, in this artist.
+    const attachments = req.attachments ?? [];
+    const message = attachments.length ? `${said}\n${photoNote(await chatPhotos(ctx, attachments))}` : said;
 
     // The caller's own thread, a new one under the id the browser picked, or (missing or foreign) a fresh one.
     const { threadId, history } = await threadFor(ctx.uid, req.threadId, ctx.artistId);
@@ -82,7 +87,7 @@ export async function handleChat(authHeader: string | null, body: unknown, artis
         beat = setInterval(() => { if (!closed) try { c.enqueue(enc.encode(": ping\n\n")); } catch { closed = true; } }, HEARTBEAT_MS);
         try {
           const flow = await getChatFlow();
-          const { stream: chunks, output } = flow.stream({ message, history: history ?? [], pageContext: req.pageContext, session, ...(photos.length ? { photos } : {}) }, { abortSignal: stop.signal });
+          const { stream: chunks, output } = flow.stream({ message, history: history ?? [], pageContext: req.pageContext, session, ...(photos.length ? { photos } : {}), ...(attachments.length ? { attachments } : {}) }, { abortSignal: stop.signal });
           for await (const e of chunks as AsyncIterable<AssistantEvent>) send(e);
           const out = (await output) as { text: string; actions: AssistantAction[]; failed?: boolean; stopped?: boolean; trace?: ToolTrace[] };
           const { assistantMessageId } = await save(out.text, out.actions, { ...(out.failed ? { failed: true } : {}), ...(out.stopped ? { stopped: true } : {}) }, out.trace);

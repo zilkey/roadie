@@ -40,8 +40,7 @@ export function useImageText() {
   const run = useRef<AbortController | null>(null);
   useEffect(() => () => run.current?.abort(), []);
 
-  /** `quietIfEmpty`: an image with no words answers "" instead of saying so (it may be a photo for the website). */
-  const read = useCallback(async (file: Blob, opts: { quietIfEmpty?: boolean } = {}): Promise<string | null> => {
+  const read = useCallback(async (file: Blob): Promise<string | null> => {
     run.current?.abort();
     const ctl = new AbortController();
     run.current = ctl;
@@ -56,7 +55,7 @@ export function useImageText() {
       const json = await res.json().catch(() => ({}));
       if (!res.ok || json.error) throw new Error(json.error?.message ?? "I couldn't read that image");
       const text = (json as ReadImageResponse).text.trim();
-      if (!text) { if (opts.quietIfEmpty) return ""; setError("I couldn't find any words in that image."); return null; }
+      if (!text) { setError("I couldn't find any words in that image."); return null; }
       return text;
     } catch (e) {
       if (ctl.signal.aborted) return null;

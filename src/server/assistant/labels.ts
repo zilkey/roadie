@@ -21,6 +21,8 @@ const OVERRIDE: Record<string, ToolLabel> = {
   "records.list": { did: "Looked something up", to: "look that up" },
   "history.undoRun": { did: "Undid a change", to: "undo that" },
   "pitches.flag": { did: "Added to the Pitch List", to: "add it to the Pitch List" },
+  "shows.posters.addFromChat": { did: "Added a poster", to: "add that poster" },
+  "site.photos.addFromChat": { did: "Added a photo to the website draft", to: "add that photo to the website" },
   "venueEvents.find": { did: "Checked the venue's calendar", to: "check the venue's calendar" },
 };
 

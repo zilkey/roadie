@@ -4,9 +4,9 @@ import { useRoadie, type ChatMsg, type Pending } from "./useRoadie";
 import { useVamp } from "./vamp";
 import { useVoice, type VoicePhase } from "./useVoice";
 import { firstImage, useImageText } from "./useImageText";
+import type { ChatPhotoRef } from "@/lib/chat-photos";
 import { onRoadieAsk, onRoadieOpen } from "./ask";
-import { PhotoTray, useSitePhotos } from "./useSitePhotos";
-import { isImageFile } from "@/lib/site-photos";
+import { PhotoTray, useChatPhotos } from "./useChatPhotos";
 import type { AssistantAction } from "@/schema/assistant";
 import { linkify } from "@/lib/linkify";
 import { Markdown } from "./Markdown";
@@ -135,7 +135,7 @@ function Replies({ actions, live, on }: { actions: AssistantAction[]; live: bool
   );
 }
 
-function Bubble({ role, text, actions = [], on, live = false, stopped = false }: { role: "user" | "assistant"; text: string; actions?: AssistantAction[]; on: Handlers; live?: boolean; stopped?: boolean }) {
+function Bubble({ role, text, photos = [], actions = [], on, live = false, stopped = false }: { role: "user" | "assistant"; text: string; photos?: string[]; actions?: AssistantAction[]; on: Handlers; live?: boolean; stopped?: boolean }) {
   return (
     <div className={`grid grid-cols-[minmax(0,1fr)] gap-1 ${role === "user" ? "justify-items-end" : ""}`}>
       {role === "assistant" && <Actions actions={actions} on={on} />}
@@ -146,6 +146,7 @@ function Bubble({ role, text, actions = [], on, live = false, stopped = false }:
             : <span key={i}>{s.text}</span>)}
         </div>
       )}
+      {photos.length > 0 && <div className="s flex max-w-[92%] items-center gap-1 [overflow-wrap:anywhere]" data-testid="roadie-msg-photos"><Icon name="image" size={14} className="shrink-0" />{photos.join(", ")}</div>}
       {role === "assistant" && stopped && <div className="s italic" data-testid="roadie-stopped">Stopped</div>}
       {role === "assistant" && <Replies actions={actions} live={live && !stopped} on={on} />}
     </div>
@@ -163,7 +164,7 @@ const PhotoIcon = () => (
   <Icon name="image" size={18} />
 );
 
-function Chat({ messages, pending, busy, send, stop, on, notice, voice, sites, autoFocus = false }: { sites: boolean; messages: ChatMsg[]; pending: Pending | null; busy: boolean; send(t: string, opts?: { photos?: string[] }): unknown; stop(): void; on: Handlers; notice: string | null; voice: Voice; autoFocus?: boolean }) {
+function Chat({ messages, pending, busy, send, stop, on, notice, voice, sites, autoFocus = false }: { sites: boolean; messages: ChatMsg[]; pending: Pending | null; busy: boolean; send(t: string, opts?: { photos?: string[]; attachments?: ChatPhotoRef[] }): unknown; stop(): void; on: Handlers; notice: string | null; voice: Voice; autoFocus?: boolean }) {
   const [text, setText] = useState("");
   const field = useRef<HTMLTextAreaElement>(null);
   // The saved copy of the exchange can arrive before the stream's last event: while `pending` is still on screen it stands
@@ -183,40 +184,34 @@ function Chat({ messages, pending, busy, send, stop, on, notice, voice, sites, a
   const onScroll = () => { const el = list.current; if (el) atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48; };
   // Grow with the text up to about five lines, then scroll.
   useEffect(() => { const el = field.current; if (!el) return; el.style.height = "auto"; el.style.height = `${Math.min(el.scrollHeight, 120)}px`; }, [text]);
-  // An artist with a website can also put photos on it from here (useSitePhotos).
-  const photos = useSitePhotos(sites);
+  // Pictures pasted, dropped or picked wait here and go with the next message (useChatPhotos).
+  const photos = useChatPhotos(sites);
   const ready = !busy && !photos.uploading && (!!text.trim() || !!photos.attached.length);
   const submit = async () => {
     if (!ready) return;
     if (!photos.attached.length) { send(text); setText(""); return; }
     const said = text;
-    const paths = await photos.upload();
-    if (!paths) return;
-    send(said.trim() || (paths.length === 1 ? "Here's a photo for the website." : "Here are photos for the website."), { photos: paths });
+    const up = await photos.upload();
+    if (!up) return;
+    const n = up.photos.length + up.attachments.length;
+    const site = up.attachments.length ? "" : " for the website";
+    send(said.trim() || (n === 1 ? `Here's a photo${site}.` : `Here are photos${site}.`), up);
     // Anything typed while they uploaded stays in the box.
     setText((t) => (t === said ? "" : t));
   };
-  // An image pasted, dropped or picked: Roadie reads its words into the box, after anything already typed, to edit and send.
+  // Only when asked: the words in an attached picture, put in the box after anything already typed, to edit and send.
   const image = useImageText();
   const picker = useRef<HTMLInputElement>(null);
   const [dropping, setDropping] = useState(false);
-  const readImage = async (file: File | undefined) => {
-    if (!file || image.reading) return;
-    const words = await image.read(file, { quietIfEmpty: sites });
-    // No words in it: it's a photo, so keep it to put on the website.
-    if (words === "") { photos.attach([file]); return; }
-    if (sites) photos.offer(file);
+  const readImage = async (file: File) => {
+    if (image.reading) return;
+    const words = await image.read(file);
     if (!words) return;
     setText((t) => (t.trim() ? `${t.trimEnd()}\n\n${words}` : words));
     field.current?.focus();
   };
   const hasFiles = (e: React.DragEvent) => Array.from(e.dataTransfer.types).includes("Files");
-  // On the Website page a picture is a website photo; elsewhere Roadie reads its words, with "Use on the website" beside it.
-  const take = (files: FileList | File[] | null) => {
-    // Several pictures at once are photos for the website, not one to read words from.
-    if (photos.forWebsite() || (sites && Array.from(files ?? []).filter(isImageFile).length > 1)) photos.attach(Array.from(files ?? []));
-    else void readImage(firstImage(files));
-  };
+  const take = (files: FileList | File[] | null) => { photos.attach(Array.from(files ?? [])); field.current?.focus(); };
   return (
     <div className={`relative flex min-h-0 min-w-0 flex-1 flex-col ${dropping ? "outline-2 -outline-offset-4 outline-dashed outline-[var(--accent)]" : ""}`} data-testid="roadie-chat"
       onDragOver={(e) => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; setDropping(true); }}
@@ -228,7 +223,7 @@ function Chat({ messages, pending, busy, send, stop, on, notice, voice, sites, a
           {shown.map((m, i) => <Bubble key={m.id} {...m} on={on} live={!pending && !busy && i === shown.length - 1} />)}
           {pending && (
             <>
-              <Bubble role="user" text={pending.text} on={on} />
+              <Bubble role="user" text={pending.text} photos={pending.photos} on={on} />
               <Bubble role="assistant" text={pending.reply} actions={pending.actions} on={on} live={!busy} stopped={pending.stopped} />
               {busy && pending.status && <div className="s italic" role="status" data-testid="roadie-status">{pending.status}</div>}
               {busy && !pending.status && !pending.reply && !pending.actions.length && <div className="s italic" role="status" data-testid="roadie-vamp">{vamp.replace(/(…|\.{3})\s*$/, "")}<span className="roadie-dots" aria-hidden><span>.</span><span>.</span><span>.</span></span></div>}
@@ -243,22 +238,23 @@ function Chat({ messages, pending, busy, send, stop, on, notice, voice, sites, a
       <div className="p-3 pt-0">
         {voice.phase !== "idle" && <div className="s pb-2 pl-1" role="status" data-testid="roadie-voice-status">{VOICE_STATUS[voice.phase]}</div>}
         {image.reading && <div className="s pb-2 pl-1" role="status" data-testid="roadie-image-status">Reading the image…</div>}
-        <PhotoTray photos={photos} />
+        <PhotoTray photos={photos} reading={image.reading} onRead={(f) => void readImage(f)} />
         <div className="flex items-end gap-2 rounded-card border border-[var(--roadie-control-border)] bg-[var(--roadie-bubble)] py-2 pl-3 pr-2">
           <TextArea bare ref={field} rows={1} autoFocus={autoFocus} enterKeyHint="send" autoComplete="off" autoCorrect="on" className="roadie-input block max-h-[120px] min-w-0 flex-1 resize-none self-center bg-transparent text-[var(--ink)] outline-none placeholder:text-[var(--muted)]" data-testid="roadie-input" placeholder="Ask or tell me anything…" value={text}
             onChange={(e) => setText(e.target.value)}
             onPaste={(e) => {
-              // A screenshot or a copied image (no plain text with it: a copy from a document pastes its words as usual).
+              // A screenshot, a copied image or a copied file, whose only text is its name. A copy from a document pastes its words as usual.
               const file = firstImage(e.clipboardData.files);
-              if (!file || e.clipboardData.getData("text/plain")) return;
+              const words = e.clipboardData.getData("text/plain").trim();
+              if (!file || (words && !Array.from(e.clipboardData.files).some((f) => words.split(/[\r\n]+/).some((w) => w === f.name || w.endsWith(`/${f.name}`))))) return;
               e.preventDefault();
               take(e.clipboardData.files);
             }}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void submit(); } }} />
-          <input ref={picker} type="file" accept="image/*" multiple={sites} hidden data-testid="roadie-photo-input"
+          <input ref={picker} type="file" accept="image/*" multiple hidden data-testid="roadie-photo-input"
             onChange={(e) => { const f = Array.from(e.target.files ?? []); e.target.value = ""; take(f); }} />
           {voice.phase === "idle" && (
-            <button type="button" aria-label={sites ? "Add a photo" : "Read text from an image"} title={sites ? "Add a photo: for the website, or to read its words" : "Read text from an image"} data-testid="roadie-photo" disabled={busy || image.reading || photos.uploading} onClick={() => picker.current?.click()}
+            <button type="button" aria-label="Add a photo" title="Add a photo" data-testid="roadie-photo" disabled={busy || image.reading || photos.uploading} onClick={() => picker.current?.click()}
               className="grid size-8 shrink-0 place-items-center rounded-card text-[var(--ink)] hover:bg-[var(--roadie-chip)] disabled:opacity-50"><PhotoIcon /></button>
           )}
           {voice.available && (voice.phase === "idle" ? (

@@ -11,12 +11,13 @@ import { pathOf } from "@/schema/owners";
 import { artistHeaders, runCommand } from "@/lib/commands";
 import { resolveRoute, routeForPath } from "@/lib/routes";
 import type { AssistantAction, AssistantEvent, PageContext } from "@/schema/assistant";
+import { splitPhotoNote, type ChatPhotoRef } from "@/lib/chat-photos";
 import { DEFAULT_PX, fromSaved, type PanelWidth } from "@/lib/roadie-width";
 
 export type Width = PanelWidth;
-export interface ChatMsg { id: string; role: "user" | "assistant"; text: string; actions: AssistantAction[]; stopped?: boolean }
+export interface ChatMsg { id: string; role: "user" | "assistant"; text: string; actions: AssistantAction[]; stopped?: boolean; /** Names of the pictures attached to it. */ photos?: string[] }
 /** `replyId` is where the server will save the reply (from its first event); `stopped` once the person tapped Stop. */
-export interface Pending { text: string; reply: string; actions: AssistantAction[]; doneId?: string; error?: string; replyId?: string; stopped?: boolean; status?: string }
+export interface Pending { text: string; photos?: string[]; reply: string; actions: AssistantAction[]; doneId?: string; error?: string; replyId?: string; stopped?: boolean; status?: string }
 
 const WIDTH_KEY = "roadie.width";
 const readWidth = (): Width => { try { return fromSaved(localStorage.getItem(WIDTH_KEY)); } catch { return DEFAULT_PX; } };
@@ -85,7 +86,8 @@ export function useRoadie(onNavigated?: () => void) {
       query(collection(clientDb(), pathOf("messages", { parent: { kind: "assistantThreads", id: threadId } })), orderBy("at")),
       (s) => setMessages(s.docs.map((d) => {
         const x = d.data() as { role: "user" | "assistant"; text: string; actions?: AssistantAction[]; at?: Timestamp; stopped?: boolean };
-        return { id: d.id, role: x.role, text: x.text, actions: x.actions ?? [], ...(x.stopped ? { stopped: true } : {}) };
+        const said = x.role === "user" ? splitPhotoNote(x.text) : { text: x.text, photos: [] };
+        return { id: d.id, role: x.role, text: said.text, ...(said.photos.length ? { photos: said.photos.map((p) => p.name) } : {}), actions: x.actions ?? [], ...(x.stopped ? { stopped: true } : {}) };
       })),
       () => {
         setMessages([]);
@@ -163,7 +165,7 @@ export function useRoadie(onNavigated?: () => void) {
    * `voice` marks a spoken turn; `fresh` starts a new conversation for it; `pageContext` is the page it is about, when that isn't
    * the one in the address bar yet (a banner that navigates and asks in the same tap).
    */
-  const send = useCallback(async (text: string, opts?: { voice?: boolean; fresh?: boolean; pageContext?: PageContext; photos?: string[] }): Promise<Turn | null> => {
+  const send = useCallback(async (text: string, opts?: { voice?: boolean; fresh?: boolean; pageContext?: PageContext; photos?: string[]; attachments?: ChatPhotoRef[] }): Promise<Turn | null> => {
     const message = text.trim();
     if (!message || (pending && !pending.doneId && !pending.error && !pending.stopped)) return null;
     // A new conversation gets its id here, not from the server's first event: a Stop tapped before that event
@@ -176,7 +178,7 @@ export function useRoadie(onNavigated?: () => void) {
     const sentAt = Date.now();
     let started = false;
     setNotice(null);
-    setPending({ text: message, reply: "", actions: [], replyId });
+    setPending({ text: message, ...(opts?.attachments?.length ? { photos: opts.attachments.map((p) => p.name) } : {}), reply: "", actions: [], replyId });
     const acc: Turn = { reply: "", actions: [] };
     const ctl = new AbortController();
     const cur: InFlight = { ctl, thread, replyId, answering: false, stopped: false };
@@ -187,7 +189,7 @@ export function useRoadie(onNavigated?: () => void) {
       const res = await fetch("/api/assistant/chat", {
         method: "POST", signal: ctl.signal, keepalive: true,
         headers: { "content-type": "application/json", authorization: `Bearer ${token}`, ...artistHeaders() },
-        body: JSON.stringify({ threadId: thread, replyId, sentAt, message, pageContext: opts?.pageContext ?? pageContextFor(path, window.location.search, window.location.hash), ...(opts?.voice ? { voice: true } : {}), ...(opts?.photos?.length ? { photos: opts.photos } : {}) }),
+        body: JSON.stringify({ threadId: thread, replyId, sentAt, message, pageContext: opts?.pageContext ?? pageContextFor(path, window.location.search, window.location.hash), ...(opts?.voice ? { voice: true } : {}), ...(opts?.photos?.length ? { photos: opts.photos } : {}), ...(opts?.attachments?.length ? { attachments: opts.attachments.map((p) => p.id) } : {}) }),
       });
       cur.answering = true;
       if (cur.stopped) ctl.abort(); // stopped while it was on its way: the server has it now (and the stop), so let go

@@ -196,13 +196,13 @@ test("photos: drag one into Roadie and it is added to the website", async ({ pag
   await expect(page.getByTestId("site-photos")).toBeVisible();
   await expect(page.getByTestId("roadie-input")).toBeVisible();
   await dropFile(page, "roadie-chat", "Into Roadie.jpg", readFileSync("tests/fixtures/photo-rotated.jpg"));
-  await expect(page.getByTestId("roadie-site-photo")).toHaveCount(1);
+  await expect(page.getByTestId("roadie-attached-photo")).toHaveCount(1);
   await page.getByTestId("roadie-input").fill("Put this on the home page");
   // The message goes with the photo's place on the website, once it is uploaded.
   const sent = page.waitForRequest((r) => r.method() === "POST" && !!r.postData()?.includes('"photos":["img/'));
   await page.getByTestId("roadie-send").click();
   await sent;
-  await expect(page.getByTestId("roadie-site-photo")).toHaveCount(0);
+  await expect(page.getByTestId("roadie-attached-photo")).toHaveCount(0);
   await expect(page.getByTestId("roadie-messages")).toContainText("Put this on the home page");
   await page.reload();
   await expect(page.getByTestId("site-photo-into-roadie.jpg")).toBeVisible();

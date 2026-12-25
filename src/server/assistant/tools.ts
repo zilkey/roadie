@@ -412,6 +412,8 @@ const READBACK: Record<string, (i: Row, r: any, s: Session, l: L) => Promise<str
   "site.restore": (i) => `Put the website draft back to version ${i.version}`,
   "site.settings.set": () => "Changed the website's settings (in the draft)",
   "site.links.update": () => "Changed the band's links",
+  "shows.posters.addFromChat": async (i, _r, _s, l) => `Added ${(i.photoIds ?? []).length === 1 ? "a poster" : `${i.photoIds.length} posters`} to ${await l.show(i.showId)}`,
+  "site.photos.addFromChat": (_i, r) => `Added ${list((r?.added ?? []).map((a: Row) => a.path))} to the website draft`,
   "site.photos.add": (_i, r) => `Added the photo ${r?.path} to the website draft`,
   "stagePlots.setBringNeed": () => "Updated the stage plot's We bring / We need",
   "stagePlots.remove": () => "Archived the stage plot",
