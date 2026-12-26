@@ -10,6 +10,7 @@ import { describeChanges, hosts, plainName, planPublishLive, planRollbackLive } 
 import { spend } from "../usage";
 import { z } from "zod";
 import { registry } from "../commands/registry";
+import { targetsOf } from "../commands/posts";
 import { landingProject, type LandingInput } from "../commands/money";
 import type { Ctx, Role } from "../ctx";
 import { pathOf } from "@/schema/owners";
@@ -444,9 +445,12 @@ async function labelFor(s: Session, name: string, input: unknown): Promise<strin
   } catch { return undefined; }
 }
 
-/** A post's card names it: its title, how many photos and videos, and the one being taken out (posts aren't records.get kinds). */
-const POST_CARDS = /^posts\.(publish|schedule|deleteDraft|removeFromDraft)$/;
-async function fillPost(s: Session, input: unknown): Promise<{ input: unknown; before?: Row }> {
+/**
+ * A post's card names it: its title, how many photos and videos, and the one being taken out (posts aren't records.get kinds).
+ * Posting also gets the platforms it will go to written into the call, so the card names them and Yes runs exactly those.
+ */
+const POST_CARDS = /^posts\.(publish|schedule|skipFailed|deleteDraft|removeFromDraft)$/;
+async function fillPost(s: Session, name: string, input: unknown): Promise<{ input: unknown; before?: Row }> {
   const i = (input ?? {}) as Row;
   if (typeof i.id !== "string") return { input };
   const p = await db.get(makeCtx(s), "posts", i.id).catch(() => null);
@@ -454,7 +458,9 @@ async function fillPost(s: Session, input: unknown): Promise<{ input: unknown; b
   const media = (p.media ?? []) as { driveFileId: string; name?: string; mimeType?: string }[];
   const photo = media.find((m) => m.driveFileId === i.driveFileId)?.name?.replace(/\.[^.]+$/, "");
   const videos = media.filter((m) => m.mimeType?.startsWith("video/")).length;
-  return { input, before: { ...(p.title ? { title: p.title } : {}), count: media.length, ...(videos ? { videos } : {}), ...(photo ? { photo } : {}) } };
+  const goes = name === "posts.publish" || name === "posts.schedule";
+  const targets = goes && !i.targets ? await targetsOf(s.artistId, p as unknown as Parameters<typeof targetsOf>[1]) : undefined;
+  return { input: targets ? { ...i, targets } : input, before: { ...(p.title ? { title: p.title } : {}), ...(p.modes ? { modes: p.modes } : {}), count: media.length, ...(videos ? { videos } : {}), ...(photo ? { photo } : {}) } };
 }
 
 /** Partial nested patches (one time, one address line) are filled from the record: the commands replace the whole object. null removes a key. */
@@ -790,7 +796,7 @@ async function execOne(s: Session, name: string, input: unknown, emit: Emit, rec
     const cmd = registry[name];
     const onCard = cardRef(input);
     if (onCard) return await queueOnCard(s, name, input, onCard);
-    const filled = name === "help.explain" ? { input: hereIfNone(s, input) } : name === "expenses.payPerson" ? await fillPayPerson(s, input) : name === "songs.merge" ? await fillSongMerge(makeCtx(s), input) : MONEY_CARDS.test(name) ? await fillMoney(s, name, input) : POST_CARDS.test(name) ? await fillPost(s, input) : SITE_CARDS.test(name) ? await fillSiteRelease(makeCtx(s), name, input) : await fillNested(s, name, input ?? {});
+    const filled = name === "help.explain" ? { input: hereIfNone(s, input) } : name === "expenses.payPerson" ? await fillPayPerson(s, input) : name === "songs.merge" ? await fillSongMerge(makeCtx(s), input) : MONEY_CARDS.test(name) ? await fillMoney(s, name, input) : POST_CARDS.test(name) ? await fillPost(s, name, input) : SITE_CARDS.test(name) ? await fillSiteRelease(makeCtx(s), name, input) : await fillNested(s, name, input ?? {});
     let parsed = cmd.input.safeParse(filled.input);
     // A value that isn't on its list (a venue type the band doesn't have, a region the schema doesn't know) becomes a dropdown on the card.
     const choice = isReadOnly(name) ? null : await picksFor(s, name, filled.input, parsed.success ? [] : parsed.error.issues, filled.before);

@@ -82,6 +82,15 @@ env:
     secret: META_APP_SECRET
   - variable: META_TOKEN_KEY # 32 random bytes, base64: encrypts the stored Instagram token
     secret: META_TOKEN_KEY
+  # Facebook Page, YouTube and TikTok (docs/SOCIAL-APPS.md). "unset" means not set up yet: that platform's Connect is off.
+  # META_PAGE_CONFIG_ID is a Login for Business configuration of the same Meta app (User access token, Page permissions).
+  # YouTube uses the Google OAuth client above.
+  - variable: META_PAGE_CONFIG_ID
+    value: "unset"
+  - variable: TIKTOK_CLIENT_KEY
+    secret: TIKTOK_CLIENT_KEY
+  - variable: TIKTOK_CLIENT_SECRET
+    secret: TIKTOK_CLIENT_SECRET
   # Signs the links to Posts photos (thumbnails in the app, and the photo Meta fetches to post): src/server/signedUrl.ts.
   # 32 random bytes, base64. Set it before the deploy that adds this line: a referenced-but-missing secret fails the rollout.
   - variable: SIGNED_URL_SECRET

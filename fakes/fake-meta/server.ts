@@ -13,10 +13,11 @@
  *   2–10 finished item children. A video container fetches its video_url like an image container its image_url.
  */
 import { defineFake, runIfMain, esc, HttpError, type Route } from "../lib";
+import { initialSocial, setSocial, socialRoutes, type SocialState } from "./social";
 
 export type MetaScenario = "one" | "several" | "none" | "personal" | "declined" | "cancel";
 type Kind = "system" | "instagram";
-interface Token { token: string; kind: Kind; long: boolean; issuedAt: number; expiresAt: number /* 0 = never */ }
+interface Token { token: string; kind: Kind; pages?: boolean /* the Facebook Page configuration's */; long: boolean; issuedAt: number; expiresAt: number /* 0 = never */ }
 interface Container {
   id: string; igId: string; imageUrl: string; caption: string; status_code: "IN_PROGRESS" | "FINISHED" | "ERROR" | "PUBLISHED"; status: string;
   /** A Reel or a carousel's video: its video_url, and how many more status checks answer IN_PROGRESS. */
@@ -52,10 +53,12 @@ export interface MetaState {
   tokens: Token[];
   containers: Container[];
   media: Media[];
+  /** The Facebook Page, YouTube and TikTok (social.ts). */
+  social: SocialState;
 }
 
 const initial = (): MetaState => ({
-  seq: 0, scenario: "one", kind: "system", systemExpiresIn: 0, revoked: false, failContainers: false, fetchMedia: true, tokens: [], containers: [], media: [],
+  seq: 0, scenario: "one", kind: "system", systemExpiresIn: 0, revoked: false, failContainers: false, fetchMedia: true, tokens: [], containers: [], media: [], social: initialSocial(),
 });
 
 const IG: Record<string, string> = { "ig-1": "noraquillband", "ig-2": "norasolo" };
@@ -174,13 +177,19 @@ const routes: Route<MetaState>[] = [
     const back = new URL(query.get("redirect_uri") ?? "");
     back.searchParams.set("state", query.get("state") ?? "");
     if (s.scenario === "cancel") { back.searchParams.set("error", "access_denied"); back.searchParams.set("error_reason", "user_denied"); }
-    else back.searchParams.set("code", `fake-code-${++s.seq}`);
+    else back.searchParams.set("code", `fake-${query.get("config_id") === "fake-page-config" ? "page-" : ""}code-${++s.seq}`);
     return { redirect: back.toString() };
   }],
   // graph.facebook.com: the code for a token of the scenario's kind.
   ["GET", "/oauth/access_token", ({ query }, s) => {
     if (!query.get("client_secret")) return graphError("Missing client_secret parameter.");
+    // A user token traded for a long-lived one (the Facebook Page's sign-in).
+    if (query.get("grant_type") === "fb_exchange_token") {
+      if (!s.tokens.some((t) => t.token === query.get("fb_exchange_token"))) return graphError("Invalid OAuth access token", 190);
+      return { access_token: Object.assign(issue(s, "system", true, 60 * 24 * 60 * 60), { pages: true }).token };
+    }
     if (!query.get("code")) return graphError("Missing authorization code");
+    if (query.get("code")!.startsWith("fake-page-")) return { access_token: Object.assign(issue(s, "system", false, 3600), { pages: true }).token, expires_in: 3600 };
     if (s.kind === "instagram") {
       const t = issue(s, "instagram", false, 3600);
       return { access_token: t.token, token_type: "bearer", expires_in: 3600, permissions: scopes(s, "instagram") };
@@ -192,7 +201,7 @@ const routes: Route<MetaState>[] = [
     if (!query.get("access_token")?.includes("|")) return graphError("Invalid app access token");
     const t = s.tokens.find((x) => x.token === query.get("input_token"));
     if (!t || t.kind !== "system") return { data: { is_valid: false, error: { message: "Invalid OAuth access token", code: 190 } } };
-    return { data: { is_valid: !s.revoked, type: "SYSTEM_USER", expires_at: t.expiresAt ? Math.floor(t.expiresAt / 1000) : 0, scopes: scopes(s, "system") } };
+    return { data: { is_valid: !s.revoked, type: "SYSTEM_USER", expires_at: t.expiresAt ? Math.floor(t.expiresAt / 1000) : 0, scopes: t.pages ? ["pages_show_list", "pages_read_engagement", ...(s.scenario === "declined" ? [] : ["pages_manage_posts"])] : scopes(s, "system") } };
   }],
   ["GET", "/me/assigned_instagram_accounts", ({ query }, s) => {
     const t = tokenOf(s, query.get("access_token"));
@@ -237,9 +246,11 @@ const routes: Route<MetaState>[] = [
     for (const k of ["scenario", "kind", "systemExpiresIn", "revoked", "failContainers", "fetchMedia", "videoPolls"] as const) if (body[k] !== undefined) (s as unknown as Record<string, unknown>)[k] = body[k];
     if (body.finishVideos) for (const c of s.containers) if (c.status_code === "IN_PROGRESS") c.polls = 0;
     if (body.failItem !== undefined) { s.failItem = Number(body.failItem) || undefined; s.items = 0; }
+    if (body.social) setSocial(s.social, body.social);
     if (body.ageHours) for (const t of s.tokens) t.issuedAt -= Number(body.ageHours) * 60 * 60_000;
     return { ok: true };
   }],
+  ...socialRoutes,
   ...content("/ig"),
   ...content(""),
 ];

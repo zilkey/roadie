@@ -36,8 +36,9 @@ import { sharedEditorCommands } from "./sharedEditors";
 import { inviteCommands } from "./invites";
 import { platformCommands } from "./platform";
 import { siteCommands } from "./sites";
+import { socialCommands } from "./social";
 
 /** Every command. Slices append their arrays here. */
-const all = [...peopleCommands, ...bookingCommands, ...emailCommands, ...showCommands, ...availabilityCommands, ...fanCommands, ...emailListCommands, ...musicCommands, songsMerge, ...moneyCommands, ...projectCommands, ...releaseCommands, ...tourCommands, ...statsCommands, ...aiCommands, ...assistantCommands, ...draftCommands, ...prefsCommands, ...printCommands, ...stagePlotCommands, ...meCommands, ...helpCommands, ...googleCommands, ...emailCommands, ...recordingCommands, ...showPosterCommands, ...metaCommands, ...postCommands, ...venueEventCommands, ...actCommands, ...todoCommands, ...campaignCommands, ...moneySheetCommands, ...bandsintownCommands, ...sharedEditorCommands, ...inviteCommands, ...platformCommands, ...siteCommands] as Command[];
+const all = [...peopleCommands, ...bookingCommands, ...emailCommands, ...showCommands, ...availabilityCommands, ...fanCommands, ...emailListCommands, ...musicCommands, songsMerge, ...moneyCommands, ...projectCommands, ...releaseCommands, ...tourCommands, ...statsCommands, ...aiCommands, ...assistantCommands, ...draftCommands, ...prefsCommands, ...printCommands, ...stagePlotCommands, ...meCommands, ...helpCommands, ...googleCommands, ...emailCommands, ...recordingCommands, ...showPosterCommands, ...metaCommands, ...socialCommands, ...postCommands, ...venueEventCommands, ...actCommands, ...todoCommands, ...campaignCommands, ...moneySheetCommands, ...bandsintownCommands, ...sharedEditorCommands, ...inviteCommands, ...platformCommands, ...siteCommands] as Command[];
 
 export const registry: Record<string, Command> = Object.fromEntries(all.map((c) => [c.name, c]));

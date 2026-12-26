@@ -160,7 +160,7 @@ const ROUTES: Record<string, string> = {
   "site-forms/[artistId]/[form]": "none: a visitor's form post names the artist; it must have a site and not be suspended (src/server/sites/forms.ts)",
   "public/[slug]/signup": "the slug's artist", "public/[slug]/list": "the slug's artist",
   "posts/thumb/[artistId]/[fileId]": "the HMAC's artistId", "posts/media/[postId]/[index]": "the HMAC's artistId (resolveSigned)",
-  "google/callback": "the signed state's artistId", "meta/callback": "the signed state's artistId",
+  "google/callback": "the signed state's artistId", "meta/callback": "the signed state's artistId", "tiktok/callback": "the signed state's artistId",
   "session": "no artist (system view)", "sign-up": "no artist (PersonCtx; closed until phase 9)",
   "invites/[id]/[action]": "no artist: authenticatePerson builds a PersonCtx; the invite names the artist",
   "dev-people": "emulator only", "version": "none: the build id",

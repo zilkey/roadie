@@ -31,7 +31,7 @@ const lifetime = (c: NonNullable<MetaStatus["connection"]>, zone: string) => c.r
   : `Good until ${fmtInstant(c.expiresAt, zone, { month: "short", day: "numeric", year: "numeric" })}; connect again before then`;
 
 /**
- * Settings › Integrations › Instagram & Facebook (admins): the band's Instagram, connected once with Meta's Unified login
+ * Settings › Integrations › Instagram (admins): the band's Instagram, connected once with Meta's Unified login
  * (log in with Instagram or Facebook, pick the band's business portfolio and Instagram). Meta's dialog comes back through
  * /api/meta/callback to this page with ?meta_code&meta_state, which finishes here as the signed-in admin. "Working" is a
  * live check each time the card opens.
@@ -70,7 +70,7 @@ export function MetaCard() {
   return (
     <section className="card" data-testid="meta-card" aria-labelledby="meta-title">
       <div className="card-head">
-        <h2 id="meta-title">Instagram &amp; Facebook</h2>
+        <h2 id="meta-title">Instagram</h2>
         {c && check && (check.working
           ? <span className="chip g" data-testid="meta-working">Working</span>
           : <span className="chip y" data-testid="meta-sign-in-again">Sign in again</span>)}

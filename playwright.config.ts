@@ -62,6 +62,9 @@ export default defineConfig({
         // Instagram & Facebook against fakes/fake-meta: a made-up app, its dialog and Graph.
         META_APP_ID: "fake-meta-app", META_CONFIG_ID: "fake-meta-config", META_APP_SECRET: "fake-meta-secret", META_TOKEN_KEY: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
         META_GRAPH_URL: META, META_IG_URL: `${META}/ig`, META_DIALOG_URL: `${META}/dialog/oauth`,
+        META_PAGE_CONFIG_ID: "fake-page-config", META_RUPLOAD_URL: META,
+        YOUTUBE_CLIENT_ID: "fake-youtube", YOUTUBE_CLIENT_SECRET: "fake-youtube-secret", YOUTUBE_API_URL: `${META}/yt`, YOUTUBE_AUTH_URL: `${META}/yt/auth`, YOUTUBE_TOKEN_URL: `${META}/yt/token`,
+        TIKTOK_CLIENT_KEY: "fake-tiktok", TIKTOK_CLIENT_SECRET: "fake-tiktok-secret", TIKTOK_API_URL: `${META}/tt`, TIKTOK_AUTH_URL: `${META}/tt/auth`,
         APP_URL: APP,
         // Kit against fakes/fake-kit; KIT_TOKEN_KEY encrypts the stored API key.
         KIT_BASE_URL: KIT, KIT_TOKEN_KEY: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",

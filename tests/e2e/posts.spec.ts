@@ -445,3 +445,102 @@ test("Later: a Reel scheduled for tomorrow at 6pm shows its time in the editor a
   expect(after, "nothing was posted").toBe(before);
   await clearDrafts(page);
 });
+
+/** A draft of these files, open in the editor; answers its id. */
+async function draftOf(page: Page, title: string, ids: string[]) {
+  await page.goto(A("/posts?tab=photos"));
+  for (const id of ids) await page.getByTestId(`photo-${id}`).click();
+  await page.getByTestId("photos-add").click();
+  const dlg = page.getByTestId("add-to-draft");
+  await dlg.getByTestId("add-to-draft-title").fill(title);
+  await dlg.getByTestId("add-to-draft-go").click();
+  await expect(page.getByTestId("editor-title")).toHaveText(title);
+  return page.url().split("/").pop()!;
+}
+
+test("Instagram, Notify to finish: nothing is posted; the post waits in Roadie with its files and caption until someone says it's posted", async ({ page, request }) => {
+  await scenario(request, { revoked: false });
+  const v = await addVideo(request, "By hand.mp4", 12_000);
+  await signInAs(page, "rudy");
+  await clearDrafts(page);
+  const id = await draftOf(page, "By hand", [v]);
+  await page.getByTestId("editor-caption").fill("Sing along");
+  await page.getByTestId("editor-caption").blur();
+  await expect(page.getByTestId("save-status")).toContainText("Saved");
+  const before = ((await (await request.get(`${META}/__media`)).json()) as { media: unknown[] }).media.length;
+  await page.getByTestId("editor-post").click();
+  const dlg = page.getByTestId("post-dialog");
+  await dlg.getByTestId("post-instagram-notify").click();
+  await expect(dlg.getByTestId("post-finisher")).toContainText("Rudy");
+  await dlg.getByTestId("post-now").click();
+  await expect(dlg.getByTestId("post-result-instagram")).toContainText("emailed", { timeout: 30_000 });
+  await dlg.getByTestId("post-done-close").click();
+  const row = page.getByTestId(`post-${id}`);
+  await expect(row.getByTestId("post-finish-instagram")).toHaveText("Finish it in Instagram");
+  await row.getByTestId("post-title").click();
+  const finish = page.getByTestId("finish-instagram");
+  await expect(finish.getByTestId("finish-file-0")).toHaveAttribute("href", new RegExp(`^/api/posts/media/${id}/0\\?`));
+  await expect(finish.getByTestId("finish-copy-instagram")).toBeVisible();
+  await finish.getByTestId("finish-done-instagram").click();
+  await expect(finish).toHaveCount(0);
+  const after = ((await (await request.get(`${META}/__media`)).json()) as { media: unknown[] }).media.length;
+  expect(after, "nothing went to Instagram").toBe(before);
+});
+
+test("Facebook, YouTube and TikTok: connect each; one video goes where it's ticked, with a caption of its own; TikTok directly asks for every choice; disconnect", async ({ page, request }) => {
+  await scenario(request, { revoked: false, social: { ttAudited: false } });
+  await signInAs(page, "rudy");
+  await clearDrafts(page);
+  await page.goto(A("/admin/mcp"));
+  const card = page.getByTestId("social-card");
+  for (const [p, name] of [["facebook", "Nora Quill Band"], ["youtube", "Nora Quill"], ["tiktok", "noraquill"]] as const) {
+    await expect(card.getByTestId(`social-${p}`)).toBeVisible();
+    if (await card.getByTestId(`social-${p}-connect`).isVisible()) await card.getByTestId(`social-${p}-connect`).click();
+    await expect(card.getByTestId(`social-${p}-account`)).toContainText(name, { timeout: 30_000 });
+  }
+
+  // YouTube is sent every byte, so this one's size is what the fake Drive really serves.
+  const probe = await addVideo(request, "Probe.mp4", 12_000);
+  const size = (await (await request.get(`${DRIVE}/files/${probe}/content`)).body()).length;
+  const res = await request.post(`${DRIVE}/files`, { data: { name: "Everywhere.mp4", mimeType: "video/mp4", parents: ["fake-folder-socials"], ownerEmail: "rudy@example.com", video: { width: 1080, height: 1920, durationMs: 12_000 }, size } });
+  const v = ((await res.json()) as { id: string }).id;
+  const id = await draftOf(page, "Everywhere", [v]);
+  await page.getByTestId("editor-caption").fill("Out now");
+  await page.getByTestId("editor-own-caption-facebook").click();
+  await page.getByTestId("editor-caption-facebook").fill("Out now, Facebook");
+  await page.getByTestId("editor-caption-facebook").blur();
+  await expect(page.getByTestId("save-status")).toContainText("Saved");
+
+  await page.getByTestId("editor-post").click();
+  const dlg = page.getByTestId("post-dialog");
+  for (const p of ["instagram", "facebook", "youtube", "tiktok"]) await expect(dlg.getByTestId(`post-to-${p}`)).toBeChecked();
+  await dlg.getByTestId("post-to-instagram").uncheck();
+  // Straight to the TikTok profile: nothing is chosen for you, and Post now waits for who can see it.
+  await dlg.getByTestId("post-tiktok-direct").click();
+  await expect(dlg.getByTestId("post-tiktok-privacy")).toHaveValue("");
+  await expect(dlg.getByTestId("post-tiktok-comments")).not.toBeChecked();
+  await expect(dlg.getByTestId("post-tiktok-duet")).toBeDisabled();
+  await expect(dlg.getByTestId("post-now")).toBeDisabled();
+  await dlg.getByTestId("post-tiktok-privacy").selectOption("SELF_ONLY");
+  await expect(dlg.getByTestId("post-now")).toBeEnabled();
+  await dlg.getByTestId("post-tiktok-commercial").check();
+  await expect(dlg.getByTestId("post-now")).toBeDisabled();
+  await dlg.getByTestId("post-tiktok-ownBrand").check();
+  await dlg.getByTestId("post-now").click();
+  const results = dlg.getByTestId("post-results");
+  await expect(results.getByTestId("post-result-facebook").getByRole("link")).toHaveAttribute("href", /facebook\.com/, { timeout: 30_000 });
+  await expect(results.getByTestId("post-result-youtube").getByRole("link")).toHaveAttribute("href", /youtube\.com/);
+  await expect(results.getByTestId("post-result-tiktok")).toContainText("It's on TikTok");
+  const got = (await (await request.get(`${META}/__social`)).json()) as { videos: { title: string; caption: string }[]; uploads: { title: string; done: boolean }[] };
+  expect(got.videos.at(-1)).toMatchObject({ title: "Everywhere", caption: "Out now, Facebook" });
+  expect(got.uploads.at(-1)).toMatchObject({ title: "Everywhere", done: true });
+  await dlg.getByTestId("post-done-close").click();
+  await expect(page.getByTestId(`post-${id}`).getByTestId("post-view-facebook")).toBeVisible();
+
+  await page.goto(A("/admin/mcp"));
+  for (const p of ["facebook", "youtube", "tiktok"]) {
+    await card.getByTestId(`social-${p}-disconnect`).click();
+    await page.getByTestId("social-disconnect-confirm-ok").click();
+    await expect(card.getByTestId(`social-${p}-connect`)).toBeVisible();
+  }
+});

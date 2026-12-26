@@ -9,6 +9,7 @@ import { formatCents, INCOME_LABEL, METHOD_LABEL, PROJECT_KIND_LABEL } from "@/l
 import { RELEASE_KIND_LABEL } from "@/lib/releases";
 import { refsLabel, STATUS_LABEL, type SongRefs, type SongStatus } from "@/lib/music";
 import { postKind } from "@/lib/photos";
+import { andList, PLATFORM_LABEL, type Platform } from "@/lib/platforms";
 
 /** Commands Roadie never gets (spec: "What Roadie won't do"). Prefix entries end in a dot. */
 export const EXCLUDED: readonly string[] = [
@@ -17,7 +18,8 @@ export const EXCLUDED: readonly string[] = [
   "sharedEditors.",   // who may edit a shared venue: access (2026-11-18: these had slipped into Roadie's core tools)
   "mcpTokens.",       // AI keys (commands removed; guard against future re-addition)
   "google.",          // connecting someone's own Google account is an access change only they make
-  "meta.",            // connecting the band's Instagram & Facebook: the same
+  "meta.",            // connecting the band's Instagram: the same
+  "social.",          // connecting its Facebook Page, YouTube and TikTok: the same
   "artists.create",   // making a band; the rest of band settings (links, lineups, custom fields) is open, but see refusal()
   "assistant.",       // Roadie's own prefs
   "drafts.",          // personal scratch, nothing to hand an assistant
@@ -84,7 +86,7 @@ export const ALWAYS_CONFIRM: readonly string[] = [
   "tours.book", "tours.removeItem",                                                      // books a show (and can drop other options); takes a show or pitch off a tour (tours.remove asks too: *.remove)
   "campaigns.close",                                                                     // closes a booking campaign: its active pitches go back to Ongoing
   "posts.setup", "posts.publish", "posts.deleteDraft", "posts.removeFromDraft",         // shares Socials with the band; posts to Instagram; moves photos back in Drive
-  "posts.schedule",                                                                      // posts to Instagram later, by itself
+  "posts.schedule", "posts.skipFailed",                                                  // posts later, by itself; gives up on the platforms that refused
   "site.publishLive", "site.rollbackLive", "site.links.update",                           // change what the public sees
 ];
 /**
@@ -119,7 +121,7 @@ export const BULK_LIMIT = 5;
 const ONE_RECORD_LISTS = new Set(["shows.setChecklists", "shows.setFields", "shows.setExpenses", "rehearsals.setExpenses", "site.settings.set", "site.restore", "site.photos.view", "checklistTemplates.create", "checklistTemplates.update", "checklistTemplates.reorder", "setlistTemplates.update", "setlistTemplates.create", "setlists.setItems", "setlists.seed", "artists.update", "rehearsals.create", "rehearsals.update", "rehearsals.importSetlist", "songs.create", "files.attach", "releases.create", "releases.tracks.add", "releases.tracks.update", "releases.tracks.reorder", "releases.files.attach", "releases.files.copyToFolder", "tours.create", "tours.update", "tours.addPitch", "posts.updateDraft", "shows.posters.attach", "shows.posters.addFromChat", "site.photos.addFromChat", "stagePlots.updateInputs", "stagePlots.reorderInputs", "stagePlots.move", "stagePlots.addItems", "stagePlots.removeItems", "stagePlots.setMonitors"]);
 
 /** Reads never ask, whatever they are given. */
-const READ_ONLY = new Set(["checklistTemplates.list", "records.get", "records.list", "shows.list", "search", "availability.check", "stats.movement", "stats.current", "pitches.needingFollowUp", "songs.missingFiles", "receipts.search", "drive.search", "expenses.estimateGas", "geo.autocomplete", "people.list", "help.explain", "setlists.printLink", "setlists.printPrefs", "setlists.showTransitions", "stagePlots.list", "stagePlots.get", "stagePlots.staleShows", "stagePlots.engineerLink", "fans.list", "fans.counts", "fans.near", "fans.newSince", "fans.forExport", "shows.calendarPreview", "rehearsals.calendarPreview", "tours.list", "tours.get", "tours.summary", "posts.photos", "posts.list", "posts.get", "venueEvents.find", "site.status", "site.pages", "site.read", "site.versions", "site.guide", "site.photos.list", "site.photos.view"]);
+const READ_ONLY = new Set(["checklistTemplates.list", "records.get", "records.list", "shows.list", "search", "availability.check", "stats.movement", "stats.current", "pitches.needingFollowUp", "songs.missingFiles", "receipts.search", "drive.search", "expenses.estimateGas", "geo.autocomplete", "people.list", "help.explain", "setlists.printLink", "setlists.printPrefs", "setlists.showTransitions", "stagePlots.list", "stagePlots.get", "stagePlots.staleShows", "stagePlots.engineerLink", "fans.list", "fans.counts", "fans.near", "fans.newSince", "fans.forExport", "shows.calendarPreview", "rehearsals.calendarPreview", "tours.list", "tours.get", "tours.summary", "posts.photos", "posts.list", "posts.get", "posts.accounts", "posts.tiktokOptions", "venueEvents.find", "site.status", "site.pages", "site.read", "site.versions", "site.guide", "site.photos.list", "site.photos.view"]);
 
 /** Commands that only read. Everything else may write (the taint rule in tools.ts asks first for all of them). */
 export const isReadOnly = (name: string) => READ_ONLY.has(name);
@@ -169,6 +171,9 @@ export function fmtField(k: string, v: unknown): string {
   if (k === "sound" && typeof v === "object") return `${o.provider === "venueProvided" ? "venue provides sound" : o.provider === "bandProvided" ? "band brings sound" : o.provider}${o.notes ? ` (${o.notes})` : ""}`;
   return typeof v === "object" ? JSON.stringify(v) : String(v);
 }
+/** Where a post goes, on its card: the call's own targets (the tool fills them in, so what's approved is what runs), else Instagram. */
+const postTo = (i: Record<string, unknown>, b: Before) => andList(((i.targets ?? b?.targets ?? ["instagram"]) as Platform[]).map((p) =>
+  p === "instagram" && b?.modes?.instagram === "notify" ? "Instagram (a person is emailed to finish it)" : p === "tiktok" ? `TikTok (${b?.modes?.tiktok === "direct" ? "straight to the profile" : "its inbox, to finish there"})` : PLATFORM_LABEL[p] ?? p));
 const SUMMARY: Record<string, (i: Record<string, any>, before?: Before) => string> = { // eslint-disable-line @typescript-eslint/no-explicit-any
   "shows.update": (i) => {
     const p = (i.patch ?? {}) as Record<string, unknown>, l = i.label ? ` ${i.label}` : " the show";
@@ -247,13 +252,14 @@ const SUMMARY: Record<string, (i: Record<string, any>, before?: Before) => strin
     const moving = others.map((o) => `${others.length > 1 ? `${song(o)}: ` : ""}${refsLabel(o.refs)}`).join("; ");
     return `Merge ${others.length ? others.map(song).join(" and ") : "the duplicate songs"} into ${song(b?.keep)}. Moving: ${moving || "everything attached"}. Blanks on the kept song are filled in, and the other${others.length === 1 ? " song is" : "s are"} archived; you can undo it`;
   },
-  "posts.publish": (i, b) => `Post ${i.label ?? b?.title ?? "the post"}${typeof b?.count === "number" ? ` (${postKind(b.count, typeof b.videos === "number" ? b.videos : 0)})` : ""} to Instagram now`,
+  "posts.publish": (i, b) => `Post ${i.label ?? b?.title ?? "the post"}${typeof b?.count === "number" ? ` (${postKind(b.count, typeof b.videos === "number" ? b.videos : 0)})` : ""} to ${postTo(i, b)} now`,
   "posts.schedule": (i, b) => {
     const [date, time] = typeof i.at === "string" ? i.at.split(/[ T]/) : [];
-    return `Schedule ${i.label ?? b?.title ?? "the post"}${typeof b?.count === "number" ? ` (${postKind(b.count, typeof b.videos === "number" ? b.videos : 0)})` : ""} to post to Instagram by itself${date && time ? ` on ${date} at ${time}` : ""}`;
+    return `Schedule ${i.label ?? b?.title ?? "the post"}${typeof b?.count === "number" ? ` (${postKind(b.count, typeof b.videos === "number" ? b.videos : 0)})` : ""} to post to ${postTo(i, b)} by itself${date && time ? ` on ${date} at ${time}` : ""}`;
   },
   "posts.deleteDraft": (i, b) => `Delete the draft ${i.label ?? b?.title ?? ""}`.trimEnd() + " and put its photos back in Socials",
   "posts.removeFromDraft": (i, b) => `Take ${b?.photo ?? "the photo"} out of ${i.label ?? b?.title ?? "the draft"}`,
+  "posts.skipFailed": (i, b) => `Mark ${i.label ?? b?.title ?? "the post"} as posted, leaving out the platforms it didn't go to`,
   "posts.setup": () => "Set up the Socials folder and let the band add to it",
   // `before` is what the tool looked up (siteCard in tools.ts): the pages that change, new outside links, the addresses.
   "site.publishLive": (i, b) => `Publish staging version ${i.stagingVersion} to the LIVE website${b?.url ? ` (${b.url})` : ""}. ${b?.changes ?? ""}${b?.links ? ` New links to other sites: ${b.links}.` : ""}${b?.staging ? ` Check it first: ${b.staging}` : ""}`.trim(),

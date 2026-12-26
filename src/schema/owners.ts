@@ -32,7 +32,7 @@ export const OWNERS = {
   users: "user", private: "user", userPrefs: "user", unsubmittedDrafts: "user", googleGrants: "user", messages: "user", pending: "user",
   history: "history",
   // server only
-  mutations: "server", routeCache: "server", geocodes: "server", metaConnections: "server", kitConnections: "server", stagePlotTokens: "server",
+  mutations: "server", routeCache: "server", geocodes: "server", metaConnections: "server", socialConnections: "server", kitConnections: "server", stagePlotTokens: "server",
   assistantStops: "server", chatPhotos: "server", chatPhotoParts: "server", ledger: "server", platform: "server", platformUsers: "server", platformArtists: "server",
   sharedEditRequests: "server", usage: "server", artistLinks: "server",
 } as const satisfies Record<string, Owner>;

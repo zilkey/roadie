@@ -10,6 +10,9 @@ import { useDragReorder } from "@/lib/drag-reorder";
 import { runCommand } from "@/lib/commands";
 import { CAPTION_MAX, HASHTAG_MAX, fmtDuration, hashtagCount, isVideo, videoProblem } from "@/lib/photos";
 import type { Post, PostMedia } from "@/schema/posts";
+import { andList, cantTake, PLATFORM_LABEL, PLATFORMS, type Platform } from "@/lib/platforms";
+import { FinishIt } from "@/components/posts/FinishIt";
+import { WhereItWent, type Outcome } from "@/components/posts/WhereItWent";
 import { PostDialog } from "@/components/posts/PostDialog";
 import { PhotoViewer, ViewButton } from "@/components/posts/PhotoViewer";
 import { Icon } from "@/components/ui/icons";
@@ -38,6 +41,10 @@ export function CarouselEditor({ post }: { post: Post & { id: string; rev?: numb
   const [local, setLocal] = useState<PostMedia[] | null>(null);
   const [aspect, setAspect] = useState<"4:5" | "1:1" | null>(null);
   const [at, setAt] = useState(0);
+  const [captions, setCaptions] = useState<Post["captions"] | null>(null);
+  const [accounts, setAccounts] = useState<{ platform: Platform; name: string }[]>([]);
+  const [people, setPeople] = useState<{ finishers: { uid: string; name: string }[]; me?: string }>({ finishers: [] });
+  useEffect(() => { runCommand<{ accounts: typeof accounts; finishers: { uid: string; name: string }[]; me: string }>("posts.accounts", {}).then((r) => { setAccounts(r.accounts); setPeople(r); }, () => undefined); }, []);
   const [naming, setNaming] = useState<string | null>(null);
   const [posting, setPosting] = useState(false);
   const [viewing, setViewing] = useState<number | null>(null);
@@ -46,13 +53,14 @@ export function CarouselEditor({ post }: { post: Post & { id: string; rev?: numb
     command: "posts.updateDraft", id, rev: post.rev, title: post.title ?? "Post",
     onRestore: (p) => {
       if (p.aspect === "4:5" || p.aspect === "1:1") setAspect(p.aspect);
+      if (p.captions) setCaptions(p.captions as Post["captions"]);
     },
-    onUseTheirs: () => { setLocal(null); setAspect(null); },
+    onUseTheirs: () => { setLocal(null); setAspect(null); setCaptions(null); },
   });
 
   // What the live doc says, unless an edit of ours hasn't come back yet.
   const { isBusy, status } = as;
-  useEffect(() => { if (!isBusy()) { setLocal(null); setAspect(null); } }, [post.rev, status, isBusy]);
+  useEffect(() => { if (!isBusy()) { setLocal(null); setAspect(null); setCaptions(null); } }, [post.rev, status, isBusy]);
   const media = local ?? post.media;
   const shape = aspect ?? post.aspect ?? "4:5";
   const ids = post.media.map((m) => m.driveFileId).join(",");
@@ -114,6 +122,19 @@ export function CarouselEditor({ post }: { post: Post & { id: string; rev?: numb
   const reel = media.length === 1 && isVideo(media[0].mimeType);
   const problems = Object.fromEntries(media.filter((m) => isVideo(m.mimeType)).map((m) => [m.driveFileId, videoProblem(m, media.length > 1)]));
   const tags = hashtagCount(caption.value);
+  // The platforms besides Instagram: where this post is or could go, a caption of its own for each, and how it went.
+  const caps = captions ?? post.captions ?? {};
+  const others = accounts.map((a) => a.platform).filter((p): p is "facebook" | "youtube" | "tiktok" => p !== "instagram" && !cantTake(p, media));
+  const captioned = others.filter((p) => !(p === "tiktok" && reel)); // TikTok takes no caption with a video
+  const setCaption = (p: "facebook" | "youtube" | "tiktok", text: string | undefined) => { const next = { ...caps, [p]: text }; if (text === undefined) delete next[p]; setCaptions(next); as.patch({ captions: next }); };
+  const on = PLATFORMS.filter((p) => (p === "instagram" ? !!post.instagram || post.instagramTry?.state === "posted" : post[p]?.state === "posted"));
+  const went: Outcome[] = (post.targets ?? on).flatMap((platform): Outcome[] => {
+    if (platform === "instagram" && post.instagram) return [{ platform, state: "posted", permalink: post.instagram.permalink }];
+    const r = platform === "instagram" ? post.instagramTry : post[platform];
+    return r ? [{ platform, state: r.state, permalink: r.permalink, error: r.error, ...(r.finish ? { finish: true as const } : {}) }] : [];
+  });
+  const elsewhere = went.some((w) => w.platform !== "instagram" || (w.state === "posted" && !post.instagram));
+  const toFinish = (["instagram", "tiktok"] as const).filter((p) => (p === "instagram" ? post.instagramTry : post.tiktok)?.finish);
 
   return (
     <div className="grid gap-6 pb-12" data-testid="carousel-editor">
@@ -140,13 +161,21 @@ export function CarouselEditor({ post }: { post: Post & { id: string; rev?: numb
         body={<p>Everything in it goes back where it came from in Socials. The photos move in Drive, so Undo can&apos;t bring the draft back.</p>}
         onConfirm={() => void deleteDraft()} onCancel={() => setDeleting(false)} testid="editor-delete-confirm" />
       {post.status === "failed" && post.error && <p className="err m-0" data-testid="editor-failed">Didn&apos;t post: {post.error}</p>}
+      {elsewhere && post.status !== "publishing" && <WhereItWent results={post.status === "failed" ? went : went.filter((w) => w.state === "posted")} caption={caps.tiktok ?? post.caption} video={reel} here />}
+      {post.status !== "publishing" && toFinish.map((p) => <FinishIt key={p} id={id} platform={p} title={post.title ?? "Post"} caption={(p === "tiktok" ? caps.tiktok : undefined) ?? post.caption ?? ""} />)}
+      {post.status === "failed" && on.length > 0 && (
+        <p className="m-0" data-testid="editor-partly">
+          It&apos;s on {andList(on.map((p) => PLATFORM_LABEL[p]))}. Post it again for the rest, or{" "}
+          <button type="button" className="btn ghost sm" disabled={drive.busy} onClick={() => void drive.call("posts.skipFailed", { id })} data-testid="editor-skip">Leave out the rest</button>
+        </p>
+      )}
       {post.status === "scheduled" && post.scheduledAt && (
         <p className="m-0" data-testid="editor-scheduled">
           Posts by itself on <b>{fmtInstant(post.scheduledAt, zone, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</b>. Edits until then go out with it.{" "}
           <button type="button" className="btn ghost sm" disabled={drive.busy} onClick={() => void drive.call("posts.unschedule", { id })} data-testid="editor-unschedule">Unschedule</button>
         </p>
       )}
-      {post.status === "posted" && post.instagram?.permalink && (
+      {post.status === "posted" && !elsewhere && post.instagram?.permalink && (
         <p className="m-0"><a href={post.instagram.permalink} target="_blank" rel="noreferrer" className="underline" data-testid="editor-permalink">View on Instagram ›</a></p>
       )}
       {post.status === "posted" && post.driveTidy && (
@@ -247,14 +276,23 @@ export function CarouselEditor({ post }: { post: Post & { id: string; rev?: numb
               {caption.value.length.toLocaleString()} / {CAPTION_MAX.toLocaleString()} characters · {tags} / {HASHTAG_MAX} hashtags
             </p>
           )}
+          {!readOnly && captioned.map((p) => caps[p] === undefined ? (
+            <button key={p} type="button" className="btn ghost sm justify-self-start" onClick={() => setCaption(p, caption.value)} data-testid={`editor-own-caption-${p}`}>Different caption for {PLATFORM_LABEL[p]}</button>
+          ) : (
+            <label key={p} className="grid gap-1">
+              <span className="flex items-center justify-between gap-2 font-semibold">{PLATFORM_LABEL[p]} caption
+                <button type="button" className="btn ghost sm" onClick={() => setCaption(p, undefined)} data-testid={`editor-same-caption-${p}`}>Use the same one</button></span>
+              <TextArea rows={4} maxLength={p === "tiktok" ? 4000 : 5000} value={caps[p]} onChange={(e) => setCaption(p, e.target.value)} onBlur={() => void as.flush()} data-testid={`editor-caption-${p}`} />
+            </label>
+          ))}
           {!readOnly && (
             <div className="flex flex-wrap gap-2 border-t border-line pt-3">
-              <Button size="sm" disabled={drive.busy} onClick={() => setDeleting(true)} testid="editor-delete">Delete draft</Button>
-              <button type="button" className="btn sm ml-auto" disabled={drive.busy || media.some((m) => photos[m.driveFileId]?.missing || photos[m.driveFileId]?.trashed || problems[m.driveFileId])}
-                title="Post it to Instagram" onClick={() => setPosting(true)} data-testid="editor-post">Post…</button>
+              <Button size="sm" disabled={drive.busy || on.length > 0} onClick={() => setDeleting(true)} testid="editor-delete">Delete draft</Button>
+              <button type="button" className="btn sm ml-auto" disabled={drive.busy || media.some((m) => photos[m.driveFileId]?.missing || photos[m.driveFileId]?.trashed || (problems[m.driveFileId] && !others.length))}
+                title="Post it" onClick={() => setPosting(true)} data-testid="editor-post">Post…</button>
             </div>
           )}
-          <PostDialog open={posting} onClose={() => setPosting(false)} post={{ id, title: post.title, media, ...(post.status === "scheduled" && post.scheduledAt ? { scheduledAt: post.scheduledAt } : {}) }} before={() => as.flush()} />
+          <PostDialog open={posting} onClose={() => setPosting(false)} accounts={accounts} people={people} post={{ id, modes: post.modes, tiktokPost: post.tiktokPost, finisher: post.finisher, title: post.title, media, caption: caps.tiktok ?? post.caption, targets: post.targets, on, ...(post.status === "scheduled" && post.scheduledAt ? { scheduledAt: post.scheduledAt } : {}) }} before={() => as.flush()} />
         </div>
       </div>
     </div>

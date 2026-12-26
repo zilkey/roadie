@@ -5,9 +5,9 @@
  *
  * What happens next:
  * - posted: done.
- * - Instagram still processing a video, or a passing error (Drive, the network): back to scheduled, so the next minute picks
+ * - A platform still processing a video, or a passing error (Drive, the network): back to scheduled, so the next minute picks
  *   it up where it left off (Post.pending), up to MAX_TRIES; then failed.
- * - Instagram refused it, the sign-in has run out, or the person isn't an admin any more: failed at once.
+ * - Every platform that's left refused it (one refusing doesn't stop the others, and isn't asked again), the sign-in has run out, or the person isn't an admin any more: failed at once.
  * A post that ends up failed emails whoever scheduled it (from the band's booking mailbox, else their own Gmail), and Posts shows
  * it as Didn't post. Two calls never post the same post: posts.publish claims it (status publishing) in a transaction.
  */
@@ -15,7 +15,8 @@ import { artistCtx, systemCtx, type Ctx } from "./ctx";
 import { db } from "./db";
 import { AppError } from "./errors";
 import { GraphError } from "./meta/graph";
-import { postsPublish } from "./commands/posts";
+import { publishPost } from "./commands/posts";
+import { andList, PLATFORM_LABEL, type Platform } from "@/lib/platforms";
 import { accountOf } from "./commands/email";
 import { gmailClient } from "./integrations";
 import { zoneOf } from "./zone";
@@ -31,7 +32,7 @@ export const PER_CALL = 5;
 
 export interface ScheduledResult { artistId: string; id: string; outcome: "posted" | "retry" | "failed"; error?: string; emailed?: boolean }
 
-type Due = { id: string; artistId: string; title?: string; scheduledAt: string; scheduledBy?: string; scheduledVia?: Via; scheduleTries?: number };
+type Due = { id: string; artistId: string; title?: string; scheduledAt: string; scheduledBy?: string; scheduledVia?: Via; scheduleTries?: number; targets?: Platform[] };
 
 /** Every band's scheduled posts whose time has come, soonest first. */
 export async function duePosts(now = new Date()): Promise<Due[]> {
@@ -67,11 +68,12 @@ async function publishOne(p: Due): Promise<ScheduledResult> {
     return { ...base, outcome: "failed", error };
   }
   const tries = (p.scheduleTries ?? 0) + 1;
-  let error: string, retry: boolean;
+  let error: string, retry: boolean, left: Platform[] | undefined;
   try {
-    const r = (await postsPublish.run(ctx, { id: p.id })) as { status: "posted" | "failed"; error?: string; processing?: boolean };
+    const r = await publishPost(ctx, p.id, { retry: tries > 1 });
     if (r.status === "posted") return { ...base, outcome: "posted" };
-    error = r.error ?? "Instagram didn't say why";
+    error = r.error ?? "It didn't say why";
+    left = r.results?.filter((x) => x.state !== "posted").map((x) => x.platform);
     retry = r.processing === true;
   } catch (e) {
     error = e instanceof Error ? e.message : String(e);
@@ -85,11 +87,11 @@ async function publishOne(p: Due): Promise<ScheduledResult> {
     return { ...base, outcome: "retry", error };
   }
   await db.update(ctx, "posts", p.id, { status: "failed", error, scheduleTries: tries });
-  return { ...base, outcome: "failed", error, emailed: await emailFailure(ctx, p, error) };
+  return { ...base, outcome: "failed", error, emailed: await emailFailure(ctx, p, error, left ?? p.targets) };
 }
 
 /** "Didn't post: <title>" to whoever scheduled it. Never throws: false (and a log line) when it couldn't be sent. */
-async function emailFailure(ctx: Ctx, p: Due, error: string): Promise<boolean> {
+async function emailFailure(ctx: Ctx, p: Due, error: string, platforms: Platform[] = ["instagram"]): Promise<boolean> {
   try {
     const [user, artist, zone] = await Promise.all([db.get(ctx, "users", ctx.uid), db.get(ctx, "artists", ctx.artistId), zoneOf(ctx)]);
     const to = String(user?.email ?? "");
@@ -97,7 +99,7 @@ async function emailFailure(ctx: Ctx, p: Due, error: string): Promise<boolean> {
     const title = p.title ?? "Your post";
     const link = artist?.slug ? `${appUrl()}/artists/${artist.slug}/posts/${p.id}` : `${appUrl()}/artists`;
     const body = [
-      `Roadie couldn't post ${title} to Instagram at ${fmtInstant(p.scheduledAt, zone)}.`,
+      `Roadie couldn't post ${title} to ${andList(platforms.map((x) => PLATFORM_LABEL[x]))} at ${fmtInstant(p.scheduledAt, zone)}.`,
       "",
       error,
       "",

@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { entity, serverMask, id, via } from "./common";
+import { PLATFORMS } from "@/lib/platforms";
 
 /**
  * draft: being edited (its photos sit in Socials/Posts/DRAFT - <title>). scheduled: a draft that goes out by itself at scheduledAt
- * (still editable). publishing: going out now. posted. failed: Instagram refused it; editable again.
+ * (still editable). publishing: going out now. posted. failed: at least one platform refused it; editable again.
  */
 export const postStatus = z.enum(["draft", "scheduled", "publishing", "posted", "failed"]);
 export type PostStatus = z.infer<typeof postStatus>;
@@ -36,7 +37,41 @@ export const PostMedia = z.strictObject({
 export type PostMedia = z.infer<typeof PostMedia>;
 
 /**
- * posts/{id}: one Instagram post, a single photo, a Reel (a single video) or a carousel of photos and videos (media.length),
+ * How a post went on one platform. posted: it's there (TikTok: in the account's TikTok inbox, to finish in the app). failed: the
+ * platform refused it. waiting: it has it but hadn't finished, or something passing went wrong: the next try carries on.
+ */
+const PlatformResult = z.strictObject({
+  state: z.enum(["posted", "failed", "waiting"]),
+  id: z.string().optional(),
+  permalink: z.string().nullable().optional(),
+  error: z.string().optional(),
+  /** A person has to finish it in the app: it's in the TikTok inbox, or someone was emailed for Instagram. Gone once they say it's up. */
+  finish: z.literal(true).optional(),
+  /** When it went out there (ISO). */
+  at: z.string().optional(),
+  /** What the next try picks up (a video or publish id, a sealed upload address), and a hash of what it was made from. */
+  resume: z.string().optional(),
+  key: z.string().optional(),
+});
+export type PlatformResult = z.infer<typeof PlatformResult>;
+
+/** Instagram and TikTok: post straight there, or notify a person who finishes it in the app (where songs are). */
+export const PostModes = z.strictObject({ instagram: z.enum(["direct", "notify"]).optional(), tiktok: z.enum(["direct", "notify"]).optional() });
+
+/** What TikTok makes a person choose before an app may post straight to a profile (posts.tiktokOptions says which are allowed). */
+export const TiktokPost = z.strictObject({
+  privacy: z.enum(["PUBLIC_TO_EVERYONE", "MUTUAL_FOLLOW_FRIENDS", "FOLLOWER_OF_CREATOR", "SELF_ONLY"]),
+  comments: z.boolean(), duet: z.boolean(), stitch: z.boolean(),
+  /** Commercial content: it promotes the band itself, or someone else who paid. */
+  ownBrand: z.boolean(), paidPartnership: z.boolean(),
+});
+export type TiktokPost = z.infer<typeof TiktokPost>;
+
+/** A caption of its own for a platform, in place of the post's. Instagram always takes the post's. */
+export const PostCaptions = z.strictObject({ facebook: z.string().max(5000).optional(), youtube: z.string().max(5000).optional(), tiktok: z.string().max(4000).optional() });
+
+/**
+ * posts/{id}: one post for the band's Instagram, Facebook Page, YouTube and TikTok (targets), a single photo, a Reel (a single video) or a carousel of photos and videos (media.length),
  * from its draft to posted. A draft's photos sit
  * in its own folder in Socials/Posts (driveFolderId); Roadie alone keeps the status and the carousel order. Posts made by #49
  * have no title, aspect or driveFolderId until scripts/migrate-posts-49.ts moves them. Admins read; the server writes.
@@ -55,7 +90,21 @@ export const Post = entity({
   status: postStatus,
   /** When it went out (ISO). */
   postedAt: z.string().optional(),
+  /** Where it goes. Missing: every connected platform that can take it, except a post scheduled before there were others (Instagram). */
+  targets: z.array(z.enum(PLATFORMS)).min(1).optional(),
+  captions: PostCaptions.optional(),
+  /** Missing: Instagram direct, TikTok notify (its inbox). */
+  modes: PostModes.optional(),
+  tiktokPost: TiktokPost.optional(),
+  /** Who is emailed to finish it in Instagram (uid); missing: whoever posts or schedules it. */
+  finisher: z.string().optional(),
+  /** It's on Instagram. */
   instagram: z.strictObject({ mediaId: z.string(), permalink: z.string().nullable() }).optional(),
+  /** Why it isn't on Instagram yet, when the post goes to other platforms too; or that a person was told to finish it there. */
+  instagramTry: PlatformResult.optional(),
+  facebook: PlatformResult.optional(),
+  youtube: PlatformResult.optional(),
+  tiktok: PlatformResult.optional(),
   /**
    * The Instagram containers a publish made and hadn't posted yet (a video still processing when the request ran out of
    * time): the next publish picks them up, unless the post has changed since (`key` is a hash of what they were made from).
@@ -68,7 +117,7 @@ export const Post = entity({
   scheduledVia: via.optional(),
   /** How many times the scheduler has tried it and been told to try again (a video still processing, a passing error). */
   scheduleTries: z.number().int().optional(),
-  /** Why it failed, in Instagram's words. */
+  /** Why it failed, in the platforms' words. */
   error: z.string().optional(),
   /** Posted, but renaming its folder failed: posts.tidy tries again. */
   driveTidy: z.strictObject({ error: z.string() }).optional(),

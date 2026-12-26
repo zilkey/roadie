@@ -13,8 +13,8 @@ export interface FakeReq {
   /** The request's headers, lower-cased names. */
   headers?: Record<string, string | string[] | undefined>;
 }
-/** Return a plain value for 200 JSON, or { status, json } / { redirect } / { html } / { bytes, type }. */
-export type FakeRes = { status?: number; json?: unknown; html?: string; redirect?: string; bytes?: Buffer; type?: string } | unknown;
+/** Return a plain value for 200 JSON, or { status, json } / { redirect } / { html } / { bytes, type }. `headers` go with JSON. */
+export type FakeRes = { status?: number; json?: unknown; headers?: Record<string, string>; html?: string; redirect?: string; bytes?: Buffer; type?: string } | unknown;
 export type Route<S> = [method: string, pattern: string, handler: (req: FakeReq, state: S) => FakeRes | Promise<FakeRes>];
 
 export class HttpError extends Error {
@@ -53,7 +53,7 @@ export function defineFake<S>(def: FakeDef<S>) {
     const dir = opts.dataDir ?? process.env.FAKE_DATA_DIR ?? path.resolve(process.cwd(), ".fake-data");
     const file = path.join(dir, `${def.name}.json`);
     const load = (): S => {
-      try { return JSON.parse(fs.readFileSync(file, "utf8")) as S; } catch { return def.initial(); }
+      try { return { ...def.initial(), ...(JSON.parse(fs.readFileSync(file, "utf8")) as S) }; } catch { return def.initial(); }
     };
     const save = () => { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(file, JSON.stringify(state, null, 2)); };
     let state = load();
@@ -70,7 +70,8 @@ export function defineFake<S>(def: FakeDef<S>) {
         const raw = Buffer.concat(chunks).toString("utf8");
         const ct = rq.headers["content-type"] ?? "";
         let body: unknown = undefined;
-        if (raw) body = ct.includes("urlencoded") ? Object.fromEntries(new URLSearchParams(raw)) : (() => { try { return JSON.parse(raw); } catch { throw new HttpError(400, "Body is not valid JSON"); } })();
+        if (raw && /^(video|image)\//.test(ct)) body = Buffer.concat(chunks); // a file sent as it is (YouTube's upload)
+        else if (raw) body = ct.includes("urlencoded") ? Object.fromEntries(new URLSearchParams(raw)) : (() => { try { return JSON.parse(raw); } catch { throw new HttpError(400, "Body is not valid JSON"); } })();
         const method = rq.method ?? "GET";
         const isForm = ct.includes("urlencoded") && !def.formApi;
         if (method === "OPTIONS") return send(204, "text/plain", "", { "access-control-allow-methods": "*", "access-control-allow-headers": "*" });
@@ -85,7 +86,7 @@ export function defineFake<S>(def: FakeDef<S>) {
           const params = r.match(url.pathname);
           if (!params) continue;
           const out = (await r.h({ method, path: url.pathname, query: url.searchParams, body: body ?? {}, params, headers: rq.headers }, state)) as
-            | { status?: number; json?: unknown; html?: string; redirect?: string; bytes?: Buffer; type?: string } | undefined;
+            | { status?: number; json?: unknown; headers?: Record<string, string>; html?: string; redirect?: string; bytes?: Buffer; type?: string } | undefined;
           if (method !== "GET") save();
           if (out && typeof out === "object" && out.bytes) return send(out.status ?? 200, out.type ?? "application/octet-stream", out.bytes);
           const wrapped = out && typeof out === "object" && ("redirect" in out || "html" in out || "json" in out);
@@ -95,7 +96,7 @@ export function defineFake<S>(def: FakeDef<S>) {
           const json = wrapped ? out.json : out;
           // Form posts from the HTML page go back to the page.
           if (isForm && method === "POST") return send(303, "text/plain", "", { location: "/" });
-          return send(status, "application/json", JSON.stringify(json ?? { ok: true }));
+          return send(status, "application/json", JSON.stringify(json ?? { ok: true }), wrapped ? out.headers : undefined);
         }
         send(404, "application/json", JSON.stringify({ error: { code: 404, message: `No route ${method} ${url.pathname}` } }));
       } catch (e) {

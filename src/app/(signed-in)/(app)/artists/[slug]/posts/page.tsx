@@ -8,11 +8,14 @@ import { fmtInstant } from "@/lib/timezone";
 import { PhotosTab } from "@/components/posts/PhotosTab";
 import type { MetaStatus } from "@/components/posts/MetaCard";
 import { postKind } from "@/lib/photos";
+import { andList, PLATFORM_LABEL, type Platform } from "@/lib/platforms";
 
 /** A post as posts.list returns it. */
 interface PostRow {
   id: string; title?: string; status: "draft" | "scheduled" | "publishing" | "posted" | "failed"; postedAt?: string; scheduledAt?: string; count: number; videos: number; thumb?: string;
   permalink?: string | null; error?: string; driveTidy?: { error: string };
+  alsoOn?: { platform: Platform; permalink: string | null }[];
+  finish?: Platform[];
 }
 
 /** Posts is admins-only, like Booking: members are sent back to the Calendar. */
@@ -28,18 +31,20 @@ function SocialMedia() {
 }
 
 /**
- * Posts › Posts: the drafts (scheduled ones first, soonest first, then failed posts and any being posted) first, then what's been posted to Instagram; each opens
+ * Posts › Posts: the drafts (scheduled ones first, soonest first, then failed posts and any being posted) first, then what's been posted; each opens
  * in the editor. Photos are picked on the Photos tab. Whether Instagram is connected is said here, since posting needs it.
  */
 function Posts({ tabs }: { tabs: ReactNode }) {
   const [status, setStatus] = useState<MetaStatus | null>(null);
   const [list, setList] = useState<{ drafts: PostRow[]; posts: PostRow[] } | null>(null);
+  const [others, setOthers] = useState<{ platform: Platform; name: string }[]>([]);
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(() => {
     runCommand<{ drafts: PostRow[]; posts: PostRow[] }>("posts.list", {}).then(setList, (e: Error) => setError(e.message));
   }, []);
   useEffect(() => {
     runCommand<MetaStatus>("meta.status", {}).then(setStatus, (e: Error) => setError(e.message));
+    runCommand<{ accounts: { platform: Platform; name: string }[] }>("posts.accounts", {}).then((r) => setOthers(r.accounts.filter((a) => a.platform !== "instagram")), () => undefined);
     load();
   }, [load]);
   const connected = status?.connection;
@@ -53,7 +58,7 @@ function Posts({ tabs }: { tabs: ReactNode }) {
         <p className="m-0" data-testid="posts-not-connected">Instagram isn&apos;t connected. <Link href="/admin/mcp" className="underline">Connect it in Settings › Integrations</Link>.</p>
       ) : status.check && !status.check.working ? (
         <p className="err m-0" data-testid="posts-sign-in-again">Sign in again: {status.check.reason} <Link href="/admin/mcp" className="underline">Connect again in Settings › Integrations</Link>.</p>
-      ) : <p className="s m-0" data-testid="posts-account">Posting to @{connected.instagram.username}.</p>)}
+      ) : <p className="s m-0" data-testid="posts-account">Posting to @{connected.instagram.username}{others.length > 0 && `, ${andList(others.map((a) => `${a.name} (${PLATFORM_LABEL[a.platform]})`))}`}.</p>)}
       {!list ? (!error && <p className="s" data-testid="posts-loading">Loading…</p>) : (
         <>
           {(() => {
@@ -105,8 +110,14 @@ function PostSection({ title, testid, rows, empty, emptyBody, stage, onTidied }:
                 </span>
               )}
             </span>
-            {p.status === "posted" && p.permalink && (
-              <a href={p.permalink} target="_blank" rel="noreferrer" className="s shrink-0 underline" data-testid="post-view">View on Instagram ›</a>
+            {p.status === "posted" && (p.permalink || p.alsoOn || p.finish) && (
+              <span className="grid shrink-0 justify-items-end gap-0.5">
+                {p.permalink && <a href={p.permalink} target="_blank" rel="noreferrer" className="s underline" data-testid="post-view">View on Instagram ›</a>}
+                {p.finish?.map((f) => <b key={f} className="s" data-testid={`post-finish-${f}`}>Finish it in {PLATFORM_LABEL[f]}</b>)}
+                {p.alsoOn?.filter((o) => !p.finish?.includes(o.platform)).map((o) => (o.permalink
+                  ? <a key={o.platform} href={o.permalink} target="_blank" rel="noreferrer" className="s underline" data-testid={`post-view-${o.platform}`}>View on {PLATFORM_LABEL[o.platform]} ›</a>
+                  : <span key={o.platform} className="s" data-testid={`post-view-${o.platform}`}>On {PLATFORM_LABEL[o.platform]}</span>))}
+              </span>
             )}
           </li>
         ))}

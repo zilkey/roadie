@@ -120,6 +120,7 @@ const EXPECTED = [
   "geo.autocomplete", "people.updateDriving",
   // posts (#75): the Socials folder; the rest of Posts joins as its phases land
   "posts.setup", "posts.photos", "posts.list", "posts.get", "posts.createDraft", "posts.addToDraft", "posts.updateDraft", "posts.rename", "posts.removeFromDraft", "posts.deleteDraft", "posts.publish", "posts.schedule", "posts.unschedule", "posts.tidy",
+  "posts.skipFailed", "posts.accounts", "posts.tiktokOptions", "posts.markFinished",
   // read tools and undo
   "search", "records.get", "records.list", "shows.list", "pitches.needingFollowUp", "songs.missingFiles", "availability.check", "stats.movement",
   "history.undoRun", "history.myRuns",

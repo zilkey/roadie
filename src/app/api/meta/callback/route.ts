@@ -1,5 +1,7 @@
 import { appUrl } from "@/lib/app-url";
 import { artistPath } from "@/lib/routes";
+import { isSocialState } from "@/server/social/common";
+import { forwardSocial } from "@/server/social/callback";
 import { metaConfigured, verifyMetaState } from "@/server/meta/graph";
 
 export const runtime = "nodejs";
@@ -12,6 +14,8 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(req: Request) {
   const q = new URL(req.url).searchParams;
+  // Connecting the Facebook Page uses the same Meta app and redirect URI.
+  if (isSocialState(q.get("state"))) return forwardSocial(q);
   const state = q.get("state") ?? "";
   const s = metaConfigured() ? verifyMetaState(state) : null;
   if (!s) return new Response("This Instagram sign-in link has expired. Go back to Roadie and press Connect Instagram again.", { status: 400, headers: { "content-type": "text/plain; charset=utf-8" } });

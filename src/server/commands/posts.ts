@@ -4,8 +4,8 @@
  * Posts/ and lets the band add to Socials. Photos are picked from the inbox (posts.photos) into a draft (posts.createDraft),
  * which moves them into Posts/DRAFT - <title>; the editor changes the draft (updateDraft: Firestore only) and the commands
  * that move or rename in Drive can't be undone (src/server/undo.ts). Videos (MP4, MOV) go through the same steps as photos.
- * posts.publish posts a draft to the band's Instagram now, as one photo, a Reel (one video) or a carousel of photos and
- * videos, then renames its folder YYYY-MM-DD - <title>. Meta fetches each photo and video from a signed URL on our server
+ * posts.publish posts a draft now to the band's Instagram (one photo, a Reel or a carousel) and to its Facebook Page, YouTube
+ * and TikTok where those are chosen (src/server/social), side by side, then renames its folder YYYY-MM-DD - <title>. Meta fetches each photo and video from a signed URL on our server
  * (src/server/meta/media.ts), which renders it from Drive, so nothing outside Drive keeps a copy. Files uploaded on Posts go
  * to Drive first (/api/posts/upload), into the Socials root.
  */
@@ -28,7 +28,12 @@ import { wallToInstant } from "@/lib/pickShow";
 import { zoneOf } from "../zone";
 import { HASHTAG_MAX, MEDIA_ONLY, hashtagCount, isVideo, mediaType, videoProblem } from "@/lib/photos";
 import { HEIC_PREVIEW, fromPreview, noPreview } from "../postPhoto";
-import { postStatus, type PostMedia } from "@/schema/posts";
+import { postStatus, PostCaptions, PostModes, TiktokPost, type PlatformResult, type PostMedia } from "@/schema/posts";
+import { andList, cantTake, PLATFORM_LABEL, PLATFORMS, type Platform } from "@/lib/platforms";
+import { accountsOf, connectedPlatforms, sendSocial, signedIn } from "../social/send";
+import { PlatformError, StillWorking } from "../social/common";
+import { tiktokOptions } from "../social/tiktok";
+import { finishers, notifyToFinish } from "../social/notify";
 import { graph, GraphError, type Tok } from "../meta/graph";
 import { freshToken } from "../meta/connection";
 import { signMediaUrl } from "../meta/media";
@@ -151,19 +156,27 @@ export const postsPhotos = defineCommand({
 export interface PostRow {
   id: string; title?: string; status: z.infer<typeof postStatus>; postedAt?: string; count: number; videos: number; thumb?: string; driveFolderId?: string;
   permalink?: string | null; error?: string; driveTidy?: { error: string }; scheduledAt?: string;
+  /** Where it's set to go, when that's been chosen. */
+  targets?: Platform[];
+  /** Where it has gone besides Instagram (whose link is permalink). */
+  alsoOn?: { platform: Platform; permalink: string | null }[];
+  /** Where a person still has to finish it in the app. */
+  finish?: Platform[];
 }
 
 const millis = (t: unknown) => (t as { toMillis?(): number } | undefined)?.toMillis?.() ?? (typeof t === "string" ? Date.parse(t) : 0);
 
 export const postsList = defineCommand({
   name: "posts.list", roles: ["admin", "mcp"],
-  description: "The band's posts made in Roadie: `drafts` (scheduled posts first, soonest first, with scheduledAt; then drafts, failed posts and any being posted right now, most recently changed first) and `posts` (posted to Instagram, newest first), each with its title, status, how many photos and videos it has (count) and how many are videos (one video alone is a Reel), Instagram link and any error.",
+  description: "The band's posts made in Roadie: `drafts` (scheduled posts first, soonest first, with scheduledAt; then drafts, failed posts and any being posted right now, most recently changed first) and `posts` (posted, newest first), each with its title, status, how many photos and videos it has (count) and how many are videos (one video alone is a Reel), where it goes (targets, when chosen), its Instagram link (permalink), where else it went (alsoOn), where a person still has to finish it (finish) and any error.",
   input: z.strictObject({}),
   async run(ctx) {
     const artistId = artistOf(ctx);
     const docs = await db.list(ctx, "posts");
     const rowOf = (d: Record<string, unknown>): PostRow => {
       const media = (d.media as PostMedia[] | undefined) ?? [], first = media[0];
+      const also = PLATFORMS.filter((p) => p !== "instagram" && isOn(d, p)).map((p) => ({ platform: p, permalink: (d[p] as PlatformResult).permalink ?? null }));
+      const finish = PLATFORMS.filter((p) => (d[p === "instagram" ? "instagramTry" : p] as PlatformResult | undefined)?.finish);
       return {
         id: d.id as string, status: d.status as PostRow["status"], count: media.length, videos: media.filter((m) => isVideo(m.mimeType)).length,
         ...(d.title ? { title: d.title as string } : {}),
@@ -172,6 +185,9 @@ export const postsList = defineCommand({
         ...(d.driveFolderId ? { driveFolderId: d.driveFolderId as string } : {}),
         ...(first ? { thumb: thumbUrl(artistId, first.driveFileId, first.modifiedTime, 400) } : {}),
         ...(d.instagram ? { permalink: (d.instagram as { permalink: string | null }).permalink } : {}),
+        ...(d.targets ? { targets: d.targets as Platform[] } : {}),
+        ...(also.length ? { alsoOn: also } : {}),
+        ...(finish.length ? { finish } : {}),
         ...(d.error ? { error: d.error as string } : {}),
         ...(d.driveTidy ? { driveTidy: d.driveTidy as { error: string } } : {}),
       };
@@ -227,7 +243,7 @@ async function finished(items: Waiting[], token: Tok, deadline: number) {
 
 /** What a post's containers are made from (caption, shape, and each item with its version, alt text and crop), hashed: Post.pending.key. */
 const pendingKey = (p: PostDoc) => createHash("sha256").update(JSON.stringify([
-  p.caption ?? "", (p as { aspect?: string }).aspect ?? "4:5", p.media.map((m) => [m.driveFileId, m.modifiedTime ?? "", m.alt ?? "", m.focus ?? null]),
+  p.caption ?? "", p.aspect ?? "4:5", p.media.map((m) => [m.driveFileId, m.modifiedTime ?? "", m.alt ?? "", m.focus ?? null]),
 ])).digest("base64url");
 
 // ---------- drafts: one folder per post in Socials/Posts ----------
@@ -246,7 +262,15 @@ export const photoLabel = (name?: string) => (name ?? "That photo").replace(/\.[
 type PostDoc = Record<string, unknown> & {
   id: string; artistId: string; title?: string; status: string; media: PostMedia[]; driveFolderId?: string; caption: string; rev?: number;
   pending?: { key: string; creationId?: string; children?: string[] };
-};
+  aspect?: "4:5" | "1:1"; targets?: Platform[]; captions?: z.infer<typeof PostCaptions>; modes?: z.infer<typeof PostModes>; tiktokPost?: TiktokPost; finisher?: string; postedAt?: string;
+  instagram?: { mediaId: string; permalink: string | null };
+} & Partial<Record<"instagramTry" | "facebook" | "youtube" | "tiktok", PlatformResult>>;
+
+/** The post is on this platform, or handed to the person who finishes it there. */
+const isOn = (p: Record<string, unknown>, platform: Platform) =>
+  platform === "instagram" ? !!p.instagram || (p.instagramTry as PlatformResult | undefined)?.state === "posted" : (p[platform] as PlatformResult | undefined)?.state === "posted";
+/** Instagram by hand: a person is emailed to finish it, and nothing is sent to Instagram. */
+const byHand = (p: Pick<PostDoc, "modes">, platform: Platform) => platform === "instagram" && p.modes?.instagram === "notify";
 
 /** The band's live post, or a 404. */
 async function postOf(ctx: Ctx, id: string): Promise<PostDoc> {
@@ -374,7 +398,9 @@ export const postsGet = defineCommand({
         return next;
       });
     }
-    return { ...post, media, photos };
+    // For whoever finishes it in Instagram by hand: each photo as it would be posted, and each video, to save on their phone.
+    const files = post.instagramTry?.finish ? post.media.map((m, i) => { const u = new URL(signMediaUrl(artistId, id, i)); return { url: `${u.pathname}${u.search}`, mimeType: isVideo(m.mimeType) ? m.mimeType : "image/jpeg" }; }) : undefined;
+    return { ...post, media, photos, ...(files ? { files } : {}) };
   },
 });
 
@@ -433,7 +459,7 @@ const ItemEdit = z.strictObject({
 export const postsUpdateDraft = defineCommand({
   name: "posts.updateDraft", roles: ["admin", "mcp"],
   description: "Edit a draft (the editor autosaves through this): caption (at most 2,200 characters and 30 hashtags), aspect (4:5 or 1:1), order (every photo's driveFileId, in the new order) and items " +
-    "(driveFileId → { alt, focus }; send every photo's entry: alt is the alt text, \"\" clears it; focus {x,y} 0–1 is where the crop is centred). A video isn't cropped and has no alt text on Instagram: its entry is ignored. Changes only Roadie, never Drive.",
+    "(driveFileId → { alt, focus }; send every photo's entry: alt is the alt text, \"\" clears it; focus {x,y} 0–1 is where the crop is centred). A video isn't cropped and has no alt text on Instagram: its entry is ignored. targets is where it goes (instagram, facebook, youtube, tiktok), captions a caption of its own for facebook, youtube or tiktok (send all of them; one left out uses the post's), modes how it goes to instagram and tiktok: \"direct\" posts it, \"notify\" has a person finish it in the app and add a song there (Instagram emails `finisher`, an admin's uid from posts.accounts; TikTok puts it in the account's inbox). Apps can't add songs to Instagram photos or carousels, so notify is how those get one. tiktokPost is needed for tiktok direct: ask the person for each of its choices (posts.tiktokOptions). Changes only Roadie, never Drive.",
   input: z.strictObject({
     id: z.string().min(1),
     patch: z.strictObject({
@@ -441,6 +467,11 @@ export const postsUpdateDraft = defineCommand({
       aspect: z.enum(["4:5", "1:1"]).optional(),
       order: z.array(z.string().min(1)).max(MAX_PHOTOS).optional(),
       items: z.record(z.string(), ItemEdit).optional(),
+      targets: z.array(z.enum(PLATFORMS)).min(1).optional(),
+      captions: PostCaptions.optional(),
+      modes: PostModes.optional(),
+      tiktokPost: TiktokPost.optional(),
+      finisher: z.string().min(1).optional(),
     }),
   }),
   async run(ctx, { id, patch }) {
@@ -453,6 +484,14 @@ export const postsUpdateDraft = defineCommand({
       out.caption = caption;
     }
     if (patch.aspect) out.aspect = patch.aspect;
+    if (patch.targets) out.targets = PLATFORMS.filter((p) => patch.targets!.includes(p));
+    if (patch.captions) out.captions = Object.values(patch.captions).some((c) => c) ? Object.fromEntries(Object.entries(patch.captions).filter(([, c]) => c)) : null;
+    if (patch.modes) out.modes = patch.modes;
+    if (patch.tiktokPost) out.tiktokPost = patch.tiktokPost;
+    if (patch.finisher) {
+      if (!(await finishers(ctx)).some((f) => f.uid === patch.finisher)) throw new AppError("invalid_input", "finisher has to be an admin of the band", 400);
+      out.finisher = patch.finisher;
+    }
     let media = post.media;
     if (patch.order) {
       const have = media.map((m) => m.driveFileId);
@@ -544,6 +583,8 @@ export const postsDeleteDraft = defineCommand({
     const { socialsId } = await setUpSocials(ctx);
     const post = await postOf(ctx, id);
     editable(post);
+    const on = PLATFORMS.filter((p) => isOn(post, p));
+    if (on.length) throw new AppError("post_locked", `It's already on ${andList(on.map((p) => PLATFORM_LABEL[p]))}, so it can't be deleted here`, 409);
     const drive = driveClient({ artistId });
     const kept: PostMedia[] = [], notMoved: string[] = [], why: string[] = [];
     for (const m of post.media) {
@@ -591,104 +632,252 @@ const graphReason = (e: GraphError, photo?: string) => {
   return photo ? `${photo}: ${msg}` : msg;
 };
 
+/** Where a post goes when nobody says: where it's set to go, else every connected platform that can take it (Instagram when none is). */
+export async function targetsOf(artistId: string, post: Pick<PostDoc, "status" | "targets" | "media">): Promise<Platform[]> {
+  if (post.targets?.length) return post.targets;
+  if (post.status === "scheduled") return ["instagram"]; // scheduled before there were others
+  const on = (await connectedPlatforms(artistId)).filter((p) => !cantTake(p, post.media));
+  return on.length ? on : ["instagram"];
+}
+
+type IgAuth = Awaited<ReturnType<typeof freshToken>>;
+
+/** Send the post to Instagram and wait for it: containers first (kept on the post, so a slow video is picked up next time), then publish. */
+async function sendInstagram(ctx: Ctx, post: PostDoc, { igId, ...token }: IgAuth, deadline: number): Promise<{ mediaId: string; permalink: string | null }> {
+  const { artistId } = ctx, { id } = post;
+  const drive = driveClient({ artistId });
+  const carousel = post.media.length > 1, caption = post.caption ?? "";
+  // Containers an earlier publish made for this same post, still processing then: picked up rather than made again.
+  const key = pendingKey(post);
+  const prior = post.pending?.key === key ? post.pending : undefined;
+  const keep = (p: { creationId?: string; children?: string[] }) => db.update(ctx, "posts", id, { pending: { key, ...p } });
+  let photo: string | undefined;
+  try {
+    // Instagram's limits on a video, when Drive says how long and how big it is: say so now rather than after it's sent.
+    for (const m of post.media) {
+      const why = isVideo(m.mimeType) ? videoProblem(m, carousel) : null;
+      if (why) throw new GraphError(400, `Instagram won't take it: ${why}`);
+    }
+    // A HEIC posts from Drive's preview: say so now if Drive hasn't made one yet, rather than Instagram's vaguer error.
+    for (const m of post.media) {
+      if (!fromPreview(m.mimeType)) continue;
+      photo = photoLabel(m.name);
+      try { await (await drive.thumbnail(m.driveFileId, HEIC_PREVIEW)).arrayBuffer(); } catch (e) { // read it through: a cancelled body can hang under Next's fetch
+        if (e instanceof IntegrationError && e.status === 404) throw new GraphError(400, `Instagram can't take it yet: ${noPreview(m.name)}`);
+        throw e;
+      }
+    }
+    photo = undefined;
+    let creationId = prior?.creationId;
+    if (!carousel) {
+      const m = post.media[0], video = isVideo(m.mimeType);
+      photo = photoLabel(m.name);
+      if (!creationId) {
+        const url = signMediaUrl(artistId, id, 0);
+        creationId = (video ? await graph.createReel(igId, token, url, caption) : await graph.createImage(igId, token, url, caption, m.alt)).id;
+        await keep({ creationId });
+      }
+      await finished([{ id: creationId, label: photo, video }], token, deadline);
+    } else {
+      let children = prior?.children?.length === post.media.length ? prior.children : undefined;
+      if (!children) {
+        children = [];
+        for (const [i, m] of post.media.entries()) {
+          photo = photoLabel(m.name);
+          const url = signMediaUrl(artistId, id, i);
+          children.push((isVideo(m.mimeType) ? await graph.createCarouselVideo(igId, token, url) : await graph.createCarouselItem(igId, token, url, m.alt)).id);
+        }
+        photo = undefined;
+        creationId = undefined;
+        await keep({ children });
+      }
+      const kids = children;
+      await finished(kids.map((c, i) => ({ id: c, label: photoLabel(post.media[i].name), video: isVideo(post.media[i].mimeType) })), token, deadline);
+      photo = undefined;
+      if (!creationId) {
+        creationId = (await graph.createCarousel(igId, token, kids, caption)).id;
+        await keep({ children: kids, creationId });
+      }
+      await finished([{ id: creationId }], token, deadline);
+    }
+    photo = undefined;
+    const media = await graph.publish(igId, token, creationId);
+    const permalink = (await graph.permalink(media.id, token).catch(() => ({ permalink: undefined }))).permalink ?? null;
+    return { mediaId: media.id, permalink };
+  } catch (e) {
+    if (e instanceof GraphError) throw new PlatformError(graphReason(e, e instanceof ItemError ? e.label : photo));
+    throw e;
+  }
+}
+
+/** What each platform is sent, hashed: whether an upload an earlier try left is still this post's. */
+const socialKeyOf = (p: PostDoc, caption: string) => createHash("sha256").update(JSON.stringify([p.title ?? "", caption, pendingKey({ ...p, caption: "" })])).digest("base64url");
+/** Facebook and TikTok already have what `resume` names, so an edit since doesn't send it twice. YouTube's is an upload still open. */
+const HANDED_OVER: readonly Platform[] = ["facebook", "tiktok"];
+
+const sentence = (s: string) => (/[.!?]$/.test(s) ? s : `${s}.`);
+const wentWrong = (e: unknown) => `Something went wrong: ${e instanceof Error ? e.message : String(e)}`;
+interface Went { platform: Platform; state: PlatformResult["state"]; permalink?: string | null; error?: string; finish?: true; thrown?: unknown }
+
+export interface PublishResult {
+  status: "posted" | "failed"; permalink?: string | null; error?: string; driveTidy?: { error: string };
+  /** Trying again carries on where this left off (a platform still processing, or a passing error). */
+  processing?: true;
+  /** How it went on each platform, when it goes to more than Instagram. */
+  results?: { platform: Platform; state: PlatformResult["state"]; permalink: string | null; error?: string; finish?: true }[];
+}
+
+/**
+ * Post to every target the post isn't on yet, side by side: one that refuses doesn't stop the others. Each one's outcome is kept
+ * on the post, so posting it again only does what's left. `retry` (the scheduler's later tries) leaves out the ones that refused.
+ */
+export async function publishPost(ctx: Ctx, id: string, opts: { targets?: Platform[]; retry?: boolean } = {}): Promise<PublishResult> {
+  const { artistId } = ctx;
+  const was = await postOf(ctx, id);
+  editable(was);
+  const targets = opts.targets ? PLATFORMS.filter((p) => opts.targets!.includes(p)) : await targetsOf(artistId, was);
+  const recordOf = (p: PostDoc, platform: Platform) => (platform === "instagram" ? p.instagramTry : p[platform]);
+  const todo = (p: PostDoc) => targets.filter((t) => !isOn(p, t) && !(opts.retry && recordOf(p, t)?.state === "failed"));
+  // The sign-ins, before anything changes. When none works, say so and leave the post as it was.
+  const auths = new Map<Platform, PromiseSettledResult<Awaited<ReturnType<typeof signedIn>> | null>>();
+  const wanted = todo(was);
+  (await Promise.allSettled(wanted.map(async (p) => (byHand(was, p) ? null : signedIn(artistId, p))))).forEach((r, i) => auths.set(wanted[i], r));
+  if (wanted.length && [...auths.values()].every((r) => r.status === "rejected")) throw ([...auths.values()][0] as PromiseRejectedResult).reason;
+  // Claim it: a second publish (or a draft edit) is refused while this one runs.
+  const post = await db.run(ctx, async (w) => {
+    const p = (await w.get("posts", id)) as PostDoc | null;
+    if (!p || p.deletedAt) throw new AppError("not_found", "That post isn't there", 404);
+    editable(p);
+    await w.update("posts", id, { status: "publishing", error: null, targets });
+    return p;
+  });
+  const deadline = Date.now() + publishTiming.waitMs;
+  const alone = targets.length === 1;
+
+  const send = async (platform: Platform): Promise<Went> => {
+    const auth = auths.get(platform)!;
+    const caption = (platform !== "instagram" && post.captions?.[platform]) || (post.caption ?? "");
+    const key = socialKeyOf(post, caption), prior = recordOf(post, platform);
+    let resume = prior?.resume && (prior.key === key || HANDED_OVER.includes(platform)) ? prior.resume : undefined;
+    const field = platform === "instagram" ? "instagramTry" : platform;
+    const at = () => new Date().toISOString();
+    try {
+      if (auth.status === "rejected") throw auth.reason;
+      if (byHand(post, platform)) {
+        await notifyToFinish(ctx, post, post.finisher ?? ctx.uid);
+        await db.update(ctx, "posts", id, { instagramTry: { state: "posted", finish: true, at: at() }, pending: null });
+        return { platform, state: "posted", finish: true };
+      }
+      if (platform === "instagram") {
+        // Switched from notify to direct between the two reads: the sign-in wasn't fetched.
+        auth.value ??= await signedIn(artistId, platform);
+        const instagram = await sendInstagram(ctx, post, auth.value as IgAuth, deadline);
+        await db.update(ctx, "posts", id, { instagram, instagramTry: null, pending: null });
+        return { platform, state: "posted", permalink: instagram.permalink };
+      }
+      const why = cantTake(platform, post.media);
+      if (why) throw new PlatformError(why);
+      const sent = await sendSocial(platform, {
+        artistId, postId: id, title: post.title ?? "Post", caption, media: post.media, ...(post.modes?.tiktok === "direct" ? { tiktok: post.tiktokPost ?? null } : {}), deadline, pollMs: publishTiming.pollMs, resume,
+        keep: (r) => { resume = r; return db.update(ctx, "posts", id, { [field]: { state: "waiting", resume: r, key } }); },
+      }, auth.value as { id: string; token: string });
+      await db.update(ctx, "posts", id, { [field]: { state: "posted", id: sent.id, permalink: sent.permalink, at: at(), ...(sent.finish ? { finish: true } : {}) } });
+      return { platform, state: "posted", permalink: sent.permalink };
+    } catch (e) {
+      const still = e instanceof StillProcessing || e instanceof StillWorking;
+      const refused = e instanceof PlatformError || e instanceof AppError;
+      const state = refused ? "failed" as const : "waiting" as const;
+      const error = still ? (platform === "instagram" ? STILL_PROCESSING : STILL_PROCESSING.replace("Instagram", PLATFORM_LABEL[platform])) : refused ? e.message : wentWrong(e);
+      // Instagram on its own keeps its reason on the post itself, as it always has.
+      if (!(platform === "instagram" && alone)) await db.update(ctx, "posts", id, { [field]: { state, error, ...(!refused && resume ? { resume, key } : {}) } });
+      if (platform === "instagram" && !still) await db.update(ctx, "posts", id, { pending: null });
+      return { platform, state, error, ...(still || refused ? {} : { thrown: e }) };
+    }
+  };
+  const went = await Promise.all(todo(post).filter((p) => auths.has(p)).map(send));
+
+  const now = (await postOf(ctx, id));
+  const permalink = now.instagram?.permalink ?? null;
+  const results = targets.map((platform) => {
+    const w = went.find((x) => x.platform === platform), r = recordOf(now, platform);
+    return isOn(now, platform)
+      ? { platform, state: "posted" as const, permalink: platform === "instagram" ? permalink : r?.permalink ?? null, ...(r?.finish ? { finish: true as const } : {}) }
+      : { platform, state: w?.state ?? r?.state ?? "failed" as const, permalink: null, error: w?.error ?? r?.error ?? `It didn't go to ${PLATFORM_LABEL[platform]}` };
+  });
+  const more = alone && targets[0] === "instagram" && !byHand(post, "instagram") ? {} : { results };
+  const left = results.filter((r) => r.state !== "posted");
+  if (!left.length) return { ...(await markPosted(ctx, now)), permalink, ...more };
+  const error = left.length === 1 && alone ? left[0].error! : left.map((r) => {
+    const named = Object.values(PLATFORM_LABEL).some((l) => r.error!.includes(l));
+    return sentence(named ? r.error! : `${PLATFORM_LABEL[r.platform]}: ${r.error}`);
+  }).join(" ");
+  await db.update(ctx, "posts", id, { status: "failed", error });
+  // Something unexpected on the only platform goes up as an error (never leaving the post stuck on publishing).
+  const thrown = went.find((w) => w.thrown)?.thrown;
+  if (alone && thrown) throw thrown;
+  return { status: "failed", error, ...(left.some((r) => r.state === "waiting") ? { processing: true as const } : {}), ...more };
+}
+
+/** Everywhere it was going, it's there: posted, then Drive's folder takes the posted name. If Drive refuses, the post is still posted, with Finish tidying Drive. */
+async function markPosted(ctx: Ctx, post: PostDoc): Promise<{ status: "posted"; driveTidy?: { error: string } }> {
+  const postedAt = new Date().toISOString();
+  await db.update(ctx, "posts", post.id, { status: "posted", postedAt, error: null, pending: null, ...(post.instagram ? { instagramTry: null } : {}) });
+  const tidyError = await tidyFolder(ctx, { ...post, postedAt });
+  if (!tidyError) return { status: "posted" };
+  await db.update(ctx, "posts", post.id, { driveTidy: { error: tidyError } });
+  return { status: "posted", driveTidy: { error: tidyError } };
+}
+
 export const postsPublish = defineCommand({
   name: "posts.publish", roles: ["admin", "mcp"],
-  description: "Post a draft (or a post that failed) to the band's Instagram now: one photo, a Reel (one video), or a carousel of 2–10 photos and videos in the draft's order. Photos are cropped to the post's shape (4:5 or square) around their focus, with their alt text; videos go as they are (a Reel is 3 seconds to 15 minutes, a carousel video 3 to 60 seconds). " +
-    "Renews the Instagram sign-in first when it's due. When it goes out, the post keeps its Instagram link and its folder in Drive is renamed YYYY-MM-DD - <title>. If Instagram refuses, the post is marked failed with the reason and Drive is left as it was; it can be posted again. " +
-    "A video Instagram is still processing after about 45 seconds leaves the post failed with `processing: true`: publish it again in a minute or two and it picks up where it left off.",
+  description: "Post a draft (or a post that failed) now to the band's Instagram, Facebook Page, YouTube and TikTok. `targets` says which; left out: where the post is set to go, else every connected one that can take it (posts.accounts lists them). " +
+    "Instagram: one photo, a Reel (one video), or a carousel of 2–10 photos and videos in the draft's order. Photos are cropped to the post's shape (4:5 or square) around their focus, with their alt text; videos go as they are (a Reel is 3 seconds to 15 minutes, a carousel video 3 to 60 seconds). " +
+    "Facebook and TikTok take photos or one video, YouTube one video (public, titled with the post's title). How it goes to Instagram and TikTok is the post's modes (posts.updateDraft). Notify (TikTok's default) has a person finish it: TikTok puts it in the account's inbox, where they add a sound and tap Post (a video's caption has to be pasted there); Instagram emails an admin to post it from their phone with a song. Direct posts it (Instagram's default). " +
+    "When it's everywhere it was going, the post keeps its links and its folder in Drive is renamed YYYY-MM-DD - <title>. If a platform refuses, the others still go out and the post is marked failed with the reason; posting it again only does what's left (posts.skipFailed leaves the rest out). " +
+    "A platform still processing after about 45 seconds leaves the post failed with `processing: true`: publish it again in a minute or two and it picks up where it left off.",
+  input: z.strictObject({ id: z.string().min(1), targets: z.array(z.enum(PLATFORMS)).min(1).optional() }),
+  run: (ctx, { id, targets }) => publishPost(ctx, id, { targets }),
+});
+
+export const postsSkipFailed = defineCommand({
+  name: "posts.skipFailed", roles: ["admin", "mcp"],
+  description: "For a post that went out on some platforms but not all: leave out the ones it didn't go to and mark it posted (its folder in Drive is renamed YYYY-MM-DD - <title>). Posts nothing.",
   input: z.strictObject({ id: z.string().min(1) }),
   async run(ctx, { id }) {
-    const artistId = artistOf(ctx);
-    editable(await postOf(ctx, id));
-    const { igId, ...token } = await freshToken(artistId);
-    // Claim it: a second publish (or a draft edit) is refused while this one runs.
-    const post = await db.run(ctx, async (w) => {
-      const p = (await w.get("posts", id)) as PostDoc | null;
-      if (!p || p.deletedAt) throw new AppError("not_found", "That post isn't there", 404);
-      editable(p);
-      await w.update("posts", id, { status: "publishing", error: null });
-      return p;
-    });
-    const drive = driveClient({ artistId });
-    const deadline = Date.now() + publishTiming.waitMs;
-    const carousel = post.media.length > 1, caption = post.caption ?? "";
-    // Containers an earlier publish made for this same post, still processing then: picked up rather than made again.
-    const key = pendingKey(post);
-    const prior = post.pending?.key === key ? post.pending : undefined;
-    const keep = (p: { creationId?: string; children?: string[] }) => db.update(ctx, "posts", id, { pending: { key, ...p } });
-    let photo: string | undefined;
-    try {
-      // Instagram's limits on a video, when Drive says how long and how big it is: say so now rather than after it's sent.
-      for (const m of post.media) {
-        const why = isVideo(m.mimeType) ? videoProblem(m, carousel) : null;
-        if (why) throw new GraphError(400, `Instagram won't take it: ${why}`);
-      }
-      // A HEIC posts from Drive's preview: say so now if Drive hasn't made one yet, rather than Instagram's vaguer error.
-      for (const m of post.media) {
-        if (!fromPreview(m.mimeType)) continue;
-        photo = photoLabel(m.name);
-        try { await (await drive.thumbnail(m.driveFileId, HEIC_PREVIEW)).arrayBuffer(); } catch (e) { // read it through: a cancelled body can hang under Next's fetch
-          if (e instanceof IntegrationError && e.status === 404) throw new GraphError(400, `Instagram can't take it yet: ${noPreview(m.name)}`);
-          throw e;
-        }
-      }
-      photo = undefined;
-      let creationId = prior?.creationId;
-      if (!carousel) {
-        const m = post.media[0], video = isVideo(m.mimeType);
-        photo = photoLabel(m.name);
-        if (!creationId) {
-          const url = signMediaUrl(artistId, id, 0);
-          creationId = (video ? await graph.createReel(igId, token, url, caption) : await graph.createImage(igId, token, url, caption, m.alt)).id;
-          await keep({ creationId });
-        }
-        await finished([{ id: creationId, label: photo, video }], token, deadline);
-      } else {
-        let children = prior?.children?.length === post.media.length ? prior.children : undefined;
-        if (!children) {
-          children = [];
-          for (const [i, m] of post.media.entries()) {
-            photo = photoLabel(m.name);
-            const url = signMediaUrl(artistId, id, i);
-            children.push((isVideo(m.mimeType) ? await graph.createCarouselVideo(igId, token, url) : await graph.createCarouselItem(igId, token, url, m.alt)).id);
-          }
-          photo = undefined;
-          creationId = undefined;
-          await keep({ children });
-        }
-        const kids = children;
-        await finished(kids.map((c, i) => ({ id: c, label: photoLabel(post.media[i].name), video: isVideo(post.media[i].mimeType) })), token, deadline);
-        photo = undefined;
-        if (!creationId) {
-          creationId = (await graph.createCarousel(igId, token, kids, caption)).id;
-          await keep({ children: kids, creationId });
-        }
-        await finished([{ id: creationId }], token, deadline);
-      }
-      photo = undefined;
-      const media = await graph.publish(igId, token, creationId);
-      const permalink = (await graph.permalink(media.id, token).catch(() => ({ permalink: undefined }))).permalink ?? null;
-      const postedAt = new Date().toISOString();
-      await db.update(ctx, "posts", id, { status: "posted", postedAt, instagram: { mediaId: media.id, permalink }, error: null, pending: null });
-      // Then Drive: the folder takes the posted name. If Drive refuses, the post is still posted, with Finish tidying Drive.
-      const tidyError = await tidyFolder(ctx, { ...post, postedAt });
-      if (tidyError) {
-        await db.update(ctx, "posts", id, { driveTidy: { error: tidyError } });
-        return { status: "posted" as const, permalink, driveTidy: { error: tidyError } };
-      }
-      return { status: "posted" as const, permalink };
-    } catch (e) {
-      // Still processing: failed for now, keeping the containers for the next try.
-      if (e instanceof StillProcessing) {
-        await db.update(ctx, "posts", id, { status: "failed", error: STILL_PROCESSING });
-        return { status: "failed" as const, error: STILL_PROCESSING, processing: true };
-      }
-      // Anything else still leaves the post failed (never stuck on publishing), then goes up as an error. Drive is untouched.
-      const error = e instanceof GraphError ? graphReason(e, e instanceof ItemError ? e.label : photo) : `Something went wrong: ${e instanceof Error ? e.message : String(e)}`;
-      await db.update(ctx, "posts", id, { status: "failed", error, pending: null });
-      if (!(e instanceof GraphError)) throw e;
-      return { status: "failed" as const, error };
-    }
+    const post = await postOf(ctx, id);
+    editable(post);
+    const on = PLATFORMS.filter((p) => isOn(post, p));
+    if (!on.length) throw new AppError("invalid_input", "It hasn't gone out anywhere yet", 409);
+    await db.update(ctx, "posts", id, { targets: on });
+    return markPosted(ctx, post);
+  },
+});
+
+export const postsAccounts = defineCommand({
+  name: "posts.accounts", roles: ["admin", "mcp"],
+  description: "Read-only: the band's connected accounts a post can go to (Instagram, Facebook Page, YouTube, TikTok), each with its name, and the admins who can be asked to finish one in Instagram. Connecting one is done by a person in Settings › Integrations.",
+  input: z.strictObject({}),
+  run: async (ctx) => ({ accounts: await accountsOf(ctx.artistId), finishers: (await finishers(ctx)).map(({ uid, name }) => ({ uid, name })), me: ctx.uid }),
+});
+
+export const postsTiktokOptions = defineCommand({
+  name: "posts.tiktokOptions", roles: ["admin", "mcp"],
+  description: "Read-only: what TikTok allows for a post put straight on the band's profile: who can see it (privacy), whether comments, duets and stitches are off, and the longest video. `direct` is false when the TikTok sign-in doesn't allow posting directly.",
+  input: z.strictObject({}),
+  run: async (ctx) => tiktokOptions((await signedIn(ctx.artistId, "tiktok")).token),
+});
+
+export const postsMarkFinished = defineCommand({
+  name: "posts.markFinished", roles: ["admin", "mcp"],
+  description: "Say that a post someone had to finish by hand in Instagram or TikTok is up there now. Only changes what Roadie shows.",
+  input: z.strictObject({ id: z.string().min(1), platform: z.enum(["instagram", "tiktok"]) }),
+  async run(ctx, { id, platform }) {
+    const post = await postOf(ctx, id), field = platform === "instagram" ? "instagramTry" : "tiktok";
+    const r = post[field];
+    if (!r?.finish) throw new AppError("invalid_input", `Nothing is waiting to be finished in ${PLATFORM_LABEL[platform]}`, 409);
+    const { finish: _, ...rest } = r;
+    await db.update(ctx, "posts", id, { [field]: rest });
+    return { ok: true as const };
   },
 });
 
@@ -702,11 +891,11 @@ const WALL = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})$/;
 
 export const postsSchedule = defineCommand({
   name: "posts.schedule", roles: ["admin", "mcp"],
-  description: "Schedule a draft (or a post that failed, or one already scheduled, to change its time) to post to the band's Instagram by itself at `at`: \"YYYY-MM-DD HH:MM\", 24-hour, in the band's time zone, at least a minute from now and within a year. " +
+  description: "Schedule a draft (or a post that failed, or one already scheduled, to change its time) to post by itself to the band's Instagram, Facebook Page, YouTube and TikTok (`targets`; left out: where the post is set to go, else every connected one that can take it) at `at`: \"YYYY-MM-DD HH:MM\", 24-hour, in the band's time zone, at least a minute from now and within a year. " +
     "It goes out within about a minute of that time, exactly as posts.publish would post it then, and it can still be edited until then (the edits go out). " +
-    "Checked now: Instagram is connected and every video is within Instagram's limits. If it can't post when the time comes, the post is marked failed with the reason and the person who scheduled it gets an email. posts.unschedule turns it back into a draft.",
-  input: z.strictObject({ id: z.string().min(1), at: z.string().regex(WALL, "at is YYYY-MM-DD HH:MM") }),
-  async run(ctx, { id, at }) {
+    "Checked now: each platform is connected and can take these photos and videos. If it can't post when the time comes, the post is marked failed with the reason and the person who scheduled it gets an email. posts.unschedule turns it back into a draft.",
+  input: z.strictObject({ id: z.string().min(1), at: z.string().regex(WALL, "at is YYYY-MM-DD HH:MM"), targets: z.array(z.enum(PLATFORMS)).min(1).optional() }),
+  async run(ctx, { id, at, targets: asked }) {
     const post = await postOf(ctx, id);
     editable(post);
     const now = (ctx.now ?? new Date()).getTime();
@@ -714,18 +903,24 @@ export const postsSchedule = defineCommand({
     const when = wallToInstant(date, time, await zoneOf(ctx));
     if (when < now + 60_000) throw new AppError("invalid_input", SCHEDULE_PAST, 400);
     if (when > now + SCHEDULE_MAX_DAYS * 86_400_000) throw new AppError("invalid_input", SCHEDULE_TOO_FAR, 400);
-    const carousel = post.media.length > 1;
-    for (const m of post.media) {
-      const why = isVideo(m.mimeType) ? videoProblem(m, carousel) : null;
-      if (why) throw new AppError("invalid_input", `Instagram won't take ${photoLabel(m.name)}: ${why}`, 400);
+    const targets = asked ? PLATFORMS.filter((p) => asked.includes(p)) : await targetsOf(ctx.artistId, post);
+    const left = targets.filter((p) => !isOn(post, p));
+    if (!left.length) throw new AppError("invalid_input", "It has already gone to every platform it's set to go to", 400);
+    if (left.includes("instagram") && !byHand(post, "instagram")) {
+      for (const m of post.media) {
+        const why = isVideo(m.mimeType) ? videoProblem(m, post.media.length > 1) : null;
+        if (why) throw new AppError("invalid_input", `Instagram won't take ${photoLabel(m.name)}: ${why}`, 400);
+      }
     }
-    await freshToken(ctx.artistId); // not connected, or needs a new sign-in: say so now, not when it's due
+    for (const p of left) { const why = p === "instagram" ? null : cantTake(p, post.media); if (why) throw new AppError("invalid_input", why, 400); }
+    if (left.includes("tiktok") && post.modes?.tiktok === "direct" && !post.tiktokPost) throw new AppError("invalid_input", "Pick who can see it on TikTok first", 400);
+    await Promise.all(left.filter((p) => !byHand(post, p)).map((p) => signedIn(ctx.artistId, p))); // not connected, or needs a new sign-in: say so now, not when it's due
     const scheduledAt = new Date(when).toISOString();
     await db.run(ctx, async (w) => {
       const p = (await w.get("posts", id)) as PostDoc | null;
       if (!p || p.deletedAt) throw new AppError("not_found", "That post isn't there", 404);
       editable(p);
-      await w.update("posts", id, { status: "scheduled", scheduledAt, scheduledBy: ctx.uid, scheduledVia: ctx.via, scheduleTries: null, error: null });
+      await w.update("posts", id, { status: "scheduled", scheduledAt, scheduledBy: ctx.uid, scheduledVia: ctx.via, scheduleTries: null, error: null, targets });
     });
     return { status: "scheduled" as const, scheduledAt };
   },
@@ -761,5 +956,5 @@ export const postsTidy = defineCommand({
 
 export const postCommands = [
   postsSetup, postsPhotos, postsList, postsGet, postsCreateDraft, postsAddToDraft, postsUpdateDraft, postsRename, postsRemoveFromDraft, postsDeleteDraft,
-  postsPublish, postsSchedule, postsUnschedule, postsTidy,
+  postsPublish, postsSkipFailed, postsSchedule, postsUnschedule, postsTidy, postsAccounts, postsTiktokOptions, postsMarkFinished,
 ];
