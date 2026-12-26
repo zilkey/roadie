@@ -5,8 +5,8 @@ What a person does once, so Roadie can post to each. Read against the platforms'
 | | Where | Roadie needs |
 |---|---|---|
 | Facebook | the Meta app Roadie already has | a second Login for Business configuration: its id in `META_PAGE_CONFIG_ID` |
-| YouTube | the Google Cloud project `roadie-prod-iab` | the YouTube Data API on, two scopes on the consent screen |
-| TikTok | a new app at developers.tiktok.com | `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET` (both exist in Secret Manager with the placeholder `unset`) |
+| YouTube | the Google Cloud project `roadie-prod-iab` | the YouTube Data API (on since 2026-12-26), two scopes on the consent screen |
+| TikTok | a new app at developers.tiktok.com | `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET` (both set in Secret Manager, 2026-12-26) |
 
 Once a platform is set up, an admin connects it in Settings › Integrations › Facebook, YouTube & TikTok.
 
@@ -23,7 +23,7 @@ Limits: photos up to 10 MB; a vertical 9:16 video of 3 to 90 seconds goes as a R
 
 ## YouTube
 
-1. Google Cloud console, project `roadie-prod-iab` › APIs & Services › Library › **YouTube Data API v3** › Enable.
+1. Google Cloud console, project `roadie-prod-iab` › APIs & Services › Library › **YouTube Data API v3** › Enable. (Done.)
 2. Google Auth Platform › Data Access: add `https://www.googleapis.com/auth/youtube.upload` and `https://www.googleapis.com/auth/youtube.readonly`. The console marks each as sensitive or not; sensitive ones need Google's verification before other people can use them without a warning.
 3. Audience: with the publishing status **Testing**, a sign-in stops working after 7 days. In production but unverified, the person connecting clicks through a warning, and at most 100 people can.
 4. No new keys: Roadie uses the Google sign-in client it has, and its redirect `https://app.myroadie.online/api/google/callback`.
@@ -36,7 +36,7 @@ Limits: about 100 uploads a day; 15 minutes a video until the channel is verifie
 2. Add products **Login Kit** (redirect URI `https://app.myroadie.online/api/tiktok/callback`) and **Content Posting API**, with **Direct Post** turned on.
 3. Scopes: `user.info.basic`, `video.upload`, `video.publish`. Roadie asks for all three, so add all three.
 4. URL properties: verify the domain `myroadie.online` with the DNS TXT record TikTok gives. TikTok fetches the files from `app.myroadie.online`, and refuses a domain that isn't verified.
-5. Set the two secrets, then start a rollout (any push to `main`):
+5. The two secrets are set. To change one, run its line, then start a rollout (any push to `main`), since a rollout keeps the version it started with:
 
    ```sh
    npx firebase apphosting:secrets:set TIKTOK_CLIENT_KEY --project roadie-prod-iab
