@@ -1,9 +1,17 @@
 import { z } from "zod";
 import { defineCommand } from "./types";
-import { run, type Doc, type Writer } from "../db";
+import { db, run, type Doc, type Writer } from "../db";
 import { AppError } from "../errors";
 import type { Ctx } from "../ctx";
 import { campaignColumn, sheetColumn } from "@/schema/campaigns";
+import type { HomeTown } from "@/schema";
+import { geocodeCity, type LatLng } from "../geocode";
+import { softChargeTo } from "../usage";
+import { zoneOf } from "../zone";
+import { dateInZone } from "@/lib/timezone";
+import { cityLabel, haversineMiles } from "@/lib/fans";
+import { ONGOING, inCampaign, liveCampaigns, type CampaignLike } from "@/lib/campaigns";
+import { NEXT_FESTIVALS, isCandidate, isUnpitched, rankFestivals, scoreFestival, type EditionLike, type NextFestival, type NextFestivals } from "@/lib/nextFestivals";
 
 // Booking campaigns (#82): a campaign is a tag on pitches, like a tour (pitches.campaignId). Every pitch is in one campaign;
 // "Ongoing" is the virtual default, computed in memory: active pitches with no campaignId or whose campaign is closed.
@@ -120,4 +128,56 @@ export const pitchesSetCampaign = defineCommand({
   }),
 });
 
-export const campaignCommands = [campaignsCreate, campaignsRename, campaignsSetColumns, campaignsClose, campaignsReopen, pitchesSetCampaign];
+/** Map lookups at once: enough to be quick the first time a campaign is scored, few enough not to fight over the usage counter. */
+const LOOKUPS = 5;
+/** Where each town is, one lookup per town. A town the map doesn't know, or past the day's map limit, is null. */
+async function placesOf(ctx: Ctx, towns: { city: string; state?: string }[]): Promise<Map<string, LatLng | null>> {
+  const todo = [...new Map(towns.map((t) => [cityLabel(t), t]))];
+  const out = new Map<string, LatLng | null>();
+  await Promise.all(Array.from({ length: LOOKUPS }, async () => {
+    for (let next = todo.shift(); next; next = todo.shift()) out.set(next[0], await geocodeCity(next[1], softChargeTo(ctx, "maps")));
+  }));
+  return out;
+}
+
+export const campaignsNextFestivals = defineCommand({
+  name: "campaigns.nextFestivals", roles: [...ROLES],
+  description:
+    `The next ${NEXT_FESTIVALS} festivals to focus on in a booking campaign (id, or "${ONGOING}"), best first: the ones not pitched yet (Future Pitch or To Pitch), leaving out festivals that are over or whose confirmed application deadline has passed. ` +
+    "Each is scored 0 to 1 on genre (fit with the band's genres), location (straight-line miles from the band's home town, 0 from 200 miles out) and date (sooner is higher, 0 from a year out), and total is their sum. " +
+    "miles is null when a town isn't known. homeTown is null when the band hasn't set one (artists.update homeTown): location is then 0 for all. total is how many festivals were scored. Read-only.",
+  input: z.strictObject({ id: id1 }),
+  async run(ctx, i): Promise<NextFestivals> {
+    const [campaigns, pitches, artist, zone] = await Promise.all([db.list(ctx, "campaigns"), db.list(ctx, "pitches"), db.get(ctx, "artists", ctx.artistId), zoneOf(ctx)]);
+    const live = liveCampaigns(campaigns as unknown as CampaignLike[]);
+    if (i.id !== ONGOING && !live.has(i.id)) throw new AppError("not_found", "Campaign not found", 404);
+    const today = dateInZone(zone, ctx.now ?? new Date());
+    const home = artist?.homeTown as HomeTown | undefined, ours = (artist?.genres ?? []) as string[];
+
+    const wanted = pitches.filter((p) => p.target.kind === "edition" && isUnpitched(p.status) && inCampaign(p as unknown as { status: string; campaignId?: string }, i.id, live));
+    const found = await Promise.all(wanted.map(async (p) => {
+      const e = await db.get(ctx, "editions", p.target.id);
+      if (!e || e.deletedAt || !isCandidate(p.status, e as unknown as EditionLike, today)) return null;
+      const f = await db.get(ctx, "festivals", e.festivalId);
+      return f && !f.deletedAt ? { p, e, f } : null;
+    }));
+    const open = found.filter((x) => x !== null);
+    // Without a home town there is no distance to work out, so nothing is looked up.
+    const places = home ? await placesOf(ctx, [home, ...open.flatMap(({ f }) => (f.address ? [f.address] : []))]) : new Map<string, LatLng | null>();
+    const from = home ? places.get(cityLabel(home)) ?? null : null;
+
+    const rows = rankFestivals(open.map(({ p, e, f }): NextFestival => {
+      const town = f.address ? cityLabel(f.address) : null;
+      const to = town ? places.get(town) : null;
+      const miles = from && to ? haversineMiles(from, to) : null;
+      return {
+        pitchId: p.id, editionId: e.id, festivalId: f.id, name: f.name, year: e.year, town, miles: miles === null ? null : Math.round(miles),
+        ...(e.startDate ? { startDate: e.startDate } : {}), ...(e.endDate ? { endDate: e.endDate } : {}), ...(f.genres?.trim() ? { genres: f.genres.trim() } : {}),
+        status: p.status, scores: scoreFestival({ genres: f.genres, miles, startDate: e.startDate }, ours, today),
+      };
+    }));
+    return { homeTown: home ? cityLabel(home) : null, homeFound: !!from, total: rows.length, rows: rows.slice(0, NEXT_FESTIVALS) };
+  },
+});
+
+export const campaignCommands = [campaignsNextFestivals, campaignsCreate, campaignsRename, campaignsSetColumns, campaignsClose, campaignsReopen, pitchesSetCampaign];

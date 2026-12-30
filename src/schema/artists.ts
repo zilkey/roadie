@@ -169,6 +169,10 @@ export type FanPageStyle = z.infer<typeof FanPageStyle>;
 /** The opt-in line on the public list page when the artist hasn't written their own. */
 export const DEFAULT_LIST_WORDING = "By joining you'll get email from us about shows and music, about once a month. Unsubscribe from any email.";
 
+/** A band's home town. Both parts, so the map lookup can't land in another state's town of the same name. */
+export const HomeTown = z.strictObject({ city: z.string().trim().min(1).max(80), state: z.string().trim().min(1).max(40) });
+export type HomeTown = z.infer<typeof HomeTown>;
+
 export const Artist = entity({
   name: z.string().min(1),
   /** The URL name. The public fan pages (/f/{slug}, /m/{slug}) use it too, so changing it changes those links. */
@@ -182,6 +186,11 @@ export const Artist = entity({
   links: ArtistLinks,
   /** What the band plays, lowercase ("americana", "indie folk"), set on General Settings. Booking's opener guess (#79) moves a show up when the headliner's genres fit these. Missing = none. */
   genres: z.array(z.string().min(1)).optional(),
+  /**
+   * The town the band is from, set on General Settings: a campaign's "Next 10" tab scores festivals by how close they are to it.
+   * The band's own fact, not where anyone lives (a person's address is schema/driving.ts). Missing = none.
+   */
+  homeTown: HomeTown.optional(),
   /**
    * The band's Signal group (Who's free can post there). Private, unlike `links`: anyone with it can join the group, so it
    * never goes into booking templates, emails, Bandsintown, calendar sync or the /ask pages.

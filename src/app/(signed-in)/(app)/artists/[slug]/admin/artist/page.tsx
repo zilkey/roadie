@@ -14,6 +14,9 @@ import { ARTIST_LINKS, DEFAULT_LIST_WORDING, SIGNAL_GROUP_PREFIX, artistSlug, no
 import { Icon } from "@/components/ui/icons";
 
 type Links = Artist["links"];
+/** The home town as typed: "" = not filled in. */
+type Town = { city: string; state: string };
+const NO_TOWN: Town = { city: "", state: "" };
 
 
 export default function ArtistPage() { return <AdminOnly><ArtistEditor /></AdminOnly>; }
@@ -147,6 +150,27 @@ function GenresCard({ genres, onChange }: { genres: string[]; onChange: (next: s
   );
 }
 
+/** Where the band is from: a booking campaign's "Next 10" tab scores festivals by how far they are from here. Autosaved once both parts are in; both empty removes it. */
+function HomeTownCard({ town, onChange }: { town: Town; onChange: (next: Town) => void }) {
+  const half = !town.city.trim() !== !town.state.trim();
+  return (
+    <section className="card" id="home-town" data-testid="home-town-card" aria-labelledby="home-town-title">
+      <div><h2 id="home-town-title" className="text-lg font-extrabold">Home town</h2><p className="s">Where the band is from. Booking puts the festivals closest to it higher on a campaign&apos;s Next 10.</p></div>
+      <ul className="link-list">
+        <li>
+          <label htmlFor="home-town-city">City</label>
+          <TextInput id="home-town-city" value={town.city} maxLength={80} data-testid="home-town-city" onChange={(e) => onChange({ ...town, city: e.target.value })} />
+        </li>
+        <li>
+          <label htmlFor="home-town-state">State</label>
+          <TextInput id="home-town-state" value={town.state} maxLength={40} placeholder="CO" data-testid="home-town-state" onChange={(e) => onChange({ ...town, state: e.target.value })} />
+        </li>
+      </ul>
+      {half && <span className="err" data-testid="home-town-hint">{town.city.trim() ? "Add the state too." : "Add the city too."}</span>}
+    </section>
+  );
+}
+
 /** The band's Signal group (Who's free can post there). Not a link: it's private, so it has its own card. Autosaved; empty or Delete removes it. */
 function BandChatCard({ url, onChange }: { url: string; onChange: (next: string) => void }) {
   const r = url.trim() ? normalizeSignalGroupUrl(url) : null;
@@ -243,13 +267,14 @@ function ArtistEditor() {
   const [payment, setPayment] = useState("");
   const [wording, setWording] = useState("");
   const [genres, setGenres] = useState<string[]>([]);
+  const [town, setTown] = useState<Town>(NO_TOWN);
   const [bit, setBit] = useState<Bit>({});
   const [zone, setZone] = useState("");
-  const resetFrom = (a: Artist) => { setZone(a.timeZone ?? ""); setBit(a.bandsintown ?? {}); setLinks(a.links ?? {}); setGenres(a.genres ?? []); setSignal(a.signalGroupUrl ?? ""); setFeatures(a.features ?? {}); setPayment(a.paymentUrl ?? ""); setWording(a.listWording ?? ""); };
+  const resetFrom = (a: Artist) => { setZone(a.timeZone ?? ""); setBit(a.bandsintown ?? {}); setLinks(a.links ?? {}); setGenres(a.genres ?? []); setTown(a.homeTown ?? NO_TOWN); setSignal(a.signalGroupUrl ?? ""); setFeatures(a.features ?? {}); setPayment(a.paymentUrl ?? ""); setWording(a.listWording ?? ""); };
   const as = useAutosave({ command: "artists.update", id: artist?.id ?? "", rev: artist?.rev, scope: "general", title: artist?.name, onUseTheirs: () => artist && resetFrom(artist) });
 
   // Follow the live document (someone else's edit, an Undo, the ids the server gave) whenever nothing of ours is waiting to be saved.
-  const liveKey = JSON.stringify(artist ? [artist.links, artist.signalGroupUrl, artist.paymentUrl, artist.listWording, artist.features, artist.genres, artist.bandsintown, artist.timeZone] : null);
+  const liveKey = JSON.stringify(artist ? [artist.links, artist.signalGroupUrl, artist.paymentUrl, artist.listWording, artist.features, artist.genres, artist.homeTown, artist.bandsintown, artist.timeZone] : null);
   useEffect(() => { if (artist && !as.isBusy()) resetFrom(artist); }, [liveKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!artist) return null;
@@ -280,16 +305,23 @@ function ArtistEditor() {
   }
   function editZone(next: string) { setZone(next); if (next) as.patch({ timeZone: next }); }
   function editGenres(next: string[]) { setGenres(next); as.patch({ genres: next.length ? next : null }); }
+  function editTown(next: Town) {
+    setTown(next);
+    const city = next.city.trim(), state = next.state.trim();
+    if (!city !== !state) return as.hold("the home town needs a city and a state");
+    as.patch({ homeTown: city ? { city, state } : null });
+  }
   function editWording(next: string) { setWording(next); as.patch({ listWording: next.trim() || null }); }
   function editFeature(k: "fans" | "merch", on: boolean) { const next = { ...features, [k]: on }; setFeatures(next); as.patch({ features: next }); }
   return (
     <div className="grid gap-6" onBlur={() => void as.flush()}>
-      <PageHeader title="General" meta="The band's name, web address, time zone, links and genres." status={<SaveStatus {...as.statusProps} />} />
+      <PageHeader title="General" meta="The band's name, web address, time zone, links, genres and home town." status={<SaveStatus {...as.statusProps} />} />
       <ErrorBox error={error} />
       <ArtistCard artist={artist} />
       <LinksCard links={links} onChange={editLinks} />
       <TimeZoneCard zone={zone} onChange={editZone} />
       <GenresCard genres={genres} onChange={editGenres} />
+      <HomeTownCard town={town} onChange={editTown} />
       <BandChatCard url={signal} onChange={editSignal} />
       <BandsintownCard bit={bit} onChange={editBit} />
       <FansMerchCard features={features} payment={payment} wording={wording} onFeature={editFeature} onPayment={editPayment} onWording={editWording} />

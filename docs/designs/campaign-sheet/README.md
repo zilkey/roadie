@@ -57,6 +57,13 @@ command, read on the server so the page doesn't flash the other view. `?view=she
 load (so a link opens the same view) and doesn't change the saved choice. Until someone picks, List, so nobody's page changes
 under them the day this ships.
 
+### The Next 10 tab
+
+A campaign with a festival pitch also has two tabs over the page (`campaign-tab`): Pitches (the List or Spreadsheet, the default) and
+Next 10 (`?tab=next10`), the ten festivals to focus on next. `campaigns.nextFestivals` scores them on the server
+(`src/lib/nextFestivals.ts` holds the rules: genre + location + date, 0-1 each); location is measured from the band's
+`homeTown`, set on General Settings. The List / Spreadsheet choice doesn't change it.
+
 Out of scope: Venues, Festivals & series, Promoters, Contacts, Venue calendars and search results (they keep `BookingTable`); the
 pitch page; the email pages the sheet links to.
 

@@ -81,10 +81,11 @@ export const OPENER_SIGNALS: ((e: OpenerEvent, c: OpenerCtx) => OpenerSignal | n
   (_e, c) => c.daysOut < 14 ? { points: -3, reason: "Under 2 weeks out" } : c.daysOut >= 21 && c.daysOut <= 70 ? { points: 1, reason: "3\u201310 weeks out, a good time to ask" } : null,
 ];
 
-const words = (g: string) => g.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+/** A genre as its lowercase words: "Indie-Rock" is ["indie", "rock"]. */
+export const genreWords = (g: string) => g.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 /** Two genres fit when one's words are all in the other: "folk" fits "indie folk", "indie rock" doesn't fit "indie folk". */
-const genreFits = (a: string, b: string) => {
-  const [x, y] = [words(a), words(b)].sort((p, q) => p.length - q.length);
+export const genreFits = (a: string, b: string) => {
+  const [x, y] = [genreWords(a), genreWords(b)].sort((p, q) => p.length - q.length);
   return x.length > 0 && x.every((w) => y.includes(w));
 };
 /** The headliner's looked-up genres that fit ours, in theirs' order. */
@@ -255,7 +256,7 @@ export const SHOW_FILTER_PARAMS = ["show", "notfit", "flagged", "genre", "when"]
  * Whether a picked genre covers one of theirs: every word of the pick is in it, so "indie" covers "indie folk" and "indie rock",
  * and "indie folk" doesn't cover "folk".
  */
-export const genreCovers = (picked: string, theirs: string) => { const p = words(picked), t = words(theirs); return p.length > 0 && p.every((w) => t.includes(w)); };
+export const genreCovers = (picked: string, theirs: string) => { const p = genreWords(picked), t = genreWords(theirs); return p.length > 0 && p.every((w) => t.includes(w)); };
 /** No genres picked, or one of them covers one of these. */
 export const genresMatch = (picked: readonly string[], theirs: readonly string[] | undefined) =>
   !picked.length || picked.some((p) => (theirs ?? []).some((t) => genreCovers(p, t)));

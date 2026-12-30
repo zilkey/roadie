@@ -3,7 +3,7 @@ import Link, { useArtist, useArtistRouter as useRouter, useZone } from "@/lib/ar
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { AdminOnly } from "@/components/Guard";
-import { Button, DataTable, EmptyState, ErrorBox, ListToolbar, ListView, SearchBox, PageHeader, PlusIcon, StatusBadge, TableLoading, useCommand, useUndo, type DataColumn, type ListColumn, type ListGroup, NativeSelect } from "@/components/ui";
+import { Button, DataTable, EmptyState, ErrorBox, ListToolbar, ListView, SearchBox, TabBar, useTabParam, PageHeader, PlusIcon, StatusBadge, TableLoading, useCommand, useUndo, type DataColumn, type ListColumn, type ListGroup, NativeSelect } from "@/components/ui";
 import { useCollection } from "@/lib/firestore-hooks";
 import { NewRecordDrawer } from "@/components/drafts/NewRecordDrawer";
 import { draftPath } from "@/schema/drafts";
@@ -50,6 +50,8 @@ import { CampaignColumnsDialog } from "@/components/booking/CampaignColumns";
 import { WeKnowChip, useVenuesWeKnow } from "@/components/booking/WhoWeKnow";
 import { CampaignViewToggle, useCampaignView } from "@/components/booking/CampaignViewToggle";
 import { CampaignSheet } from "@/components/booking/CampaignSheet";
+import { NextFestivalsTab } from "@/components/booking/NextFestivalsTab";
+import { PitchStatusEdit } from "@/components/booking/PitchStatusEdit";
 import { Icon } from "@/components/ui/icons";
 import { usePhone } from "@/components/ui/DataTable";
 
@@ -70,6 +72,8 @@ function Booking({ seg, campaign }: { seg: Tab; campaign?: CampaignKey }) {
   // A campaign page is the List (today's table) or the Spreadsheet, each person's own choice (docs/designs/campaign-sheet).
   const cv = useCampaignView();
   const sheetView = seg === "pitches" && cv.view === "sheet";
+  // Every pitch, or the next 10 festivals to work on (scored on the server). `?tab=next10`, so it can be linked.
+  const [tab, setTab] = useTabParam<"pitches" | "next10">(["pitches", "next10"]);
   const weKnow = useVenuesWeKnow(b, seg !== "venues" && !sheetView);
   const { call, error } = useCommand();
   const undo = useUndo();
@@ -156,6 +160,9 @@ function Booking({ seg, campaign }: { seg: Tab; campaign?: CampaignKey }) {
   const filtering = !!((status && status !== (camp?.status === "closed" ? "all" : "")) || category || place.length || typeFilter.length || website || reachable);
   const promoterSites = useMemo(() => new Map(b.promoters.map((p) => [p.id, p.website])), [b.promoters]);
   const scoped = useMemo(() => scope ? b.pitches.filter(scope) : [], [b.pitches, scope]);
+  // The Next 10 tab is there once the campaign has a festival pitch, whatever its status.
+  const hasFestivals = useMemo(() => scoped.some((p) => p.target.kind === "edition"), [scoped]);
+  const showNext = !!campaign && tab === "next10" && (b.loading || hasFestivals);
   // Write emails (#82 S9): the active pitches with no email yet (To Pitch or Future Pitch), and those whose follow-up is due.
   const queues = useMemo(() => {
     const initial: QueueItem[] = [], followUp: QueueItem[] = [];
@@ -389,7 +396,9 @@ function Booking({ seg, campaign }: { seg: Tab; campaign?: CampaignKey }) {
       <ErrorBox error={error ?? undo.error} />
       {form}
 
+      {campaign && hasFestivals && !q.trim() && <TabBar<"pitches" | "next10"> testid="campaign-tab" label="Campaign" value={showNext ? "next10" : "pitches"} onChange={setTab} options={[["pitches", "Pitches"], ["next10", "Next 10"]]} />}
       {q.trim() ? <SearchBuckets q={q} ours={ours} onFlag={(t) => void flag(t)} onLeave={() => setQ("")} /> : seg === "calendars" ? <VenueCalendars /> : seg === "acts" ? <ActsTab />
+        : showNext ? <NextFestivalsTab b={b} campaign={campaign} pitches={scoped} />
         : seg === "pitches" && !cv.loaded ? <TableLoading />
         : sheetView && campaign ? <CampaignSheet b={b} campaign={campaign} camp={camp} live={live} threads={threads} weKnow={weKnow} columnsOpen={columnsOpen} onColumns={setColumnsOpen} view={toggle} /> : <>
       <div className="grid min-w-0 gap-3" data-testid={seg === "pitches" ? "pitch-list" : "booking-list"}>
@@ -621,9 +630,7 @@ export function BookingTable({ seg, rows, onFlag, sort = "name", onSort, q = "",
   const emailParts = (r: ListRow, same = false): [ReactNode, ReactNode, ReactNode] => {
     const p = r.pitch, c = cellsOf(r);
     const f = c?.followUp;
-    const st = <>{p && <InlineValue testid={`status-edit-${r.id}`} label="Status" kind="select" value={p.status} canEdit error={editError}
-      display={<PitchStatus status={p.status} />} options={STATUSES.map((s) => [s, STATUS_LABEL[s]] as const)}
-      onSave={async (v) => { if (v === p.status) return true; if (v === "booked") { setBookingPitch(p); return true; } return !!(await edit("pitches.move", { id: p.id, status: v })); }} />}{c?.newReply && <> <StatusBadge status="newReply" tone="active" label="New reply" testid={`new-reply-${r.id}`} /></>}</>;
+    const st = <>{p && <PitchStatusEdit testid={`status-edit-${r.id}`} pitch={p} onBooked={setBookingPitch} />}{c?.newReply && <> <StatusBadge status="newReply" tone="active" label="New reply" testid={`new-reply-${r.id}`} /></>}</>;
     // A venue under a promoter whose one email covers the whole group: the group row shows it once (#82 S8b).
     if (same) return [<span key="in" className="sub italic">Same email</span>, <span key="fu" className="sub italic">Same email</span>, st];
     const threadLink = (id: string, subject: string, testid: string) => <Link href={`/booking/email/${id}`} className="sub block max-w-[220px] truncate" data-testid={testid}>{subject || "(no subject)"}</Link>;
