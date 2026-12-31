@@ -40,7 +40,7 @@ function FindSent() {
   const live = useMemo(() => liveCampaigns(b.campaigns), [b.campaigns]);
   const camp = campaign !== ONGOING ? live.get(campaign) : undefined;
   const back = campaign === ONGOING ? { href: ROUTES.bookingPitches.path, label: ROUTES.bookingPitches.title } : { href: `/booking/campaigns/${campaign}`, label: camp?.name ?? "Campaign" };
-  const placeOf = (p: PitchRow) => (p.target.kind === "edition" ? b.editions.find((e) => e.id === p.target.id)?.festivalId ?? p.target.id : p.target.id);
+  const placeOf = (p: PitchRow) => (p.target.kind === "edition" ? b.allEditions.find((e) => e.id === p.target.id)?.festivalId ?? p.target.id : p.target.id);
 
   // The pitches to look for, fixed once the data is in: linking one must not pull it off the page.
   const [pitches, setPitches] = useState<PitchRow[] | null>(null);

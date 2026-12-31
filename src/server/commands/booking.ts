@@ -10,7 +10,7 @@ import { isActive, sortedDates } from "@/lib/booking";
 import { htmlToText, sanitizeHtml } from "@/lib/email-html";
 import { archiveNote, artistIdOf, requireContact, ensureNote, hasPrivate, isPrivateField, noteOf, privateOf, refusePrivate, setContactRoles, sharedOf, writeNote } from "../venues";
 import { CONTACT_ROLES } from "@/lib/venues";
-import { bandNoteOf, bandNotesBy, createNoted, setVenuePromoters, updateNoted, withBandNote, withKnownBy, writeBandNote } from "../bandNotes";
+import { archivedFor, bandNoteOf, bandNotesBy, createNoted, keepListed, setArchived, setVenuePromoters, unarchiveFestival, updateNoted, withBandNote, withKnownBy, writeBandNote } from "../bandNotes";
 import { ensureVenueTypes, requireVenueType } from "../venueTypes";
 import { requireActiveCampaign } from "./campaigns";
 import { attachContact, detachContact, parentKind } from "../contactLinks";
@@ -24,6 +24,13 @@ const ROLES = ["admin", "mcp"] as const;
 /** The shared venue directory is open to every signed-in band user, members too (the private notes are not: see venues.ts). */
 const VENUE_ROLES = ["admin", "member", "mcp"] as const;
 const arr = <T extends z.ZodType>(s: T) => s.default([] as never);
+
+/** A festival or year that exists for every band (this band may have archived it). */
+async function requireLive(w: Writer, kind: "festivals" | "editions", id: string): Promise<Doc> {
+  const d = await w.get(kind, id);
+  if (!d || d.deletedAt) throw new AppError("not_found", kind === "festivals" ? "Festival not found" : "Festival year not found", 404);
+  return d;
+}
 
 // ---------- places and people ----------
 
@@ -230,8 +237,12 @@ export const promotersRemove = defineCommand({
 
 export const festivalsCreate = defineCommand({
   name: "festivals.create", roles: [...ROLES], input: FestivalNew,
-  description: "Add a festival or series. address is {city, state}: the one town it happens in (a series in several towns: its main one). Same name merges into the existing one. notes is this band's private notes (other bands never see them); everything else is shared with every band.",
-  run: (ctx, input) => run(ctx, (w) => createNoted(w, "festivals", input)),
+  description: "Add a festival or series. address is {city, state}: the one town it happens in (a series in several towns: its main one). Same name merges into the existing one. notes is this band's private notes (other bands never see them); everything else is shared with every band. Adding one this band archived brings it back.",
+  run: (ctx, input) => run(ctx, async (w) => {
+    const r = await createNoted(w, "festivals", input);
+    if (r.merged) await unarchiveFestival(w, r.id);
+    return r;
+  }),
 });
 export const festivalsUpdate = defineCommand({
   name: "festivals.update", roles: [...ROLES], input: patchInput(FestivalIn),
@@ -245,13 +256,17 @@ export const festivalsPage = defineCommand({
   description:
     "One page of the Festivals tab, in order: rows are {kind: edition|festival, id}, one per edition (a festival with no edition is one festival row). " +
     `q matches a festival's name or its contacts, like the booking search. sort: ${FESTIVAL_SORTS.join("|")} (deadline = application deadline, date = edition start, "-" = latest first; ` +
-    `rows without one go last). year: only that year's editions, plus festivals with no edition at all yet. offset/limit page through it (limit default ${FESTIVAL_PAGE_SIZE}); total is every match, nextOffset null on the last page.`,
+    `rows without one go last). Festivals and years this band archived are left out. year: only that year's editions, plus festivals with no edition at all yet. offset/limit page through it (limit default ${FESTIVAL_PAGE_SIZE}); total is every match, nextOffset null on the last page.`,
   input: z.strictObject({
     q: z.string().default(""), sort: z.enum(FESTIVAL_SORTS).default("name"), year: z.number().int().min(1900).max(2200).optional(),
     offset: z.number().int().min(0).default(0), limit: z.number().int().min(1).max(500).default(FESTIVAL_PAGE_SIZE),
   }),
   async run(ctx, i) {
-    const [festivals, editions, contacts, notes] = await Promise.all([db.list(ctx, "festivals"), db.list(ctx, "editions"), db.list(ctx, "contacts"), bandNotesBy(ctx, "festivals")]);
+    const [allFestivals, allEditions, contacts, notes, gone] = await Promise.all([db.list(ctx, "festivals"), db.list(ctx, "editions"), db.list(ctx, "contacts"), bandNotesBy(ctx, "festivals"), archivedFor(ctx)]);
+    const { festivals: listed, editions } = keepListed(allFestivals, allEditions, gone);
+    // A festival whose years were all archived one by one has no row: it would read as one with no year yet.
+    const had = new Set(allEditions.map((e) => e.festivalId)), has = new Set(editions.map((e) => e.festivalId));
+    const festivals = listed.filter((f) => has.has(f.id) || !had.has(f.id));
     // A festival's contacts are this band's notes on it.
     const fests = festivals.map((f) => withBandNote("festivals", f, notes.get(f.id)));
     const all = festivalRows({ festivals: fests, editions, contacts } as unknown as Parameters<typeof festivalRows>[0], i.q, i.sort, i.year);
@@ -259,8 +274,20 @@ export const festivalsPage = defineCommand({
     return { total: all.length, rows: all.slice(i.offset, end), nextOffset: end < all.length ? end : null };
   },
 });
+const HIDES = "It leaves this band's calendar, Festivals & series, search and Next 10, and other bands keep it. Its pitches, shows and notes stay. ";
 export const festivalsRemove = defineCommand({
-  name: "festivals.remove", roles: ["admin"], input: idInput, description: "Archive a festival and its editions for every band (Roadie's platform admins only).",
+  name: "festivals.remove", roles: ["admin"], input: idInput,
+  description: "Archive a festival or series, with all its years, for this band. " + HIDES + "Any of the band's admins may. Undo with festivals.restore. To archive one year use editions.remove.",
+  run: (ctx, { id }) => run(ctx, async (w) => { await requireLive(w, "festivals", id); return { id, changed: await setArchived(w, "festivals", id, true) }; }),
+});
+export const festivalsRestore = defineCommand({
+  name: "festivals.restore", roles: ["admin"], input: idInput,
+  description: "Bring a festival or series this band archived back to its lists and calendar. A year archived by itself stays archived (editions.restore).",
+  run: (ctx, { id }) => run(ctx, async (w) => { await requireLive(w, "festivals", id); return { id, changed: await setArchived(w, "festivals", id, false) }; }),
+});
+export const festivalsRemoveShared = defineCommand({
+  name: "festivals.removeShared", roles: ["admin"], input: idInput,
+  description: "Delete a festival and its years for EVERY band (Roadie's platform admins only; anyone else gets 403 forbidden: don't retry). To take it off this band's lists use festivals.remove.",
   run: async (ctx, { id }) => {
     await requirePlatformAdmin(ctx);
     return run(ctx, async (w) => {
@@ -276,7 +303,9 @@ export const editionsCreate = defineCommand({
   run: (ctx, input) => run(ctx, async (w) => {
     const f = await w.get("festivals", input.festivalId);
     if (!f || f.deletedAt) throw new AppError("not_found", "Festival not found", 404);
-    return createNoted(w, "editions", { ...input, festivalName: f.name });
+    const r = await createNoted(w, "editions", { ...input, festivalName: f.name });
+    await unarchiveFestival(w, f.id, r.merged ? r.id : undefined); // a new year of a festival this band had archived brings it back
+    return r;
   }),
 });
 export const editionsUpdate = defineCommand({
@@ -285,7 +314,18 @@ export const editionsUpdate = defineCommand({
   run: (ctx, { id, patch }) => run(ctx, (w) => updateNoted(ctx, w, "editions", id, patch as Record<string, unknown>)),
 });
 export const editionsRemove = defineCommand({
-  name: "editions.remove", roles: ["admin"], input: idInput, description: "Archive an edition for every band (Roadie's platform admins only).",
+  name: "editions.remove", roles: ["admin"], input: idInput,
+  description: "Archive one year of a festival for this band. " + HIDES + "Any of the band's admins may. Undo with editions.restore. For the whole festival use festivals.remove.",
+  run: (ctx, { id }) => run(ctx, async (w) => { await requireLive(w, "editions", id); return { id, changed: await setArchived(w, "editions", id, true) }; }),
+});
+export const editionsRestore = defineCommand({
+  name: "editions.restore", roles: ["admin"], input: idInput,
+  description: "Bring a festival year this band archived back to its lists and calendar (and its festival, if that was archived too).",
+  run: (ctx, { id }) => run(ctx, async (w) => { const e = await requireLive(w, "editions", id); await unarchiveFestival(w, e.festivalId as string, id); return { id, changed: true }; }),
+});
+export const editionsRemoveShared = defineCommand({
+  name: "editions.removeShared", roles: ["admin"], input: idInput,
+  description: "Delete a festival year for EVERY band (Roadie's platform admins only; anyone else gets 403 forbidden: don't retry). To take it off this band's lists use editions.remove.",
   run: async (ctx, { id }) => { await requirePlatformAdmin(ctx); return db.softDelete(ctx, "editions", id); },
 });
 
@@ -416,6 +456,7 @@ export async function flagPitch(w: Writer, ctx: Ctx, i: z.input<typeof FlagIn>):
   });
   await w.create(activityOf(w, r.id), { type: "status", toStatus: "toPitch", text: "Added to Pitch List" });
   if (i.kind === "venue") await ensureNote(w, (await w.get("venues", i.id))!, artist.id); // the band now cares about this room
+  if (i.kind === "edition") { const e = await w.get("editions", i.id); if (e) await unarchiveFestival(w, e.festivalId as string, e.id); }
   return { id: r.id, existing: false, campaignId: i.campaignId ?? null };
 }
 
@@ -536,7 +577,7 @@ export const pitchesCheckReplies = defineCommand({
 export const bookingCommands = [
   venuesCreate, venuesUpdate, venuesRemove, venuesMergeInto, promotersCreate, promotersUpdate, promotersRemove,
   venueTypesAdd, venueTypesRename, venueTypesRemove,
-  festivalsCreate, festivalsUpdate, festivalsRemove, festivalsPage, editionsCreate, editionsUpdate, editionsRemove,
+  festivalsCreate, festivalsUpdate, festivalsRemove, festivalsRestore, festivalsRemoveShared, festivalsPage, editionsCreate, editionsUpdate, editionsRemove, editionsRestore, editionsRemoveShared,
   contactsCreate, contactsUpdate, contactsRemove, contactsAttach, contactsDetach, contactsSetRoles,
   pitchesFlag, pitchesUpdate, pitchesMove, pitchesComment, pitchesLog, pitchesRemove,
   templatesCreate, templatesUpdate, templatesRemove, pitchesSendEmail, pitchesDraftEmail, pitchesCheckReplies,

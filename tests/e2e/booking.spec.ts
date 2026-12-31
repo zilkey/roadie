@@ -245,7 +245,7 @@ test("Works with, Venues they book and Years: a plus adds, an × removes, no Edi
   await create("venue", venue, "Lafayette");
   await create("festival", fest, "Greeley");
 
-  // Years: the plus opens Add a year; Cancel closes but keeps the draft (as Add a contact does); × deletes after a confirm
+  // Years: the plus opens Add a year; Cancel closes but keeps the draft (as Add a contact does); × archives it for this band
   const years = page.getByTestId("festival-years");
   await expect(years.getByRole("button", { name: /^Edit/ })).toHaveCount(0);
   await page.getByTestId("add-edition").click();
@@ -262,8 +262,8 @@ test("Works with, Venues they book and Years: a plus adds, an × removes, no Edi
   const year = years.getByTestId(/^edition-/).filter({ hasText: "2098" });
   await expect(year).toHaveCount(1);
   await year.getByTestId(/^year-remove-/).click();
-  await expect(year).toHaveCount(0);
-  await expect(years).toContainText("No dates yet.");
+  await expect(year).toContainText("Archived.");
+  await expect(year.getByTestId(/^year-remove-/)).toHaveCount(0);
 
   // Venues they book: the plus finds the venue, Link venue; the × unlinks without asking
   await create("promoter", promoter);

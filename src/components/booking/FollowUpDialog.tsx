@@ -36,9 +36,9 @@ function Form({ pitch, threadId, onClose }: { pitch: PitchRow; threadId?: string
     const t = pitch.target;
     const ids = t.kind === "venue" ? (() => { const v = b.venues.find((x) => x.id === t.id); return v ? [...v.bookingContactIds, ...v.contactIds] : []; })()
       : t.kind === "promoter" ? b.promoters.find((x) => x.id === t.id)?.contactIds ?? []
-      : b.festivals.find((f) => f.id === b.editions.find((e) => e.id === t.id)?.festivalId)?.contactIds ?? [];
+      : b.allFestivals.find((f) => f.id === b.allEditions.find((e) => e.id === t.id)?.festivalId)?.contactIds ?? [];
     return [...new Set(ids.flatMap((id) => b.contacts.find((c) => c.id === id)?.emails.slice(0, 1) ?? []))];
-  }, [pitch.target, b.venues, b.promoters, b.festivals, b.editions, b.contacts]);
+  }, [pitch.target, b.venues, b.promoters, b.allFestivals, b.allEditions, b.contacts]);
   const defaultTo = thread ? (thread.lastDirection === "received" ? [thread.lastFrom] : thread.participants.slice(0, 1)) : contactEmails.slice(0, 1);
   const [to, setTo] = useState<string | null>(null);
   const [subject, setSubject] = useState<string | null>(null);

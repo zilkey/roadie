@@ -65,6 +65,11 @@ test("How'd it go saves as you type, with no Save button", async ({ page }) => {
   await expect(page.getByTestId("save-status")).toContainText(/saved/i);
   await page.reload();
   await expect(page.getByTestId("rate-show-4")).toHaveAttribute("aria-pressed", "true");
+  // A played, rated show left behind changes what later specs in the shard read: the first Played row, the year in review.
+  await page.goto(A(`/shows/${id}`));
+  await page.getByTestId("show-menu").click();
+  await page.getByTestId("show-archive").click();
+  await expect(page).toHaveURL(/\/shows(\?|#|$)/);
 });
 
 test("the times fill in by Tab alone, in and back out, and every one saved", async ({ page }) => {

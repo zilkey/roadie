@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import Link, { useArtist } from "@/lib/artist";
 import { useCollection, type Row } from "@/lib/firestore-hooks";
 import { ErrorBox, useCommand, NativeSelect, TextInput } from "@/components/ui";
@@ -9,7 +9,8 @@ import { useAutosave } from "@/lib/autosave";
 import { endsAt, fmtDuration, parseDuration } from "@/lib/duration";
 import { fmtTime, isOff, kindOf, showAddress, showCity, showName } from "@/lib/shows";
 import { CalendarSend } from "@/components/CalendarSend";
-import type { Contact, Edition, Venue } from "@/schema";
+import { archivedPlaces } from "@/lib/bandNotes";
+import type { Contact, Edition, EditionNote, FestivalNote, Venue } from "@/schema";
 import type { ShowRow } from "../common";
 import { UnfinishedPlaceholder } from "./kit";
 import { DayPreview, dayMinute } from "./DayPreview";
@@ -95,6 +96,10 @@ export function WhereWhenCard({ show, admin, focusFirst }: { show: ShowRow; admi
   const { artistId } = useArtist();
   const contacts = useCollection<Contact>("contacts", { where: [["artistId", "==", artistId]], skip: !admin || !editing });
   const editions = useCollection<Edition>("editions", { skip: !admin || !editing });
+  // Festivals and years this band archived aren't offered (a show already on one keeps it).
+  const festivalNotes = useCollection<FestivalNote>("festivalNotes", { where: [["artistId", "==", artistId]], skip: !admin || !editing });
+  const editionNotes = useCollection<EditionNote>("editionNotes", { where: [["artistId", "==", artistId]], skip: !admin || !editing });
+  const gone = useMemo(() => archivedPlaces(festivalNotes.rows ?? [], editionNotes.rows ?? []), [festivalNotes.rows, editionNotes.rows]);
   const venue = (venues.rows ?? []).find((v) => v.id === form.venueId);
   const edition = (editions.rows ?? []).find((e) => e.id === form.editionId);
   // What the Where box reads when it is not being typed in.
@@ -186,7 +191,7 @@ export function WhereWhenCard({ show, admin, focusFirst }: { show: ShowRow; admi
             <label className="grid gap-1"><L>Where</L>
               <WherePicker autoFocus={focusFirst} value={whereLabel}
                 venues={(venues.rows ?? []).map((v) => ({ kind: "venue" as const, id: v.id, label: v.name, sub: v.address.city }))}
-                festivals={[...(editions.rows ?? [])].map((e) => ({ kind: "festival" as const, id: e.id, label: `${e.festivalName} ${e.label}` }))}
+                festivals={(editions.rows ?? []).filter((e) => !gone.edition(e)).map((e) => ({ kind: "festival" as const, id: e.id, label: `${e.festivalName} ${e.label}` }))}
                 onPick={(o) => {
                   if (o.kind === "new") setNewVenue(true);
                   else if (o.kind === "house") set({ where: "house", venueId: "", editionId: "" });

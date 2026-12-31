@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { archivedFor } from "../bandNotes";
 import { defineCommand } from "./types";
 import { db, run, type Doc, type Writer } from "../db";
 import { AppError } from "../errors";
@@ -143,12 +144,12 @@ async function placesOf(ctx: Ctx, towns: { city: string; state?: string }[]): Pr
 export const campaignsNextFestivals = defineCommand({
   name: "campaigns.nextFestivals", roles: [...ROLES],
   description:
-    `The next ${NEXT_FESTIVALS} festivals to focus on in a booking campaign (id, or "${ONGOING}"), best first: the ones not pitched yet (Future Pitch or To Pitch), leaving out festivals that are over or whose confirmed application deadline has passed. ` +
+    `The next ${NEXT_FESTIVALS} festivals to focus on in a booking campaign (id, or "${ONGOING}"), best first: the ones not pitched yet (Future Pitch or To Pitch), leaving out festivals that are over, that this band archived, or whose confirmed application deadline has passed. ` +
     "Each is scored 0 to 1 on genre (fit with the band's genres), location (straight-line miles from the band's home town, 0 from 200 miles out) and date (sooner is higher, 0 from a year out), and total is their sum. " +
     "miles is null when a town isn't known. homeTown is null when the band hasn't set one (artists.update homeTown): location is then 0 for all. total is how many festivals were scored. Read-only.",
   input: z.strictObject({ id: id1 }),
   async run(ctx, i): Promise<NextFestivals> {
-    const [campaigns, pitches, artist, zone] = await Promise.all([db.list(ctx, "campaigns"), db.list(ctx, "pitches"), db.get(ctx, "artists", ctx.artistId), zoneOf(ctx)]);
+    const [campaigns, pitches, artist, zone, gone] = await Promise.all([db.list(ctx, "campaigns"), db.list(ctx, "pitches"), db.get(ctx, "artists", ctx.artistId), zoneOf(ctx), archivedFor(ctx)]);
     const live = liveCampaigns(campaigns as unknown as CampaignLike[]);
     if (i.id !== ONGOING && !live.has(i.id)) throw new AppError("not_found", "Campaign not found", 404);
     const today = dateInZone(zone, ctx.now ?? new Date());
@@ -157,7 +158,7 @@ export const campaignsNextFestivals = defineCommand({
     const wanted = pitches.filter((p) => p.target.kind === "edition" && isUnpitched(p.status) && inCampaign(p as unknown as { status: string; campaignId?: string }, i.id, live));
     const found = await Promise.all(wanted.map(async (p) => {
       const e = await db.get(ctx, "editions", p.target.id);
-      if (!e || e.deletedAt || !isCandidate(p.status, e as unknown as EditionLike, today)) return null;
+      if (!e || e.deletedAt || gone.edition({ id: e.id, festivalId: e.festivalId as string }) || !isCandidate(p.status, e as unknown as EditionLike, today)) return null;
       const f = await db.get(ctx, "festivals", e.festivalId);
       return f && !f.deletedAt ? { p, e, f } : null;
     }));

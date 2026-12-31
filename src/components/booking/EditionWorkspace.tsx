@@ -46,7 +46,9 @@ function EditionPage({ placeId: id, pitchId, defaultTab }: { placeId: string; pi
   const e = withBandNote("editions", shared, note);
 
   const name = `${e.festivalName} ${e.label}`;
-  const archive = async () => { if (await undo.run("editions.remove", { id }, { done: `${name} archived` })) router.replace(hrefFor("festival", e.festivalId)); };
+  const archive = async () => { if (await undo.run("editions.remove", { id }, { done: `${name} archived. It left your lists and calendar; other bands keep it` })) router.replace(hrefFor("festival", e.festivalId)); };
+  const removeShared = async () => { if (await undo.run("editions.removeShared", { id }, { done: `${name} deleted for every band` })) router.replace(hrefFor("festival", e.festivalId)); };
+  const archived = b.archived.edition(shared);
   const active = mine.find((p) => isActive(p.status));
   const myShows = [...(showRows.rows ?? [])].sort((a, c) => c.date.localeCompare(a.date));
   const dated = (d: { date: string; sure: string } | undefined) => d && <>{fmtDate(d.date)}{SURE[d.sure] && <span className="d-muted"> ({SURE[d.sure]})</span>}</>;
@@ -58,9 +60,17 @@ function EditionPage({ placeId: id, pitchId, defaultTab }: { placeId: string; pi
     <DetailPage testid="edition-page" recordId={id} parents={parentsOf(place.crumb ? [campaignsCrumb, place.crumb] : [sectionCrumb("edition"), { label: e.festivalName, href: hrefFor("festival", e.festivalId) }])} title={name}
       status={place.pill} primary={place.bookedIt}
       meta={e.startDate ? `${fmtDate(e.startDate)}${e.endDate ? `–${fmtDate(e.endDate)}` : ""}` : "Dates not set"}
-      menu={placeMenu("edition", [...place.moreItems, ...(platformAdmin ? [{ key: "archive", label: "Archive this year", danger: true, onSelect: archive }] : [])])}>
+      menu={placeMenu("edition", [...place.moreItems, ...(!archived ? [{ key: "archive", label: "Archive this year", danger: true, onSelect: archive }] : []),
+        // Deleting reaches every band: Roadie's platform admins only.
+        ...(platformAdmin ? [{ key: "remove-shared", label: "Delete this year for every band", danger: true, onSelect: removeShared }] : [])])}>
       <ErrorBox error={error ?? place.error ?? undo.error} />
-{place.tabs("Festival details")}
+{archived && (
+        <div className="card hi" data-testid="edition-archived">
+          <span>You archived {b.archived.festival(e.festivalId) ? "this festival" : "this year"} for your band. Other bands still see it.</span>
+          <div><button className="btn ghost sm" data-testid="edition-unarchive" onClick={() => call("editions.restore", { id })}>Bring it back to our lists</button></div>
+        </div>
+      )}
+      {place.tabs("Festival details")}
       {place.body}
       {place.tab === "details" && <>
       <CardGroup kind="shared">

@@ -27,8 +27,13 @@ export const isNotedKind = (k: string): k is NotedKind => k in BAND_NOTES;
 export const bandNoteId = (artistId: string, entityId: string) => `${artistId}__${entityId}`;
 
 const text = z.string().optional();
-export const FestivalNote = entity({ artistId: id, festivalId: id, notes: text, contactIds: z.array(id).optional() });
-export const EditionNote = entity({ artistId: id, editionId: id, notes: text, payNotes: text });
+/**
+ * `archived`: this band hid the festival (all its years) or the one year from its lists and calendar; other bands keep it. A field of its
+ * own, not the doc's deletedAt: undoing the run that first wrote a note archives that doc, which must not hide the festival.
+ */
+const archived = z.boolean().optional();
+export const FestivalNote = entity({ artistId: id, festivalId: id, notes: text, contactIds: z.array(id).optional(), archived });
+export const EditionNote = entity({ artistId: id, editionId: id, notes: text, payNotes: text, archived });
 export const PromoterNote = entity({ artistId: id, promoterId: id, notes: text, howToPitch: text, venueIds: z.array(id).optional(), contactIds: z.array(id).optional() });
 export const ContactNote = entity({ artistId: id, contactId: id, notes: text, weKnow: z.boolean().optional(), knownBy: z.array(id).optional() });
 export const ActNote = entity({

@@ -3,13 +3,13 @@
  * These helpers read and write them for the booking commands and records.get/list.
  */
 import { BAND_NOTES, bandNoteId, type NotedKind } from "@/schema";
-import { hasNotes, isListField, noteFieldNames, noteFieldsOf, splitNotes, type BandNoteFields } from "@/lib/bandNotes";
+import { archivedPlaces, hasNotes, isListField, noteFieldNames, noteFieldsOf, splitNotes, type ArchivedPlaces, type BandNoteFields } from "@/lib/bandNotes";
 import { db, type Doc, type Writer } from "./db";
 import type { Ctx } from "./ctx";
 import { AppError } from "./errors";
 import { artistIdOf, noteOf, writeNote } from "./venues";
 
-export { hasNotes, noteFieldsOf, splitNotes, withBandNote, type BandNoteFields } from "@/lib/bandNotes";
+export { hasNotes, keepListed, noteFieldsOf, splitNotes, withBandNote, type BandNoteFields } from "@/lib/bandNotes";
 
 type Fields = Record<string, string | string[] | boolean>;
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
@@ -41,6 +41,27 @@ export async function writeBandNote(w: Writer, kind: NotedKind, entity: Doc, art
     await w.update(coll, id, Object.fromEntries(noteFieldNames(kind).map((k) => [k, next[k] ?? null])));
   }
   return next;
+}
+
+/**
+ * Archive a festival or one of its years for this band, or bring it back (`archived` on its notes doc, created if the band has none).
+ * The shared record and the band's notes on it stay as they are. True when something changed.
+ */
+export async function setArchived(w: Writer, kind: "festivals" | "editions", entityId: string, on: boolean): Promise<boolean> {
+  const { coll, key } = BAND_NOTES[kind];
+  const artistId = await artistIdOf(w), id = bandNoteId(artistId, entityId);
+  const doc = await w.get(coll, id);
+  if (!!(doc && !doc.deletedAt && doc.archived) === on) return false;
+  if (!doc) { await w.create(coll, { artistId, [key]: entityId, archived: true }, { id }); return true; }
+  if (doc.deletedAt) await w.restore(coll, id);
+  await w.update(coll, id, { archived: on || null });
+  return true;
+}
+
+/** The band cares about this festival (or year) again: it is no longer archived, nor is the festival it belongs to. */
+export async function unarchiveFestival(w: Writer, festivalId: string, editionId?: string) {
+  await setArchived(w, "festivals", festivalId, false);
+  if (editionId) await setArchived(w, "editions", editionId, false);
 }
 
 /**
@@ -113,6 +134,12 @@ export async function setVenuePromoters(w: Writer, artistId: string, venueId: st
 }
 
 // ---------- outside a write unit (reads) ----------
+
+/** What this band archived among the festivals and their years. */
+export async function archivedFor(ctx: Ctx): Promise<ArchivedPlaces> {
+  const [f, e] = await Promise.all([db.list(ctx, "festivalNotes"), db.list(ctx, "editionNotes")]);
+  return archivedPlaces(f, e);
+}
 
 /** The caller's band notes of one kind, by the record's id. */
 export async function bandNotesBy(ctx: Ctx, kind: NotedKind): Promise<Map<string, Doc>> {

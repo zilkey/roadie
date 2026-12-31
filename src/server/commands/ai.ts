@@ -14,7 +14,7 @@ import { statsMovement, type StatLike } from "@/lib/stats";
 import { DEFAULT_TRANSITION_SEC, setlistTotal, transitionOf } from "@/lib/music";
 import { bandFolderId, bandmates } from "../music";
 import { notesByVenue, privateOf, withNotes } from "../venues";
-import { bandNotesBy, withBandNote } from "../bandNotes";
+import { archivedFor, bandNotesBy, keepListed, withBandNote } from "../bandNotes";
 import { dateStr, isNotedKind } from "@/schema";
 import { pathOf } from "@/schema/owners";
 import { isOff, publicShowName, showName, type ShowPlaceLike } from "@/lib/shows";
@@ -33,7 +33,7 @@ export const search = defineCommand({
     "Returns {kind, id, name, sub} rows; use records.get with the id for the whole record. Search before creating anything so you do not make duplicates.",
   input: strict({ q: z.string().min(1), kinds: z.array(z.enum(SEARCH_KINDS)).optional(), limit: z.number().int().min(1).max(100).default(25) }),
   async run(ctx, i) {
-    const [allVenues, promoters, festivals, contacts, editions, pitches] = await Promise.all(
+    const [allVenues, promoters, allFestivals, contacts, allEditions, pitches] = await Promise.all(
       ["venues", "promoters", "festivals", "contacts", "editions", "pitches"].map((c) => db.list(ctx, c)),
     );
     // The shared directory with this band's notes laid over it (their contacts are searchable); a room the band archived is hidden.
@@ -41,7 +41,8 @@ export const search = defineCommand({
     const venues = allVenues.filter((v) => !notes.get(v.id)?.deletedAt).map((v) => withNotes(v, notes.get(v.id) ?? null));
     // Festivals and promoters with this band's contacts on them (their contactIds are the band's notes); only this band's contacts.
     const artistId = ctx.artistId;
-    const [fNotes, pNotes] = await Promise.all([bandNotesBy(ctx, "festivals"), bandNotesBy(ctx, "promoters")]);
+    const [fNotes, pNotes, gone] = await Promise.all([bandNotesBy(ctx, "festivals"), bandNotesBy(ctx, "promoters"), archivedFor(ctx)]);
+    const { festivals, editions } = keepListed(allFestivals, allEditions, gone);
     const items = buildSearchItems({
       venues, contacts,
       promoters: promoters.map((p) => withBandNote("promoters", p, pNotes.get(p.id))), festivals: festivals.map((f) => withBandNote("festivals", f, fNotes.get(f.id))),
@@ -91,7 +92,7 @@ export const recordsGet = defineCommand({
   name: "records.get", roles: [...READ],
   description:
     "Read one record by kind and id (kinds: " + READABLE.join(", ") + "). A pitch also includes its timeline and comments; a show, the comments carried over from its pitch. " +
-    "A venue includes this band's notes (and archived: true if the band hid it); a festival, edition, promoter or contact includes this band's notes (notes, payNotes, howToPitch), never another band's. Musicians include phone, email, pay handle and userId for admins (through MCP: names, instruments and userId, the id expenses.add, expenses.estimateGas forId and people.updateDriving take). showDeals and setlists have the same id as their show. " +
+    "A venue includes this band's notes (and archived: true if the band hid it); a festival, edition, promoter or contact includes this band's notes (notes, payNotes, howToPitch; a festival or edition also archived: true if the band archived it), never another band's. Musicians include phone, email, pay handle and userId for admins (through MCP: names, instruments and userId, the id expenses.add, expenses.estimateGas forId and people.updateDriving take). showDeals and setlists have the same id as their show. " +
     "A setlist's or template's totalSec is its full length: songs + breaks + one transition between each two songs in a row, each the item's own transitionSec if it has one, else the default transitionSec (a setlist uses its show's, a template 30); quote that as the setlist's length. " +
     "A song's parts are who plays what ([{ musicianId, instruments }], [] = sits it out; names in context.now band); a setlist item's plays overrides them for that show. A song's writers are who wrote it, in credit order: { musicianId } is a band member (names in context.now band), { name } anyone else.",
   input: strict({ kind: kindEnum, id: z.string().min(1) }),
@@ -109,6 +110,10 @@ export const recordsGet = defineCommand({
       const note = (await notesByVenue(ctx)).get(d.id) ?? null;
       Object.assign(out, withNotes(d, note));
       if (note?.deletedAt) out.archived = true;
+    }
+    if (kind === "festivals" || kind === "editions") {
+      const gone = await archivedFor(ctx);
+      if (kind === "festivals" ? gone.festival(d.id) : gone.edition({ id: d.id, festivalId: d.festivalId as string })) out.archived = true;
     }
     if (i.kind === "pitches") {
       out.activity = (await db.list(ctx, pathOf("activity", { artistId: ctx.artistId, parent: { kind: "pitches", id: i.id } }))).sort((a, b) => a.createdAt.toMillis() - b.createdAt.toMillis());
@@ -147,6 +152,10 @@ export const recordsList = defineCommand({
     if (isNotedKind(kind)) {
       const notes = await bandNotesBy(ctx, kind);
       rows = rows.map((d) => withBandNote(kind, d, notes.get(d.id)));
+      if (kind === "festivals" || kind === "editions") {
+        const gone = await archivedFor(ctx);
+        rows = kind === "festivals" ? keepListed(rows, [], gone).festivals : keepListed([], rows, gone).editions;
+      }
     }
     if (i.kind === "setlists") {
       const shows = new Map((await db.list(ctx, "shows")).map((s) => [s.id, s]));

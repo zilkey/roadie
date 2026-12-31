@@ -240,6 +240,70 @@ test("venues.remove hides the room for this band only; adding it again brings it
   assert.equal((await noteDoc(TEST_ARTIST, v.id))!.deletedAt, null);
 });
 
+test("festivals.remove: any band admin archives a festival for their band only; every list drops it, Undo and restore bring it back", async () => {
+  const { undoRun } = await import("@/server/undo");
+  const plain = await makeUser("ingrid@example.com", "admin", { name: "Ingrid" }); // a band admin, not a platform admin or approved editor
+  const me = (): Ctx => ({ uid: plain.uid, artistId: TEST_ARTIST, role: "admin", via: "app", runId: newRunId() });
+  const f = await cmd("festivals.create", { name: "Mini Fest", type: "festival", address: { city: "Denver", state: "CO" }, notes: "ours" });
+  const ed = await cmd("editions.create", { festivalId: f.id, year: 2098, label: "2098", startDate: "2098-05-02" });
+  const old = await cmd("editions.create", { festivalId: f.id, year: 2097, label: "2097" });
+  const camp = await cmd("campaigns.create", { name: "Festivals" });
+  const p = await cmd("pitches.flag", { kind: "edition", id: ed.id, campaignId: camp.id });
+  const seen = async (c: Ctx = me()) => ({
+    page: (await run_("festivals.page", {}, c)).rows.map((r: { id: string }) => r.id).filter((x: string) => [f.id, ed.id, old.id].includes(x)).sort(),
+    fests: (await run_("records.list", { kind: "festivals" }, c)).count, eds: (await run_("records.list", { kind: "editions" }, c)).count,
+    found: (await run_("search", { q: "mini fest", kinds: ["festival", "edition"] }, c)).count,
+  });
+  const next = async () => (await run_("campaigns.nextFestivals", { id: camp.id }, me())).total;
+  const all = { page: [ed.id, old.id].sort(), fests: 1, eds: 2, found: 3 }, none = { page: [], fests: 0, eds: 0, found: 0 };
+  assert.deepEqual(await seen(), all);
+  assert.equal(await next(), 1);
+
+  const rm = me();
+  await run_("festivals.remove", { id: f.id }, rm);
+  assert.deepEqual(await seen(), none);
+  assert.equal(await next(), 0);
+  assert.deepEqual(await seen(asOther()), all, "the other band keeps it");
+  const got = await run_("records.get", { kind: "festivals", id: f.id }, me());
+  assert.equal(got.archived, true);
+  assert.equal(got.notes, "ours");
+  assert.equal((await run_("records.get", { kind: "editions", id: ed.id }, me())).archived, true);
+  assert.equal((await db.get(SYS, "pitches", p.id))!.deletedAt, null, "its pitch stays");
+  await run_("festivals.update", { id: f.id, patch: { notes: "they sell tickets" } }, me());
+  assert.deepEqual(await seen(), none, "writing a note doesn't bring it back");
+
+  await run_("festivals.restore", { id: f.id }, me());
+  assert.deepEqual(await seen(), all);
+  assert.equal((await run_("records.get", { kind: "festivals", id: f.id }, me())).notes, "they sell tickets");
+
+  // one year, then Undo
+  const one = me();
+  await run_("editions.remove", { id: ed.id }, one);
+  assert.deepEqual(await seen(), { page: [old.id], fests: 1, eds: 1, found: 2 });
+  await undoRun(ctx, one.runId);
+  assert.deepEqual(await seen(), all);
+  // every year archived one by one: no row for the festival as if it had no year yet, though it can still be found and linked
+  await run_("editions.remove", { id: ed.id }, me());
+  await run_("editions.remove", { id: old.id }, me());
+  assert.deepEqual(await seen(), { page: [], fests: 1, eds: 0, found: 1 });
+  await run_("editions.restore", { id: ed.id }, me());
+  await run_("editions.restore", { id: old.id }, me());
+
+  // Undo of an archive the band had no notes for, and adding it again, both bring it back
+  const bare = await cmd("festivals.create", { name: "Bare Fest", type: "festival", address: { city: "Denver", state: "CO" } });
+  const gone = me();
+  await run_("festivals.remove", { id: bare.id }, gone);
+  assert.equal((await seen()).fests, 1);
+  await undoRun(ctx, gone.runId);
+  assert.equal((await seen()).fests, 2);
+  await run_("festivals.remove", { id: bare.id }, me());
+  await run_("festivals.create", { name: "Bare Fest", type: "festival", address: { city: "Denver", state: "CO" } }, me());
+  assert.equal((await seen()).fests, 2);
+
+  const m = await makeUser("mem2@example.com", "member", { name: "Mem" });
+  assert.equal((await dispatch("festivals.remove", `Bearer ${m.token}`, { id: f.id })).status, 403);
+});
+
 test("records.get and records.list show the shared room plus only the caller's band's notes", async () => {
   const v = await cmd("venues.create", venue("Fox", "Boulder", { notes: "ours", loadInNotes: "front" }));
   await run_("venues.update", { id: v.id, patch: { notes: "theirs" } }, asOther());

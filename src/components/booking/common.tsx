@@ -5,7 +5,7 @@ import { useCollection, type Row } from "@/lib/firestore-hooks";
 import { STATUS_LABEL, isActive, sortedDates, datePast, fmtPitchDate, todayStr, type Status } from "@/lib/booking";
 import { useCommand, ErrorBox, IconButton, PickChip, Select, StatusBadge, NativeSelect, TextArea, TextInput } from "@/components/ui";
 import { CONTACT_ROLES, ROLE_LABEL, fmtPhone, rolesOf, withNotes, type NoteFields } from "@/lib/venues";
-import { withBandNote, type BandNoteFields } from "@/lib/bandNotes";
+import { archivedPlaces, keepListed, withBandNote, type BandNoteFields } from "@/lib/bandNotes";
 import { REGION_LABEL } from "@/lib/regions";
 import { SaveStatus } from "@/components/SaveStatus";
 import { PencilButton } from "@/components/InlineValue";
@@ -38,6 +38,7 @@ export type FestivalRow = Noted<Row<Festival>> & { contactIds: string[] };
  * Venues are the shared directory (everyone reads it); the band's private notes are `venueNotes` (admins only, so for members nothing
  * but the venues is loaded). `venues` leaves out rooms this band archived and carries the band's notes; `venueNotes` has them all, archived too.
  * Festivals, years, promoters and contacts likewise carry this band's notes (`bandNotes` has the notes docs, for their revs).
+ * Festivals and years this band archived are left out of `festivals` and `editions`.
  * Pitches are this band's only.
  */
 export function useBooking() {
@@ -74,8 +75,11 @@ export function useBooking() {
     editions: (editions.rows ?? []).map((d) => withBandNote("editions", d, bandNotes.editions.get(d.id)) as Noted<Row<Edition>>),
     contacts: (contacts.rows ?? []).map((d) => withBandNote("contacts", d, bandNotes.contacts.get(d.id)) as Noted<Row<Contact>>),
   }), [promoters.rows, festivals.rows, editions.rows, contacts.rows, bandNotes]);
+  // What this band archived leaves its lists; `allFestivals` and `allEditions` still have it, for a pitch or show that points there and its own page.
+  const gone = useMemo(() => archivedPlaces(fNotes.rows ?? [], eNotes.rows ?? []), [fNotes.rows, eNotes.rows]);
+  const listed = useMemo(() => keepListed(noted.festivals, noted.editions, gone), [noted.festivals, noted.editions, gone]);
   return {
-    venues: venueRows, venueNotes, bandNotes, ...noted, pitches: pitches.rows ?? [], campaigns: campaigns.rows ?? [],
+    venues: venueRows, venueNotes, bandNotes, ...noted, ...listed, allFestivals: noted.festivals, allEditions: noted.editions, archived: gone, pitches: pitches.rows ?? [], campaigns: campaigns.rows ?? [],
     loading: [venues, notes, promoters, festivals, editions, contacts, pitches, fNotes, eNotes, pNotes, cNotes, campaigns].some((c) => c.loading),
   };
 }

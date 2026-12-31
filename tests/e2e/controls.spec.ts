@@ -24,12 +24,16 @@ async function settle(page: Page, url: string) {
 /** The first record under a list page: its link, or (a table row that opens on click, with no link of its own) the id in its row's test id. */
 async function firstLink(page: Page, list: string, re: string, rowPrefix?: string) {
   await settle(page, A(list));
-  return page.evaluate(({ r, prefix }) => {
+  let found: string | null = null;
+  const look = () => page.evaluate(({ r, prefix }) => {
     const link = [...document.querySelectorAll<HTMLAnchorElement>("a[href]")].map((a) => a.getAttribute("href")!).find((h) => new RegExp(r).test(h));
     if (link) return link;
     const row = prefix ? document.querySelector(`[data-testid^="${prefix}"]`) : null;
     return row ? `${location.pathname.split("?")[0]}/${row.getAttribute("data-testid")!.slice(prefix!.length)}` : null;
   }, { r: re, prefix: rowPrefix });
+  // Some lists fill in after the page settles: give the first row a moment.
+  await expect.poll(async () => (found = await look()), { timeout: 15_000, message: `no record under ${list}: seed one (scripts/seed.ts)` }).toBeTruthy();
+  return found;
 }
 
 /** A draft post, written straight to the emulator (posts are made from photos in Drive, which the seed has none of), so Posts has a record to open. Removed afterwards: posts.spec expects none. */

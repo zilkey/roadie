@@ -23,7 +23,7 @@ export function BookedItForm({ p, commentCount, onCancel, onWorking }: { p: Pitc
   const [busy, setBusy] = useState(false);
   const b = useBooking();
   // A festival year with no possible dates of its own offers the days it runs (the year's Starts and Ends).
-  const edition = p.target.kind === "edition" ? b.editions.find((e) => e.id === p.target.id) : undefined;
+  const edition = p.target.kind === "edition" ? b.allEditions.find((e) => e.id === p.target.id) : undefined;
   const dates = sortedDates([...(p.dates ?? []), ...(edition ? editionDays(edition.startDate, edition.endDate) : [])]);
   // The picked day, or the first offered (the festival years load after the form opens, so it can't be read once).
   const [pickedDate, setDate] = useState<string | null>(null);

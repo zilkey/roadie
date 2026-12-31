@@ -58,7 +58,7 @@ function FestivalPage() {
     const asked = new URLSearchParams(window.location.search).get("addEdition") === "1"; // the Festivals tab's "Add edition"
     if (asked || hasEdDraft) { askedEd.current = true; setAddingEd(true); }
   }, [hasEdDraft]);
-  const editions = useMemo(() => b.editions.filter((e) => e.festivalId === id).sort((a, c) => c.year - a.year), [b.editions, id]);
+  const editions = useMemo(() => b.allEditions.filter((e) => e.festivalId === id).sort((a, c) => c.year - a.year), [b.allEditions, id]);
   const editionIds = useMemo(() => new Set(editions.map((e) => e.id)), [editions]);
   const mine = useMemo(() => b.pitches.filter((p) => p.artistId === artistId && p.target.kind === "edition" && editionIds.has(p.target.id)), [b.pitches, artistId, editionIds]);
   const canEditShared = useCanEditShared(shared);
@@ -69,11 +69,14 @@ function FestivalPage() {
   const note = b.bandNotes.festivals.get(id);
   const f = withBandNote("festivals", shared, note);
 
-  const archive = async () => { if (await undo.run("festivals.remove", { id }, { done: `${f.name} and its years archived` })) router.replace("/booking"); };
+  const archived = b.archived.festival(id);
+  // Archiving leaves this band's lists and calendar (other bands keep the festival); the toast's Undo brings it back.
+  const archive = async () => { if (await undo.run("festivals.remove", { id }, { done: `${f.name} archived. It left your lists and calendar; other bands keep it` })) router.replace("/booking"); };
+  const removeShared = async () => { if (await undo.run("festivals.removeShared", { id }, { done: `${f.name} and its years deleted for every band` })) router.replace("/booking"); };
   const active = mine.find((p) => isActive(p.status));
   const myShows = (showRows.rows ?? []).filter((s) => s.editionId && editionIds.has(s.editionId)).sort((a, c) => c.date.localeCompare(a.date));
   const thisYear = new Date().getFullYear();
-  const upcoming = editions.find((e) => e.year >= thisYear); // editions are newest first: the newest year that is this year or later
+  const upcoming = editions.find((e) => e.year >= thisYear && !b.archived.edition(e)); // editions are newest first: the newest year that is this year or later
   const pitchCardFlag = !active ? upcoming : undefined; // the edition whose Flagged trigger the Pitch card shows (so Years omits its own)
   const meta = [f.type === "series" ? "Series" : "Festival", cityState(f.address), f.typicalMonth ? `usually ${MONTHS[f.typicalMonth - 1]}` : null].filter(Boolean).join(" · ");
 
@@ -82,8 +85,18 @@ function FestivalPage() {
   return (
     <DetailPage testid="festival-page" parents={parentsOf([sectionCrumb("festival")])} title={f.name}
       status={active ? <PitchedPill /> : undefined} meta={meta}
-      menu={platformAdmin ? { element: <Menu label="More actions" testid="festival" items={[{ key: "archive", label: "Archive festival", danger: true, onSelect: archive }]} /> } : undefined}>
+      menu={!archived || platformAdmin ? { element: <Menu label="More actions" testid="festival" items={[
+        ...(!archived ? [{ key: "archive", label: f.type === "series" ? "Archive series" : "Archive festival", danger: true, onSelect: archive }] : []),
+        // Deleting reaches every band: Roadie's platform admins only.
+        ...(platformAdmin ? [{ key: "remove-shared", label: "Delete for every band", danger: true, onSelect: removeShared }] : []),
+      ]} /> } : undefined}>
       <ErrorBox error={error ?? undo.error} />
+      {archived && (
+        <div className="card hi" data-testid="festival-archived">
+          <span>You archived this {f.type === "series" ? "series" : "festival"} for your band. Other bands still see it.</span>
+          <div><button className="btn ghost sm" data-testid="festival-unarchive" onClick={() => call("festivals.restore", { id })}>Bring it back to our lists</button></div>
+        </div>
+      )}
       <FestivalPitchCard editions={editions} mine={mine} upcoming={pitchCardFlag} threads={threads} />
       <CardGroup kind="shared">
         <DetailCard title="About the festival" editKey="about" edit={edit} locked={!canEditShared} warn={SHARED_WARN} testid="festival-about" editTestid="edit-toggle"
@@ -116,10 +129,11 @@ function FestivalPage() {
                       <div className="grid min-w-0 gap-0.5">
                         <Link href={hrefFor("edition", e.id)} className="font-semibold">{e.label}</Link>
                         {dates && <span className="d-muted text-sm">{dates}</span>}
+                        {!archived && b.archived.edition(e) && <span className="d-muted text-sm" data-testid={`year-archived-${e.id}`}>Archived. <Link href={hrefFor("edition", e.id)} className="underline">Open it to bring it back</Link></span>}
                       </div>
                       {pitchCardFlag?.id !== e.id && flag}
-                      {platformAdmin && <RowX label={`Delete ${e.label}`} testid={`year-remove-${e.id}`}
-                        onClick={() => { void undo.run("editions.remove", { id: e.id }, { done: `${e.label} deleted` }); }} />}
+                      {!b.archived.edition(e) && <RowX label={`Archive ${e.label}`} testid={`year-remove-${e.id}`}
+                        onClick={() => { void undo.run("editions.remove", { id: e.id }, { done: `${e.label} archived. It left your lists and calendar; other bands keep it` }); }} />}
                       {pitchCardFlag?.id !== e.id && <div className="w-full empty:hidden">{flagForm}</div>}
                     </>)}</Flagged>
                   </div>

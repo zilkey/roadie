@@ -18,6 +18,9 @@ export function WherePicker({ venues, festivals, value, onPick, autoFocus, testi
   const [hi, setHi] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const skipFocus = useRef(!!autoFocus); // a box focused for you (a new draft) does not drop its list down
+  // Leaving the box closes the list a moment later. Coming back, or typing, before then keeps it open.
+  const closing = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const stay = () => clearTimeout(closing.current);
   const open = q !== null;
   const t = (q ?? "").trim().toLowerCase();
   const match = (o: PlaceOption) => !t || `${o.label} ${o.sub ?? ""}`.toLowerCase().includes(t);
@@ -48,10 +51,10 @@ export function WherePicker({ venues, festivals, value, onPick, autoFocus, testi
     <div className="relative">
       <TextInput ref={input} value={open ? q : value} placeholder="Search venues and festivals…" autoComplete="off" aria-label="Where" role="combobox" autoFocus={autoFocus}
         aria-expanded={open} data-testid={testid}
-        onChange={(e) => { setQ(e.target.value); setHi(0); }}
-        onFocus={(e) => { if (skipFocus.current) { skipFocus.current = false; return; } setQ(""); e.currentTarget.select(); }}
-        onClick={() => setQ((x) => x ?? "")}
-        onBlur={() => setTimeout(() => setQ(null), 150)}
+        onChange={(e) => { stay(); setQ(e.target.value); setHi(0); }}
+        onFocus={(e) => { stay(); if (skipFocus.current) { skipFocus.current = false; return; } setQ(""); e.currentTarget.select(); }}
+        onClick={() => { stay(); setQ((x) => x ?? ""); }}
+        onBlur={() => { stay(); closing.current = setTimeout(() => setQ(null), 150); }}
         onKeyDown={(e) => {
           if (e.key === "ArrowDown") { e.preventDefault(); setHi((h) => Math.min(h + 1, flat.length - 1)); }
           else if (e.key === "ArrowUp") { e.preventDefault(); setHi((h) => Math.max(h - 1, 0)); }

@@ -27,6 +27,8 @@ async function openVenue(page: Page, base: (p: string) => string, search: string
   await row.getByTestId(/^venue-full-/).click();
   await expect(page.getByTestId(/^(venue|pitch)-page$/)).toBeVisible();
   if (/\/booking\/pitches\//.test(page.url())) await page.getByTestId("venue-tab-details").click(); // a venue's pitch opens the venue's one page on its Pitch tab (#82)
+  // The Pitch tab has a Contacts card too: wait for the tab to change, or what a spec opens there goes away with it.
+  await expect(page.getByTestId("venue-tab-details")).toHaveAttribute("aria-selected", "true");
   await expect(page.getByTestId("venue-page")).toBeVisible();
 }
 
