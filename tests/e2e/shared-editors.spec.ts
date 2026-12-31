@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { archiveShared } from "./archive";
 import { A, FIRESTORE } from "./env";
 
 // Approved editors for shared records (tenancy phase 1). The seed approves everyone in Nora Quill Band and makes Rudy a platform
@@ -52,4 +53,55 @@ test("someone not approved sees Ask to edit on a shared venue, keeps their notes
   await rudy.goto(A(`/booking/venues/${id}`));
   await expect(rudy.getByTestId("room-card").getByTestId("room-edit")).toBeVisible();
   await other.close();
+});
+
+test("a band admin who runs nothing on Roadie archives a festival: it leaves their calendar and lists, other bands keep it, and it comes back", async ({ page, browser }) => {
+  await signInAs(page, "olga");
+  const name = `Archive Fest ${Date.now()}`;
+  await page.goto(OTHER("/booking"));
+  await page.getByTestId("booking-add-actions").click();
+  await page.getByTestId("add-festival").click();
+  await page.getByTestId("new-festival-name").fill(name);
+  await page.getByTestId("new-festival-city").fill("Greeley");
+  await page.getByTestId("new-festival-submit").click();
+  await expect(page.getByTestId("festival-page")).toBeVisible();
+  const url = page.url(), id = url.split("/").pop()!.split("?")[0];
+  await page.getByTestId("add-edition").click();
+  await page.getByTestId("new-edition-label").fill("2097");
+  await page.getByTestId("new-edition-startDate").fill("2097-05-04");
+  await page.getByTestId("new-edition-submit").click();
+  await expect(page.getByTestId("festival-years")).toContainText("2097");
+  const day = page.getByRole("button", { name: "2097-05-04" });
+  await page.goto(OTHER("/calendar?m=2097-05"));
+  await expect(day).toContainText(name);
+
+  await page.goto(url);
+  await page.getByTestId("festival-actions").click();
+  await expect(page.getByTestId("festival-menu-remove-shared")).toHaveCount(0); // deleting for every band is not theirs
+  await page.getByTestId("festival-menu-archive").click();
+  await expect(page).toHaveURL(/\/booking/);
+  await page.goto(OTHER("/calendar?m=2097-05"));
+  await expect(day).toBeVisible();
+  await expect(page.getByTestId("calendar-filter")).toBeVisible();
+  await expect(day).not.toContainText(name);
+  await page.goto(OTHER(`/booking/festivals?q=${encodeURIComponent(name)}`));
+  await expect(page.getByText("Nothing matches.")).toBeVisible();
+  await expect(page.getByTestId("bucket-festivals")).toHaveCount(0);
+
+  // Another band still has it.
+  const rudy = await (await browser.newContext()).newPage();
+  await signInAs(rudy, "rudy");
+  await rudy.goto(A("/calendar?m=2097-05"));
+  await expect(rudy.getByRole("button", { name: "2097-05-04" })).toContainText(name);
+  await rudy.context().close();
+
+  await page.goto(url);
+  await expect(page.getByTestId("festival-archived")).toContainText("You archived this festival for your band");
+  await page.getByTestId("festival-unarchive").click();
+  await expect(page.getByTestId("festival-archived")).toHaveCount(0);
+  await page.goto(OTHER("/calendar?m=2097-05"));
+  await expect(day).toContainText(name);
+  await archiveShared(page.request, "festivals", id);
+  const eds = ((await (await page.request.get(`${DOCS}/editions?pageSize=300`, { headers: OWNER })).json()) as { documents: { name: string; fields: { festivalId?: { stringValue?: string } } }[] }).documents;
+  for (const e of eds.filter((x) => x.fields.festivalId?.stringValue === id)) await archiveShared(page.request, "editions", e.name.split("/").pop()!);
 });

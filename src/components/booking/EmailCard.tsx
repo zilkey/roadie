@@ -33,9 +33,9 @@ export function EmailCard({ target, pitchId }: { target: { kind: "venue" | "prom
   // A thread belongs to the place: an edition's threads are on its festival.
   const place = useMemo(() => {
     if (target.kind !== "edition") return { kind: target.kind, id: target.id };
-    const e = b.editions.find((x) => x.id === target.id);
+    const e = b.allEditions.find((x) => x.id === target.id);
     return e ? { kind: "festival" as const, id: e.festivalId } : null;
-  }, [target.kind, target.id, b.editions]);
+  }, [target.kind, target.id, b.allEditions]);
   const { rows } = useCollection<EmailThread>("emailThreads", { where: [["artistId", "==", artistId], ["target.id", "==", place?.id ?? ""]], skip: !place });
   const threads = useMemo(() => (rows ?? []).filter((t) => t.target.kind === place?.kind && !(pitchId && t.removedPitchIds?.includes(pitchId))).sort((x, y) => y.lastDate.localeCompare(x.lastDate)), [rows, place?.kind, pitchId]);
 

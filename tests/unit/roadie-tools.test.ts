@@ -1,4 +1,5 @@
 // Roadie tools: the tool list, confirm rules and schema normalising (registry only, no database).
+import { groupsFor } from "@/server/assistant/toolset";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { registry } from "@/server/commands/registry";
@@ -25,7 +26,8 @@ test("tool list comes from the registry and leaves out what Roadie must not do",
 });
 
 test("confirm rules: sends, money, deletes, cancels and more than 5 records", () => {
-  for (const c of ["pitches.sendEmail", "availability.ask", "availability.remind", "expenses.setPaidBack", "expenses.payPerson", "income.add", "income.update", "income.setReceived", "income.remove", "payouts.add", "payouts.update", "payouts.markPaid", "payouts.remove", "projects.create", "projects.update", "projects.close", "projects.reopen", "projects.remove", "shows.cancel", "shows.setStatus", "shows.drop", "shows.remove", "venues.remove", "pitches.remove"]) assert.ok(needsConfirm(c, {}), c);
+  for (const c of ["pitches.sendEmail", "availability.ask", "availability.remind", "expenses.setPaidBack", "expenses.payPerson", "income.add", "income.update", "income.setReceived", "income.remove", "payouts.add", "payouts.update", "payouts.markPaid", "payouts.remove", "projects.create", "projects.update", "projects.close", "projects.reopen", "projects.remove", "shows.cancel", "shows.setStatus", "shows.drop", "shows.remove", "venues.remove", "pitches.remove", "festivals.remove", "festivals.removeShared", "editions.removeShared"]) assert.ok(needsConfirm(c, {}), c);
+  assert.equal(groupsFor("archive Denver miniFEST", [], undefined).includes("places"), true);
   assert.equal(needsConfirm("expenses.add", { amount: 5000, what: "gas", category: "travel" }), false);
   // a shared venue edit reaches every band: it asks. The band's own notes and links do not. Merging always asks.
   assert.equal(needsConfirm("venues.update", { id: "v", patch: { capacity: 300 } }), true);

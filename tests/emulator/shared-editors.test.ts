@@ -130,13 +130,13 @@ test("merge and remove on shared kinds need a platform admin", async () => {
   const f = (await cmd("festivals.create", { name: "Planet Bluegrass", type: "festival", address: { city: "Lyons", state: "CO" } }, editor)).id;
   const ed = (await cmd("editions.create", { festivalId: f, year: 2027, label: "2027" }, editor)).id;
   const p = (await cmd("promoters.create", { name: "Z2", kind: "promoter" }, editor)).id;
-  await forbidden(cmd("editions.remove", { id: ed }, editor));
-  await forbidden(cmd("festivals.remove", { id: f }, editor));
+  await forbidden(cmd("editions.removeShared", { id: ed }, editor));
+  await forbidden(cmd("festivals.removeShared", { id: f }, editor));
   await forbidden(cmd("promoters.remove", { id: p }, editor));
   await cmd("venueTypes.add", { label: "Winery" }, editor);
   await forbidden(cmd("venueTypes.rename", { id: "winery", label: "Vineyard" }, editor));
   await forbidden(cmd("venueTypes.remove", { id: "winery" }, editor));
-  await cmd("festivals.remove", { id: f }, platform);
+  await cmd("festivals.removeShared", { id: f }, platform);
   await cmd("promoters.remove", { id: p }, platform);
   await cmd("venueTypes.rename", { id: "winery", label: "Vineyard" }, platform);
   assert.ok((await db.get(SYS, "festivals", f))!.deletedAt);

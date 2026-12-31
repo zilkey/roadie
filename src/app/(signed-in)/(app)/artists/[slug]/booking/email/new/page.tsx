@@ -93,10 +93,10 @@ function ComposeForm({ thread }: { thread: Row<EmailThread> | null }) {
       const p = b.promoters.find((x) => x.id === target.id);
       return p ? { kind: "promoter" as const, id: p.id, name: p.name, contactIds: p.contactIds, booking: [] as string[], v: null } : null;
     }
-    const festivalId = target.kind === "edition" ? b.editions.find((e) => e.id === target.id)?.festivalId : target.id;
-    const f = b.festivals.find((x) => x.id === festivalId);
+    const festivalId = target.kind === "edition" ? b.allEditions.find((e) => e.id === target.id)?.festivalId : target.id;
+    const f = b.allFestivals.find((x) => x.id === festivalId);
     return f ? { kind: "festival" as const, id: f.id, name: f.name, contactIds: f.contactIds, booking: [] as string[], v: null } : null;
-  }, [target?.kind, target?.id, b.venues, b.promoters, b.festivals, b.editions, act, actContactIds]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [target?.kind, target?.id, b.venues, b.promoters, b.allFestivals, b.allEditions, act, actContactIds]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const draft = useDraft(pitchId ? draftPath.newUnder("pitches", pitchId, "emails") : draftPath.newIn("emails"), BLANK,
     { title: (v) => `Email to ${place?.name ?? "a place"}${v.subject ? ` · ${v.subject}` : ""}` });
@@ -146,7 +146,7 @@ function ComposeForm({ thread }: { thread: Row<EmailThread> | null }) {
 
   function context() {
     const contact = people.find((c) => c.emails.some((e) => to.includes(e))) ?? contactOf(to[0] ?? "") ?? people[0];
-    const edition = target?.kind === "edition" ? b.editions.find((e) => e.id === target.id) : undefined;
+    const edition = target?.kind === "edition" ? b.allEditions.find((e) => e.id === target.id) : undefined;
     return buildTemplateContext({
       target: { kind: target?.kind ?? "venue", name: place?.name ?? "", city: place?.v?.address.city, festivalName: edition?.festivalName },
       contact, artist: artist ?? undefined, configurationName: artist?.configurations.find((c) => c.id === pitch?.pitchedAs)?.name,
@@ -257,7 +257,7 @@ function ComposeForm({ thread }: { thread: Row<EmailThread> | null }) {
     router.push(back);
   }
 
-  if (!target || (target.kind === "act" ? !actLoading && !place : b.venues.length + b.promoters.length + b.festivals.length > 0 && !place)) {
+  if (!target || (target.kind === "act" ? !actLoading && !place : b.venues.length + b.promoters.length + b.allFestivals.length > 0 && !place)) {
     return <EmptyState testid="compose-missing" title="Who is this email to?" body="Open a venue, promoter, festival or act and write from there." action={<ButtonLink href="/booking">Back to Booking</ButtonLink>} />;
   }
   const word = place?.kind === "festival" ? "festival" : place?.kind === "promoter" ? "promoter" : place?.kind === "act" ? "act" : "venue";

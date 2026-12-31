@@ -64,10 +64,10 @@ function SearchGmail() {
     if (kind === "act") {
       return act ? { place: { kind, id, name: act.name, word: "act", attach: "acts", placeId: id, href: hrefFor("act", id) }, contactIds: actNotes.rows?.[0]?.contactIds ?? [] } : null;
     }
-    const festivalId = kind === "edition" ? b.editions.find((e) => e.id === id)?.festivalId : id;
-    const f = b.festivals.find((x) => x.id === festivalId);
+    const festivalId = kind === "edition" ? b.allEditions.find((e) => e.id === id)?.festivalId : id;
+    const f = b.allFestivals.find((x) => x.id === festivalId);
     return f ? { place: { kind, id, name: f.name, word: "festival", attach: "festivals", placeId: f.id, href: hrefFor("festival", f.id) }, contactIds: f.contactIds ?? [] } : null;
-  }, [kindRaw, id, b.venues, b.promoters, b.festivals, b.editions, act, actNotes.rows]);
+  }, [kindRaw, id, b.venues, b.promoters, b.allFestivals, b.allEditions, act, actNotes.rows]);
 
   // One address once: a promoter's rooms often share one booking address.
   const contacts = useMemo(() => {

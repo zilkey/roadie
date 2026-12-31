@@ -170,13 +170,13 @@ function Booking({ seg, campaign }: { seg: Tab; campaign?: CampaignKey }) {
     const today = todayStr(zone);
     for (const p of scoped) {
       if (!isActive(p.status)) continue;
-      const place = p.target.kind === "edition" ? b.editions.find((e) => e.id === p.target.id)?.festivalId ?? p.target.id : p.target.id;
+      const place = p.target.kind === "edition" ? b.allEditions.find((e) => e.id === p.target.id)?.festivalId ?? p.target.id : p.target.id;
       const c = emailCells(p, threads, place, today, zone);
       if (!c.initial && (p.status === "toPitch" || p.status === "idea")) initial.push({ pitchId: p.id });
       else if (c.followUp?.kind === "due") followUp.push({ pitchId: p.id, ...(c.followUp.threadId ? { threadId: c.followUp.threadId } : {}) });
     }
     return { initial, followUp };
-  }, [scoped, threads, b.editions, zone]);
+  }, [scoped, threads, b.allEditions, zone]);
 
   // Festivals tab: the server searches, sorts and pages it (festivals.page); the rows are drawn from the live data in that order.
   const [sort, setSortState] = useState<FestivalSort>(() => {

@@ -418,6 +418,10 @@ const READBACK: Record<string, (i: Row, r: any, s: Session, l: L) => Promise<str
   "site.photos.add": (_i, r) => `Added the photo ${r?.path} to the website draft`,
   "stagePlots.setBringNeed": () => "Updated the stage plot's We bring / We need",
   "stagePlots.remove": () => "Archived the stage plot",
+  "festivals.remove": () => "Archived the festival for your band",
+  "festivals.restore": () => "Brought the festival back to your lists",
+  "editions.remove": () => "Archived the festival year for your band",
+  "editions.restore": () => "Brought the festival year back to your lists",
   "stagePlots.shareLink": (_i, r) => (r?.alreadyOn ? "The engineer link was already on" : "Turned on the engineer link"),
   "stagePlots.shareOff": () => "Turned off the engineer link",
   "shows.setStagePlot": async (i, _r, _s, l) => (i.stagePlotId ? `Picked a stage plot for ${await l.show(i.showId)}` : `Cleared the stage plot on ${await l.show(i.showId)}`),
@@ -441,7 +445,7 @@ async function labelFor(s: Session, name: string, input: unknown): Promise<strin
     if (typeof i.id !== "string" || !(kind === "musicians" || (Object.values(RECORD_ROUTES) as string[]).includes(kind))) return undefined;
     const d = await l.get(kind, i.id);
     if (!d) return undefined;
-    return kind === "shows" ? showLabel(d) : (d.name ?? d.title ?? undefined);
+    return kind === "shows" ? showLabel(d) : (d.name ?? d.title ?? (kind === "editions" ? `${d.festivalName} ${d.label}` : undefined));
   } catch { return undefined; }
 }
 

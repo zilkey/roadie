@@ -82,6 +82,7 @@ export const ALWAYS_CONFIRM: readonly string[] = [
   "fans.markSent",                                                                       // marks addresses as sent for good
   "fans.unsubscribe", "fans.resubscribe",                                                // stops a fan's emails; the other may make Kit email a real fan a confirm link
   "songs.merge",                                                                         // folds duplicate songs into one: their files, setlists, rehearsals and release tracks move
+  "festivals.removeShared", "editions.removeShared",                                     // deletes a festival or a year for every band
   "venues.mergeInto",                                                                    // moves every band's shows, pitches and notes, then archives a room
   "tours.book", "tours.removeItem",                                                      // books a show (and can drop other options); takes a show or pitch off a tour (tours.remove asks too: *.remove)
   "campaigns.close",                                                                     // closes a booking campaign: its active pitches go back to Ongoing
@@ -97,7 +98,7 @@ export const ALWAYS_CONFIRM: readonly string[] = [
 export const VOICE_TAP_ONLY: readonly string[] = [
   "files.shareWithBand", "files.copyToBand", "drive.fix", "releases.files.copyToFolder",
   "stagePlots.shareLink", "stagePlots.shareOff",
-  "songs.merge", "venues.mergeInto",
+  "songs.merge", "venues.mergeInto", "festivals.removeShared", "editions.removeShared",
   "posts.setup", "posts.publish", "posts.schedule",
   "site.publishLive", "site.rollbackLive", "site.links.update",
 ];
@@ -266,6 +267,10 @@ const SUMMARY: Record<string, (i: Record<string, any>, before?: Before) => strin
   "site.rollbackLive": (i, b) => `Put version ${i.version} back on the LIVE website${b?.url ? ` (${b.url})` : ""}, in place of version ${i.currentVersion}. ${b?.changes ?? ""}`.trim(),
   "site.publishStaging": () => "Publish the website draft to staging",
   "site.links.update": (i) => `Change the band's public links: ${Object.entries((i.links ?? {}) as Record<string, string | null>).map(([k, v]) => `${k} → ${v ?? "removed"}`).join("; ")}. The website shows them within about 10 minutes`,
+  "festivals.remove": (i) => `Archive ${i.label ?? "the festival"} and its years for this band: it leaves your lists and calendar, other bands keep it`,
+  "editions.remove": (i) => `Archive ${i.label ?? "the festival year"} for this band: it leaves your lists and calendar, other bands keep it`,
+  "festivals.removeShared": (i) => `Delete ${i.label ?? "the festival"} and its years for EVERY band on Roadie`,
+  "editions.removeShared": (i) => `Delete ${i.label ?? "the festival year"} for EVERY band on Roadie`,
   "venues.mergeInto": () => "Merge a duplicate venue into another one for EVERY band: shows, pitches and notes move, and the duplicate is archived",
 };
 /** True when the command has its own card headline (cancel, pay, send...): those cards need no field rows. */

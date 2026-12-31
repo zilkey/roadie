@@ -5,7 +5,8 @@ import { useCollection } from "@/lib/firestore-hooks";
 import { STATUS_LABEL, isActive, sortedDates, datePast, todayStr, type Status } from "@/lib/booking";
 import { fmtTime, showName } from "@/lib/shows";
 import { upcoming, type CalendarItem } from "@/lib/calendar";
-import type { Show, Rehearsal, Festival, Edition, Pitch } from "@/schema";
+import { archivedPlaces } from "@/lib/bandNotes";
+import type { Show, Rehearsal, Festival, Edition, EditionNote, FestivalNote, Pitch } from "@/schema";
 
 const addDay = (d: string) => {
   const [y, m, day] = d.split("-").map(Number);
@@ -26,12 +27,19 @@ export function useCalendarItems(): { items: CalendarItem[]; comingUp: CalendarI
   const festivals = useCollection<Festival>("festivals", { skip: !admin });
   const editions = useCollection<Edition>("editions", { skip: !admin });
   const pitches = useCollection<Pitch>("pitches", { where: [["artistId", "==", artistId]], skip: !admin });
-  const loading = [shows, rehearsals, festivals, editions, pitches].some((c) => c.loading);
+  // What this band archived: gone from the calendar, a pitch's dates and next step there included.
+  const festivalNotes = useCollection<FestivalNote>("festivalNotes", { where: [["artistId", "==", artistId]], skip: !admin });
+  const editionNotes = useCollection<EditionNote>("editionNotes", { where: [["artistId", "==", artistId]], skip: !admin });
+  const loading = [shows, rehearsals, festivals, editions, pitches, festivalNotes, editionNotes].some((c) => c.loading);
 
-  const showRows = shows.rows, rehearsalRows = rehearsals.rows, festivalRows = festivals.rows, editionRows = editions.rows, pitchRows = pitches.rows;
+  const showRows = shows.rows, rehearsalRows = rehearsals.rows, festivalRows = festivals.rows, allEditions = editions.rows, allPitches = pitches.rows, fNoteRows = festivalNotes.rows, eNoteRows = editionNotes.rows;
   return useMemo(() => {
     const today = todayStr(timeZone);
     const items: CalendarItem[] = [];
+    const gone = archivedPlaces(fNoteRows ?? [], eNoteRows ?? []);
+    const goneEditions = new Set((allEditions ?? []).filter((e) => gone.edition(e)).map((e) => e.id));
+    const editionRows = (allEditions ?? []).filter((e) => !goneEditions.has(e.id));
+    const pitchRows = (allPitches ?? []).filter((p) => !(p.target.kind === "edition" && goneEditions.has(p.target.id)));
     /** Shows and rehearsals: everyone's. */
     const bandItems: CalendarItem[] = [];
 
@@ -55,7 +63,7 @@ export function useCalendarItems(): { items: CalendarItem[]; comingUp: CalendarI
 
     const comingUp: CalendarItem[] = [];
     if (admin) {
-      for (const p of pitchRows ?? []) {
+      for (const p of pitchRows) {
         if (!isActive(p.status)) continue;
         for (const d of sortedDates(p.dates)) {
           items.push({
@@ -75,7 +83,7 @@ export function useCalendarItems(): { items: CalendarItem[]; comingUp: CalendarI
       }
 
       const festType = new Map((festivalRows ?? []).map((f) => [f.id, f.type]));
-      for (const e of editionRows ?? []) {
+      for (const e of editionRows) {
         const href = `/booking/editions/${e.id}`;
         const base = { sourceId: e.id, href, title: e.festivalName };
         const sub = e.label ?? "";
@@ -91,7 +99,7 @@ export function useCalendarItems(): { items: CalendarItem[]; comingUp: CalendarI
             estimated: sure === "estimated" || undefined, target: sure === "target" || undefined, subtitle: sub,
           });
         }
-        const acted = (pitchRows ?? []).some((p) => p.target.kind === "edition" && p.target.id === e.id && p.status !== "idea" && p.status !== "toPitch");
+        const acted = pitchRows.some((p) => p.target.kind === "edition" && p.target.id === e.id && p.status !== "idea" && p.status !== "toPitch");
         if (!acted) comingUp.push(...edItems);
 
         const start = e.startDate;
@@ -110,5 +118,5 @@ export function useCalendarItems(): { items: CalendarItem[]; comingUp: CalendarI
     }
 
     return { items, comingUp: upcoming([...bandItems, ...comingUp], today, admin ? 6 : 0), loading, admin };
-  }, [showRows, rehearsalRows, festivalRows, editionRows, pitchRows, admin, loading, timeZone]);
+  }, [showRows, rehearsalRows, festivalRows, allEditions, allPitches, fNoteRows, eNoteRows, admin, loading, timeZone]);
 }
