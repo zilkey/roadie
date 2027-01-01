@@ -1,7 +1,10 @@
 /** Tours (#45): the links from pitches and shows: which day of the tour a date is, when the tour's drive gets in, and where a pitch sits on the plan. */
-import { test } from "node:test";
+import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 import { arrivalOf, onPlanText, tourDayNumber, type EntryLike } from "@/lib/tours";
+
+// Dates here are written out, and the app adds the year once it has passed: the clock stays in 2026.
+mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-10T18:00:00Z") });
 
 const e = (id: string, kind: EntryLike["kind"], date: string | undefined, position: number, more: Partial<EntryLike> = {}): EntryLike => ({ id, kind, date, position, ...more });
 

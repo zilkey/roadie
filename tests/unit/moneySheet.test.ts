@@ -1,8 +1,11 @@
 // The Money sheet's two tables (src/lib/moneySheet.ts; no emulator).
-import { test } from "node:test";
+import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 import { moneySheetTables, sheetSerial, spreadsheetIdFrom, INCOME_COLUMNS, EXPENSE_COLUMNS, type MoneySheetInput } from "@/lib/moneySheet";
 import type { PayoutLike } from "@/lib/money";
+
+// Dates here are written out, and the app adds the year once it has passed: the clock stays in 2026.
+mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-10T18:00:00Z") });
 
 type In = MoneySheetInput["income"][number];
 type Ex = MoneySheetInput["expenses"][number];

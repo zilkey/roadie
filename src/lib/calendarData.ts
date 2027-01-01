@@ -2,7 +2,7 @@
 import { useMemo } from "react";
 import { useArtist } from "@/lib/artist";
 import { useCollection } from "@/lib/firestore-hooks";
-import { STATUS_LABEL, isActive, sortedDates, datePast, todayStr, type Status } from "@/lib/booking";
+import { STATUS_LABEL, isActive, ruledOutEditions, sortedDates, datePast, todayStr, type Status } from "@/lib/booking";
 import { fmtTime, showName } from "@/lib/shows";
 import { upcoming, type CalendarItem } from "@/lib/calendar";
 import { archivedPlaces } from "@/lib/bandNotes";
@@ -16,6 +16,8 @@ const addDay = (d: string) => {
 /**
  * Everything the Calendar page draws. Shows and rehearsals load for everyone (same unfiltered queries as the Shows and
  * Rehearsals pages); festivals, editions and pitches are admin-only and skipped for members. Pitches are this band's only.
+ * A festival year this band ruled out (its pitch declined, by either side, with none open or booked there) is left out whole:
+ * its days, opens and deadline. Reopening the pitch brings it back.
  * `comingUp` is the next 4 hold or confirmed shows and the next 3 rehearsals (everyone) plus, for admins, every overdue
  * pitch next step and the next 6 opens/deadlines of editions not yet acted on and pitch next steps.
  */
@@ -38,8 +40,9 @@ export function useCalendarItems(): { items: CalendarItem[]; comingUp: CalendarI
     const items: CalendarItem[] = [];
     const gone = archivedPlaces(fNoteRows ?? [], eNoteRows ?? []);
     const goneEditions = new Set((allEditions ?? []).filter((e) => gone.edition(e)).map((e) => e.id));
-    const editionRows = (allEditions ?? []).filter((e) => !goneEditions.has(e.id));
     const pitchRows = (allPitches ?? []).filter((p) => !(p.target.kind === "edition" && goneEditions.has(p.target.id)));
+    const ruledOut = ruledOutEditions(pitchRows);
+    const editionRows = (allEditions ?? []).filter((e) => !goneEditions.has(e.id) && !ruledOut.has(e.id));
     /** Shows and rehearsals: everyone's. */
     const bandItems: CalendarItem[] = [];
 

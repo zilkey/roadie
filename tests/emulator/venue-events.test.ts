@@ -11,6 +11,7 @@ import { Net, setFetcher, type RawPage } from "@/server/events/fetch";
 import { roomStats } from "@/lib/venueEvents";
 import { refreshAll, refreshVenue, refreshStale, dedupeDrafts, eventId, type EventDraft } from "@/server/events/refresh";
 import { venueEventNoteId } from "@/schema";
+import { fmtLong } from "@/lib/shows";
 import { resetEmulators, makeUser, makeArtist, venue, TEST_ARTIST, SYS } from "./helpers";
 
 let ctx: Ctx;
@@ -313,7 +314,7 @@ describe("venueEvents.pitch (#79)", () => {
     const [p] = await pitchesOf(v);
     assert.equal(p.id, r.pitchId);
     assert.deepEqual([p.target.kind, p.status, p.dates], ["venue", "toPitch", ["2026-12-18"]]);
-    assert.deepEqual(await notesOf(p.id), ["Added Tin Cup Jane on Fri, Dec 18 (from the venue's calendar)"]);
+    assert.deepEqual(await notesOf(p.id), [`Added Tin Cup Jane on ${fmtLong("2026-12-18")} (from the venue's calendar)`]);
     const n = (await db.get(SYS, "venueEventNotes", venueEventNoteId(TEST_ARTIST, e.id)))!;
     assert.deepEqual([n.take, n.pitchId, n.venueId], [undefined, p.id, v], "pitching it clears Not a fit");
   });
@@ -343,7 +344,7 @@ describe("venueEvents.pitch (#79)", () => {
     await cmd("venueEvents.unpitch", { eventId: e.id });
     const p = (await db.get(SYS, "pitches", pitchId))!;
     assert.deepEqual([p.status, p.dates, !!p.deletedAt], ["toPitch", ["2027-02-01"], false]);
-    assert.match((await notesOf(pitchId)).join("\n"), /Took Tin Cup Jane on Fri, Dec 18 off the pitch/);
+    assert.ok((await notesOf(pitchId)).some((t) => t.includes(`Took Tin Cup Jane on ${fmtLong("2026-12-18")} off the pitch`)));
     assert.ok(!(await db.get(SYS, "venueEventNotes", venueEventNoteId(TEST_ARTIST, e.id)))!.pitchId);
     // again, or a show never pitched: nothing to do
     assert.deepEqual(await cmd("venueEvents.unpitch", { eventId: e.id }), { pitchId: null });

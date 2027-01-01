@@ -13,6 +13,19 @@ export const STATUS_LABEL: Record<Status, string> = {
 export const ACTIVE_STATUSES: Status[] = ["idea", "toPitch", "pitched", "talking"];
 export const isActive = (s: string) => (ACTIVE_STATUSES as string[]).includes(s);
 /**
+ * The festival years (edition ids) a band ruled out: a pitch there was declined, by us or by them, and none is still open or
+ * booked. Worked out from the pitches each time, so reopening a pitch (or pitching again) brings the year back.
+ */
+export function ruledOutEditions(pitches: readonly { status: string; target: { kind: string; id: string } }[]): Set<string> {
+  const out = new Set<string>(), kept = new Set<string>();
+  for (const { status, target } of pitches) {
+    if (target.kind !== "edition") continue;
+    if (status === "declined" || status === "dropped") out.add(target.id);
+    else if (status === "booked" || isActive(status)) kept.add(target.id);
+  }
+  return new Set([...out].filter((id) => !kept.has(id)));
+}
+/**
  * Whether a pitch still offers "Booked it": any open pitch, and a booked one that has no show (an old pitch marked Booked by hand).
  * A pitch that became a show offers "Book another date" in its menu instead, so a second show is a choice, never a stray click.
  */

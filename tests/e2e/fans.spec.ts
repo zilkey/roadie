@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { test, expect, type Browser, type Page } from "@playwright/test";
 import { A } from "./env";
+import { fmtLong } from "./dates";
 
 // The seeded artist has Fans on and four fans: Ann (already sent), Bo, Cy, Dee. Each test makes its own fans with unique emails.
 // The nav test switches the module off and back on, so this file runs one test at a time.
@@ -266,7 +267,7 @@ test("a show with new fans shows the banner; members see the count, admins the l
   await openList(page);
   await openAdd(page);
   await page.getByTestId("fan-add-email").fill(email);
-  await page.getByTestId("fan-add-show").selectOption({ label: "Creamery Arts Center · Sat, Oct 10" });
+  await page.getByTestId("fan-add-show").selectOption({ label: `Creamery Arts Center · ${fmtLong("2026-10-10")}` });
   await page.getByTestId("fan-add-submit").click();
   await expect(rowOf(page, email)).toBeVisible();
 

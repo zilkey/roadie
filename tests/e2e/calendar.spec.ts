@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
-import { A, openTab } from "./env";
-import { SEED, monthOf } from "./dates";
+import { A, APP, ARTIST_SLUG, AUTH, FIRESTORE, openTab } from "./env";
+import { archiveShared } from "./archive";
+import { SEED, day, monthOf } from "./dates";
 
 /** The heading the day panel shows (src/components/calendar/DayPanel.tsx). */
 const longDay = (d: string) => new Date(d + "T00:00:00Z").toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: "UTC" });
@@ -92,6 +93,74 @@ test("a festival shows on every day it runs, matching the day panel", async ({ p
   await expect(page.getByRole("button", { name: "2027-08-23" })).not.toContainText("Rocky Mountain Folks Festival");
   await page.getByRole("button", { name: "2027-08-21" }).click();
   await expect(page.getByTestId("day-panel")).toContainText("Rocky Mountain Folks Festival");
+});
+
+/** Runs commands as Rudy, the seeded admin. */
+async function commands(page: Page) {
+  const t = await page.request.post(`http://${AUTH}/identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=demo`, {
+    data: { postBody: `id_token=${encodeURIComponent(JSON.stringify({ sub: "dev-rudy", email: "rudy@example.com", email_verified: true, name: "Rudy" }))}&providerId=google.com`, requestUri: "http://localhost", returnIdpSignInMethod: true, returnSecureToken: true },
+  });
+  const token = ((await t.json()) as { idToken: string }).idToken;
+  const a = await page.request.get(`http://${FIRESTORE}/v1/projects/demo-band-tracker/databases/(default)/documents/artists?pageSize=300`, { headers: { authorization: "Bearer owner" } });
+  const artistId = ((await a.json()) as { documents: { name: string; fields: { slug?: { stringValue: string } } }[] }).documents.find((x) => x.fields.slug?.stringValue === ARTIST_SLUG)!.name.split("/").pop()!;
+  return async (name: string, data: unknown): Promise<{ id: string }> => {
+    const r = await page.request.post(`${APP}/api/commands/${name}`, { data, headers: { authorization: `Bearer ${token}`, "x-artist-id": artistId } });
+    expect(r.ok(), `${name}: ${await r.text()}`).toBeTruthy();
+    return ((await r.json()) as { result: { id: string } }).result;
+  };
+}
+
+test("declining a festival's pitch takes that year off the calendar, and reopening it brings it back", async ({ page }) => {
+  const cmd = await commands(page);
+  const stamp = Date.now().toString(36), name = `Declinefest ${stamp}`;
+  const ym = monthOf(day(400)); // over a year out: clear of the seed and of what other specs make
+  const f = await cmd("festivals.create", { name, type: "festival", address: { city: "Salida", state: "CO" } });
+  const other = await cmd("festivals.create", { name: `Stayfest ${stamp}`, type: "festival", address: { city: "Salida", state: "CO" } });
+  let e: { id: string } | undefined, otherEd: { id: string } | undefined, p: { id: string } | undefined;
+  try {
+    e = await cmd("editions.create", {
+      festivalId: f.id, year: Number(ym.slice(0, 4)), label: ym.slice(0, 4), startDate: `${ym}-20`, endDate: `${ym}-21`,
+      appOpens: { date: `${ym}-03`, sure: "confirmed" }, appDeadline: { date: `${ym}-10`, sure: "confirmed" },
+    });
+    // Nobody pitched this one: it stays throughout, which also shows the calendar has loaded its festivals.
+    otherEd = await cmd("editions.create", { festivalId: other.id, year: Number(ym.slice(0, 4)), label: ym.slice(0, 4), startDate: `${ym}-20` });
+    p = await cmd("pitches.flag", { kind: "edition", id: e.id });
+    await signInAs(page, "rudy");
+    const days = [`${ym}-03`, `${ym}-10`, `${ym}-20`, `${ym}-21`];
+    const onCalendar = async () => {
+      await page.goto(A(`/calendar?m=${ym}`));
+      for (const d of days) await expect(page.getByTestId(`day-${d}`)).toContainText(name);
+    };
+    const offCalendar = async () => {
+      await expect(page.getByTestId(`day-${ym}-20`)).toContainText("Stayfest");
+      await expect(page.getByTestId("calendar-grid")).not.toContainText(name);
+    };
+    const move = async (status: string) => {
+      await page.goto(A(`/booking/pitches/${p!.id}`));
+      const saved = page.waitForResponse((r) => r.url().includes("/api/commands/pitches.move") && r.ok());
+      await page.getByTestId("status").selectOption(status);
+      await saved;
+    };
+
+    await onCalendar();
+    // While it is showing, another tab declines it: it leaves at once.
+    await cmd("pitches.move", { id: p.id, status: "declined" });
+    await offCalendar();
+
+    await move("toPitch");
+    await onCalendar();
+    await move("dropped"); // We Declined
+    await page.goto(A(`/calendar?m=${ym}`));
+    await offCalendar();
+    await move("toPitch");
+    await onCalendar();
+  } finally {
+    if (p) await cmd("pitches.remove", { id: p.id });
+    if (e) await archiveShared(page.request, "editions", e.id);
+    if (otherEd) await archiveShared(page.request, "editions", otherEd.id);
+    await archiveShared(page.request, "festivals", f.id);
+    await archiveShared(page.request, "festivals", other.id);
+  }
 });
 
 test("a member sees the Calendar nav link, and no booking boxes in the legend", async ({ page }) => {

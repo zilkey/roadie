@@ -1,8 +1,11 @@
 /** Booking campaigns (#82): which pitches a campaign page lists (Ongoing is computed), counts, and listRows scoped before its per-place pick (M9). */
-import { test } from "node:test";
+import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 import { campaignsSummary, homeOf, inCampaign, inOngoing, liveCampaigns, ONGOING, sortCampaigns, statusCounts } from "@/lib/campaigns";
 import { listRows } from "@/components/booking/listRows";
+
+// Dates here are written out, and the app adds the year once it has passed: the clock stays in 2026.
+mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-10T18:00:00Z") });
 
 const camps = liveCampaigns([
   { id: "spring", name: "Spring", status: "active" as const },

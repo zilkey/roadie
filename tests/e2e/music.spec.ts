@@ -362,7 +362,7 @@ test("create a rehearsal, add songs from the search, attach the recording from D
   await expect(page.getByTestId("rehearsal-songs")).toContainText("Try a ritard");
   await page.getByTestId("reh-song-row-Low Light").getByTestId("reh-song-open").click();
   await expect(page.getByTestId("song-page")).toBeVisible();
-  await expect(backCrumb(page)).toHaveText(/^Rehearsal · \w+, Oct 20$/);
+  await expect(backCrumb(page)).toHaveText(`Rehearsal · ${fmtLong("2026-10-20")}`);
   // Upload ▾ Rehearsal take puts a take of this song in the rehearsal's Drive folder and on both the song and the rehearsal
   await page.getByTestId("song-upload-actions").click();
   await expect(page.getByTestId("song-upload-menu").getByRole("menuitem", { name: /Rehearsal take · \w+, Oct 20/ })).toBeVisible();

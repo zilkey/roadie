@@ -2,7 +2,7 @@
 import type { Ctx } from "./ctx";
 import { db, type Doc } from "./db";
 import { AppError } from "./errors";
-import { fmtLong } from "@/lib/shows";
+import { longDate } from "@/lib/format";
 import { dateInZone } from "@/lib/timezone";
 import { zoneOf } from "./zone";
 
@@ -28,14 +28,14 @@ export const DAYS_BACK = 30, DAYS_AHEAD = 7;
 
 /** Rehearsals from a month back to a week ahead, nearest to today first; today's own is first of all. */
 export async function recentRehearsals(ctx: Ctx, now = ctx.now ?? new Date()): Promise<{ rehearsals: ChoiceList }> {
-  const t = new Date(today(now, await zoneOf(ctx)) + "T00:00:00Z").getTime();
+  const date = today(now, await zoneOf(ctx)), t = new Date(date + "T00:00:00Z").getTime();
   const day = 86_400_000;
   const all = (await db.list(ctx, "rehearsals")).filter((r: Doc) => !r.deletedAt);
   const near = all
     .map((r) => ({ r, d: (new Date(`${r.date}T00:00:00Z`).getTime() - t) / day }))
     .filter(({ d }) => d >= -DAYS_BACK && d <= DAYS_AHEAD)
     .sort((a, b) => Math.abs(a.d) - Math.abs(b.d) || b.d - a.d);
-  return { rehearsals: choices(near.map(({ r, d }) => [`${d === 0 ? "Today · " : ""}${fmtLong(r.date as string)}${r.location?.name ? ` · ${r.location.name}` : ""}`, r.id])) };
+  return { rehearsals: choices(near.map(({ r, d }) => [`${d === 0 ? "Today · " : ""}${longDate(r.date as string, { today: date })}${r.location?.name ? ` · ${r.location.name}` : ""}`, r.id])) };
 }
 
 /** The rehearsal happening right now: today, between its start and end time (end defaults to four hours after the start). Needs a start time. */
@@ -58,7 +58,7 @@ export async function shortcutNow(ctx: Ctx, now = ctx.now ?? new Date()) {
   const reh = await rehearsalNow(ctx, now);
   if (!reh) return recentRehearsals(ctx, now);
   const { rehearsal, songs } = await rehearsalSongs(ctx, reh.id);
-  return { rehearsal: { ...rehearsal, label: `${fmtLong(rehearsal.date)}${reh.location?.name ? ` · ${reh.location.name}` : ""}` }, songs };
+  return { rehearsal: { ...rehearsal, label: `${longDate(rehearsal.date, { today: rehearsal.date })}${reh.location?.name ? ` · ${reh.location.name}` : ""}` }, songs };
 }
 
 /** The songs on one rehearsal, in its order, titled as the songs are now. */

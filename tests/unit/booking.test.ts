@@ -1,7 +1,7 @@
 /** Booking helpers (templates, search, application dates), with no database. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canBookIt, editionDays, placeLabels, templateLabels, fillTemplate, unfilledFields, buildTemplateContext, buildSearchItems, searchItems, appsOpenThisMonth, upcomingDeadlines } from "@/lib/booking";
+import { ruledOutEditions, canBookIt, editionDays, placeLabels, templateLabels, fillTemplate, unfilledFields, buildTemplateContext, buildSearchItems, searchItems, appsOpenThisMonth, upcomingDeadlines } from "@/lib/booking";
 
 test("pure helpers: fill, unfilled, context, search, application dates", () => {
   assert.equal(fillTemplate("Hi {{contact.firstName}} at {{ venue.name }} {{nope}}", { "contact.firstName": "Rosa", "venue.name": "Pine Hollow" }), "Hi Rosa at Pine Hollow {{nope}}");
@@ -56,4 +56,19 @@ test("placeLabels and templateLabels tell same-named things apart and leave the 
   assert.equal(m.get("a"), "Follow up · venues");
   assert.equal(m.get("b"), "Follow up · any place");
   assert.equal(m.get("c"), "Intro");
+});
+
+test("ruledOutEditions: a declined festival year, unless another pitch there is open or booked", () => {
+  const p = (status: string, id = "e1", kind = "edition") => ({ status, target: { kind, id } });
+  const out = (...ps: ReturnType<typeof p>[]) => [...ruledOutEditions(ps)];
+  assert.deepEqual(out(), []);
+  assert.deepEqual(out(p("dropped")), ["e1"]);
+  assert.deepEqual(out(p("declined")), ["e1"]);
+  for (const s of ["idea", "toPitch", "pitched", "talking", "booked"]) {
+    assert.deepEqual(out(p(s)), [], s);
+    assert.deepEqual(out(p("declined"), p(s)), [], `declined, then ${s}`);
+    assert.deepEqual(out(p(s), p("dropped")), [], `${s}, then dropped`);
+  }
+  assert.deepEqual(out(p("dropped", "v1", "venue"), p("declined", "p1", "promoter")), []);
+  assert.deepEqual(out(p("dropped", "e1"), p("pitched", "e2")), ["e1"], "only that year");
 });

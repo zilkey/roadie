@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { A, APP, AUTH, FIRESTORE, ARTIST_SLUG } from "./env";
 import { archiveShared } from "./archive";
+import { fmtDate } from "./dates";
 
 /** A campaign's own columns (Jeff, 2026-11-28): ⋮ → Columns ticks and orders them, saved on the campaign. */
 async function commands(page: Page) {
@@ -54,7 +55,7 @@ test("campaign columns: Applications open and Apply by on a festivals campaign, 
 
     const want = ["Name", "Applications open", "Apply by", "Initial email", "Status", "Next step"];
     await expect(heads).toHaveText(want);
-    await expect(page.getByTestId(`app-opens-${e.id}`)).toHaveText("Dec 1");
+    await expect(page.getByTestId(`app-opens-${e.id}`)).toHaveText(fmtDate("2026-12-01"));
     await expect(page.getByTestId(`apply-by-${e.id}`)).toHaveText(/Jan 15.*\(est\.\)/);
     await page.reload();
     await expect(heads).toHaveText(want);

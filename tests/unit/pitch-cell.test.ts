@@ -1,6 +1,9 @@
-import { test } from "node:test";
+import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 import { pitchCellText } from "@/lib/booking";
+
+// Dates here are written out, and the app adds the year once it has passed: the clock stays in 2026.
+mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-10T18:00:00Z") });
 
 const configs = [{ id: "c1", name: "Full band" }, { id: "c2", name: "Duo" }];
 

@@ -1,6 +1,9 @@
-import { test } from "node:test";
+import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 import { applyOrder, buildBoard, dismissedLists, movedOrder, TODO_COLUMN_KEY, type BoardInput } from "@/lib/todos";
+
+// Dates here are written out, and the app adds the year once it has passed: the clock stays in 2026.
+mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-10T18:00:00Z") });
 
 const item = (id: string, label: string, extra: Record<string, unknown> = {}) => ({ id, label, done: false, ...extra });
 const base = (over: Partial<BoardInput> = {}): BoardInput => ({

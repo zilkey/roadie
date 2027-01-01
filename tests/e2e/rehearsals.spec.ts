@@ -1,6 +1,7 @@
 import { backCrumb } from "./crumbs";
 import { test, expect, type Browser, type Page } from "@playwright/test";
 import { A, CAL } from "./env";
+import { fmtLong } from "./dates";
 
 async function as(browser: Browser, key: string) {
   const ctx = await browser.newContext();
@@ -297,7 +298,7 @@ test("a rehearsal song opens the song page, whose Back returns to the rehearsal"
   await page.getByTestId("reh-song-row-Glass Coast").getByTestId("reh-song-open").click();
   await expect(page.getByTestId("song-page")).toBeVisible();
   await expect(page).toHaveURL(/\/songs\/[^/?]+\?rehearsal=/);
-  await expect(backCrumb(page)).toHaveText(/^Rehearsal · \w+, Oct 18$/);
+  await expect(backCrumb(page)).toHaveText(`Rehearsal · ${fmtLong("2026-10-18")}`);
   await page.reload();
   await backCrumb(page).click();
   await expect(page.getByTestId("rehearsal-page")).toBeVisible();

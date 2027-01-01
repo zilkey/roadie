@@ -64,7 +64,9 @@ export function PostDialog({ open, onClose, post, before, accounts, people }: {
     setDone(null); setScheduled(null); setError(null); setStatus(null); setPicked(null);
     setLater(!!post.scheduledAt); setWhen(startAt(zone, post.scheduledAt));
     runCommand<MetaStatus>("meta.status", {}).then(setStatus, (e: Error) => setError(e.message));
-  }, [open, setError, zone, post.scheduledAt]);
+    // Only on opening: the post's new scheduledAt can arrive after posts.schedule answers, and must not clear "Scheduled".
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   const n = post.media.length;
   const title = post.title ?? "Post";
